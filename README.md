@@ -2,6 +2,8 @@
 
 Desktop chip-design suite for analog, digital, and mixed-signal VLSI on open PDKs. One window, one shared design database, and one typed command layer drive [TreeSPICE](https://github.com/OpenVLSIcreator/TreeSPICE) simulation alongside Yosys, OpenROAD (with bundled OpenSTA and OpenRCX), KLayout, Verilator, and Icarus Verilog. Every GUI action maps to a scriptable command exposed over MCP.
 
+**Try TreeSPICE in your browser (WebAssembly, zero install):** [openvlsi.vercel.app](https://openvlsi.vercel.app)
+
 ## Capabilities
 
 ### Analog / Full-Custom & Live 3-Way Cross-Probing

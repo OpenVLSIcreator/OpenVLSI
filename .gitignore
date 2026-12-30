@@ -238,3 +238,4 @@ datasets/
 !kits/**
 
 !web/*.html
+web/.vercel/
