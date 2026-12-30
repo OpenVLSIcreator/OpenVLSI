@@ -67,14 +67,14 @@ Ran identical SPICE netlists through both simulators via `bench_treespice_vs_ngs
 
 | Benchmark | Circuit Size / Analysis | TreeSPICE | `ngspice-47 (KLU)` | Accuracy & Speed Comparison |
 |---|---|---|---|---|
-| 2-Stage Miller Op-Amp AC | Transistor-level `.ac` | `Aol = 96.0225 dB`, `UGBW = 54.51 MHz` (`0.0133 s`) | `Aol = 96.0225 dB`, `UGBW = 54.46 MHz` (`0.0318 s`) | Exact 6-digit DC gain match; TreeSPICE **2.39x faster** |
-| 2-Stage Op-Amp Step | Unity-gain `.tran` | `t_rise = 12.7659 ns`, `v_final = 1.1 V` (`0.0083 s`) | `t_rise = 12.7670 ns`, `v_final = 1.1 V` (`0.0126 s`) | `0.009%` rise-time delta; TreeSPICE **1.52x faster** |
-| 15-Stage CMOS Ring Osc | 30 MOSFETs `.tran` | `T = 0.5718 ns` (`0.6399 s`) | `T = 0.5821 ns` (`0.0421 s`) | `1.8%` period delta; **`ngspice-47` is 15.2x faster** on small MOS transient loops |
-| 64x64 2D RC/PDN Mesh | 4,096 nodes `.tran` | `V_corner = 1.70822 V` (`0.2155 s`) | `V_corner = 1.70822 V` (`1.8077 s`) | Identical voltage; TreeSPICE **8.39x faster** |
-| 128x128 2D RC/PDN Mesh | 16,384 nodes `.tran` | `V_corner = 1.6893 V` (`0.9105 s`) | `V_corner = 1.6893 V` (`25.8838 s`) | Identical voltage; TreeSPICE **28.43x faster** |
-| RF Harmonic Balance | Nonlinear diode `.hb 1G 5` | Converged (`0.4865 s`) | Unsupported (`rc = 1`) | Native `.hb` / `.pss` / `.pac` RF solver in TreeSPICE |
+| 2-Stage Miller Op-Amp AC | Transistor-level `.ac` | `Aol = 96.0225 dB`, `UGBW = 54.51 MHz` (`0.0092 s`) | `Aol = 96.0225 dB`, `UGBW = 54.46 MHz` (`0.0113 s`) | Exact 6-digit DC gain match; TreeSPICE **1.23x faster** |
+| 2-Stage Op-Amp Step | Unity-gain `.tran` | `t_rise = 12.7621 ns`, `v_final = 1.1 V` (`0.0061 s`) | `t_rise = 12.7670 ns`, `v_final = 1.1 V` (`0.0118 s`) | `0.038%` rise-time delta; TreeSPICE **1.93x faster** |
+| 15-Stage CMOS Ring Osc | 30 MOSFETs `.tran` | `T = 0.5728 ns` (`0.1014 s`) | `T = 0.5821 ns` (`0.0403 s`) | `1.6%` period delta; `ngspice-47` is **2.52x faster** (down from 15.2x after analytic MOS1 stamping and small dense LU) |
+| 64x64 2D RC/PDN Mesh | 4,096 nodes `.tran` | `V_corner = 1.70822 V` (`0.1593 s`) | `V_corner = 1.70822 V` (`1.7104 s`) | Identical voltage; TreeSPICE **10.74x faster** |
+| 128x128 2D RC/PDN Mesh | 16,384 nodes `.tran` | `V_corner = 1.6893 V` (`0.7016 s`) | `V_corner = 1.6893 V` (`23.7125 s`) | Identical voltage; TreeSPICE **33.80x faster** |
+| RF Harmonic Balance | Nonlinear diode `.hb 1G 5` | Converged (`0.4613 s`) | Unsupported (`rc = 1`) | Native `.hb` / `.pss` / `.pac` RF solver in TreeSPICE |
 
-TreeSPICE uses a custom multifrontal supernodal blocked sparse LU solver (NEON/SME2 kernels, zero-allocation factor reuse across Newton/transient steps) and native RF Harmonic Balance / Periodic Steady-State / Periodic AC engines, yielding large speedups on extracted RC/PDN meshes (`8.4x`-`28.4x`) while still having higher per-step overhead than `ngspice-47` on tiny 30-transistor ring oscillators.
+TreeSPICE uses a custom multifrontal supernodal blocked sparse LU solver (NEON/SME2 kernels, zero-allocation factor reuse across Newton/transient steps), analytic Level-1 MOSFET transient stamping with stack-allocated dense LU for small systems (`n <= 48`), and native RF Harmonic Balance / Periodic Steady-State / Periodic AC engines, yielding `10.7x`-`33.8x` speedups on extracted RC/PDN meshes and `1.2x`-`1.9x` speedups on small op-amp analyses while narrowing the gap on tight 30-transistor ring oscillators to `2.5x`.
 
 ## Reproducing All Three Runs
 

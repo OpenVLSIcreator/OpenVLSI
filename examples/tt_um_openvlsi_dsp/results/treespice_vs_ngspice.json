@@ -5,13 +5,13 @@
     "opamp_ac": {
       "treespice": {
         "rc": 0,
-        "s": 0.0133,
+        "s": 0.0092,
         "aol_db": 96.0225,
         "ugbw_hz": 54509200.0
       },
       "ngspice": {
         "rc": 0,
-        "s": 0.0318,
+        "s": 0.0113,
         "aol_db": 96.0225,
         "ugbw_hz": 54463574.8
       }
@@ -19,13 +19,13 @@
     "opamp_tran": {
       "treespice": {
         "rc": 0,
-        "s": 0.0083,
-        "t_rise_s": 1.27659e-08,
+        "s": 0.0061,
+        "t_rise_s": 1.27621e-08,
         "v_final_v": 1.1
       },
       "ngspice": {
         "rc": 0,
-        "s": 0.0126,
+        "s": 0.0118,
         "t_rise_s": 1.2767e-08,
         "v_final_v": 1.1
       }
@@ -33,12 +33,12 @@
     "ring_osc_15": {
       "treespice": {
         "rc": 0,
-        "s": 0.6399,
-        "period_ns": 0.5718
+        "s": 0.1014,
+        "period_ns": 0.5728
       },
       "ngspice": {
         "rc": 0,
-        "s": 0.0421,
+        "s": 0.0403,
         "period_ns": 0.5821
       }
     },
@@ -46,39 +46,39 @@
       "nodes": 4096,
       "treespice": {
         "rc": 0,
-        "s": 0.2155,
+        "s": 0.1593,
         "vcorner_v": 1.70822
       },
       "ngspice": {
         "rc": 0,
-        "s": 1.8077,
+        "s": 1.7104,
         "vcorner_v": 1.70822
       },
-      "speedup_ts_over_ng": 8.39
+      "speedup_ts_over_ng": 10.74
     },
     "rc_mesh_128x128_tran": {
       "nodes": 16384,
       "treespice": {
         "rc": 0,
-        "s": 0.9105,
+        "s": 0.7016,
         "vcorner_v": 1.6893
       },
       "ngspice": {
         "rc": 0,
-        "s": 25.8838,
+        "s": 23.7125,
         "vcorner_v": 1.6893
       },
-      "speedup_ts_over_ng": 28.43
+      "speedup_ts_over_ng": 33.8
     },
     "rf_harmonic_balance": {
       "treespice": {
         "rc": 0,
-        "s": 0.4865,
+        "s": 0.4613,
         "supported": true
       },
       "ngspice": {
         "rc": 1,
-        "s": 0.0119,
+        "s": 0.014,
         "supported": false
       }
     }
