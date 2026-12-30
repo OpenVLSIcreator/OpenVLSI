@@ -5338,6 +5338,40 @@ Opens an implementation run's timing as a tab (the GUI's command): its worst pat
 |---|---|---|---|
 | `run` | string | yes | an implementation run: <design>/run.N |
 
+### `tt_env`
+
+Detects external Tiny Tapeout-compatible tools (tt-support-tools, docker, git, python3). Returns paths and Apache-2.0 metadata.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `probe_docker` | boolean |  | probe whether Docker daemon is running (default true) |
+| `project_dir` | string |  | project directory containing info.yaml and optional tt/ |
+| `tt_tools_dir` | string |  | optional path to TinyTapeout/tt-support-tools checkout |
+
+### `tt_export_workflow`
+
+Writes a free .github/workflows/gds.yaml referencing TinyTapeout/tt-gds-action (Apache-2.0) so public repos run GDS and precheck at $0.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `pdk` | string |  | sky130A or ihp-sg13g2 (default sky130A) |
+| `project_dir` | string | yes | project directory |
+| `shuttle_tag` | string |  | tt-gds-action tag (default ttsky27a or ttihp26a) |
+
+### `tt_precheck`
+
+Validates info.yaml and runs (or dry-runs) an external Tiny Tapeout-compatible tt-support-tools pipeline (tt_tool.py + precheck.py). Not affiliated with or endorsed by Tiny Tapeout.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `docker` | boolean |  | run inside LibreLane Docker container (default false) |
+| `docker_image` | string |  | optional Docker image override |
+| `dry_run` | boolean |  | validate info.yaml and return command plan without running (default true) |
+| `harden` | boolean |  | include tt_tool.py --harden step (default false) |
+| `pdk` | string |  | sky130A or ihp-sg13g2 (default sky130A) |
+| `project_dir` | string | yes | project directory containing info.yaml |
+| `tt_tools_dir` | string |  | optional path to tt-support-tools checkout |
+
 ### `update_check`
 
 Checks GitHub Releases for a newer OpenVLSI version (or evaluates inline releases_json offline).

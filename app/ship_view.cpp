@@ -135,10 +135,19 @@ ShipView::ShipView(Session& session, const QJsonObject& of, QWidget* parent) : Q
     menu->addAction("Shuttle File of Your Own…", this, [this] {
         if (form_ && form_("shuttle_save", {{"from", shuttle_}})) say("The copy is a file to edit; it is read again each time the list is (docs/shuttles.md says what may be in it)."), later();
     });
+    menu->addSeparator();
+    menu->addAction("Tiny Tapeout Precheck…", this, [this] {
+        if (form_) form_("tt_precheck", {{"pdk", shuttle_.contains("ihp", Qt::CaseInsensitive) ? QString("ihp-sg13g2") : QString("sky130A")}, {"dry_run", true}});
+    });
+    menu->addAction("Export Free TT gds.yaml…", this, [this] {
+        if (form_) form_("tt_export_workflow", {{"pdk", shuttle_.contains("ihp", Qt::CaseInsensitive) ? QString("ihp-sg13g2") : QString("sky130A")}});
+    });
     connect(again, &QPushButton::clicked, this, [this] { check(); });
     connect(draft, &QPushButton::clicked, this, [this] { write(true); });
     connect(pack, &QPushButton::clicked, this, [this] { write(false); });
-    bindActions(this, {{"Check Again", "ship_checklist"}, {"Write Package", "ship_package"}, {"Write Draft", "ship_package"}, {"Shuttle File of Your Own…", "shuttle_save"}});
+    bindActions(this, {{"Check Again", "ship_checklist"}, {"Write Package", "ship_package"}, {"Write Draft", "ship_package"},
+                       {"Shuttle File of Your Own…", "shuttle_save"}, {"Tiny Tapeout Precheck…", "tt_precheck"},
+                       {"Export Free TT gds.yaml…", "tt_export_workflow"}});
 
     connect(shuttles_, &QComboBox::activated, this, [this](int k) { chooseShuttle(shuttles_->itemData(k).toString()); });
     connect(lines_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* i) { detail_->setText(i ? i->data(State, Qt::UserRole + 1).toString() : QString()); });

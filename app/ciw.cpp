@@ -17,6 +17,7 @@
 #include "app/netlist_view.h"
 #include "app/verifier.h"
 #include "app/ship_view.h"
+#include "flow/tinytapeout.h"
 #include "app/view_editor.h"
 #include "app/waveform_viewer.h"
 
@@ -495,6 +496,45 @@ Ciw::Ciw(Session& session, QWidget* parent) : QMainWindow(parent), session_(sess
                              ShipView* view = ship(a, false);
                              if (!view->mend(a["line"].toString(), a["explain"].toBool())) throw std::runtime_error(view->shown()["message"].toString().toStdString());
                              return QJsonValue(view->shown());
+                         },
+                         true});
+    session_.addCommand({"tt_env", "Detects external Tiny Tapeout-compatible tools (tt-support-tools, docker, git, python3). Returns paths and Apache-2.0 metadata.",
+                         cmd::object({}, {
+                             {"project_dir", cmd::param("string", "project directory containing info.yaml and optional tt/")},
+                             {"tt_tools_dir", cmd::param("string", "optional path to TinyTapeout/tt-support-tools checkout")},
+                             {"probe_docker", cmd::param("boolean", "probe whether Docker daemon is running (default true)")},
+                         }),
+                         [](cmd::Context&, const QJsonObject& a) {
+                             const bool probe = !a.contains("probe_docker") || a["probe_docker"].toBool();
+                             return QJsonValue(flow::detectTtEnvironment(a["project_dir"].toString(), a["tt_tools_dir"].toString(), probe).toJson());
+                         },
+                         true});
+    session_.addCommand({"tt_precheck", "Validates info.yaml and runs (or dry-runs) an external Tiny Tapeout-compatible tt-support-tools pipeline (tt_tool.py + precheck.py). Not affiliated with or endorsed by Tiny Tapeout.",
+                         cmd::object({{"project_dir", cmd::param("string", "project directory containing info.yaml")}}, {
+                             {"pdk", cmd::param("string", "sky130A or ihp-sg13g2 (default sky130A)")},
+                             {"tt_tools_dir", cmd::param("string", "optional path to tt-support-tools checkout")},
+                             {"harden", cmd::param("boolean", "include tt_tool.py --harden step (default false)")},
+                             {"docker", cmd::param("boolean", "run inside LibreLane Docker container (default false)")},
+                             {"dry_run", cmd::param("boolean", "validate info.yaml and return command plan without running (default true)")},
+                             {"docker_image", cmd::param("string", "optional Docker image override")},
+                         }),
+                         [](cmd::Context&, const QJsonObject& a) {
+                             const bool dry = !a.contains("dry_run") || a["dry_run"].toBool();
+                             const QString pdk = a["pdk"].toString().isEmpty() ? QStringLiteral("sky130A") : a["pdk"].toString();
+                             return QJsonValue(flow::runTtPipeline(a["project_dir"].toString(), pdk, a["tt_tools_dir"].toString(),
+                                                                   a["harden"].toBool(), a["docker"].toBool(), dry, a["docker_image"].toString()).toJson());
+                         },
+                         true});
+    session_.addCommand({"tt_export_workflow", "Writes a free .github/workflows/gds.yaml referencing TinyTapeout/tt-gds-action (Apache-2.0) so public repos run GDS and precheck at $0.",
+                         cmd::object({{"project_dir", cmd::param("string", "project directory")}}, {
+                             {"shuttle_tag", cmd::param("string", "tt-gds-action tag (default ttsky27a or ttihp26a)")},
+                             {"pdk", cmd::param("string", "sky130A or ihp-sg13g2 (default sky130A)")},
+                         }),
+                         [](cmd::Context&, const QJsonObject& a) {
+                             QString path, err;
+                             if (!flow::writeTtGdsWorkflow(a["project_dir"].toString(), a["shuttle_tag"].toString(), a["pdk"].toString(), &path, &err))
+                                 throw std::runtime_error(err.toStdString());
+                             return QJsonValue(QJsonObject{{"ok", true}, {"path", path}, {"license", "Apache-2.0"}});
                          },
                          true});
 
