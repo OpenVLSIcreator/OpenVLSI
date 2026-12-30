@@ -548,6 +548,7 @@ std::vector<Box3D> extrudeCellView3D(oadb::Workspace& ws,
     for (size_t si = 0; si < flat.shapes.size() && out.size() < 4000; ++si) {
         const auto& sh = flat.shapes[si];
         if (sh.layer >= flat.layers.size()) continue;
+        if (flat.layers[sh.layer].key.first == 189) continue;  // skip prBoundary outline sheet
         const auto& lz = resolved[flat.layers[sh.layer].key];
         const double x0 = (flat.originX + sh.x0) * umPerDbu;
         const double y0 = (flat.originY + sh.y0) * umPerDbu;

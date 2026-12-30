@@ -313,6 +313,19 @@ Opens the low-power cell kit catalog (level shifter, isolation, retention, alway
 
 Opens the low-power optimization form (clock-gating style, stages, integrated cell).
 
+### `ui_manual_soc_workbench`
+
+Opens the Manual Full-Custom SoC Builder & Verification-Only Signoff Workbench (build schematics, floorplan, placement, and routing 100% by hand with OpenROAD/auto-PnR locked OFF, or mix per-stage in Hybrid mode while keeping ERC, TreeSPICE, Connectivity, DRC, LVS, PEX, 3D EM, and GDSII signoff active).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `commit` | boolean |  | If true, commits the hand-built die floorplan, guard rings, power ring, wires, and pins into OADB layout geometry. |
+| `library` | string |  | Target workspace library for the SoC hierarchy (default: manual_soc). |
+| `policy` | string |  | Flow policy: 'manual_only' (default, locks auto-PnR OFF) or 'hybrid'. |
+| `scaffold` | boolean |  | If true, scaffolds the full-custom SoC starter hierarchy in the workspace. |
+| `tab` | integer |  | Bottom dock tab: 0=Live DRC & Ratsnest RVE, 1=Manual vs Auto Stages, 2=Verification Log. |
+| `visible` | boolean |  | Show (default true) or hide the workbench window. |
+
 ### `ui_metric_histogram`
 
 Opens the non-slack timing metric histogram widget (slew, cap, fanout, levels).
@@ -4919,6 +4932,10 @@ Sets parameters of several instances, each its own, as one undo step ("" removes
 | `changes` | array | yes | [{instance, params: {name: value}}] |
 | `library` | string | yes | library name |
 | `view` | string | yes | view name |
+
+### `manual_soc_state`
+
+Reads the current Manual Full-Custom SoC Workbench flow policy, per-stage manual/auto locks, and workspace block count.
 
 ### `op_places`
 

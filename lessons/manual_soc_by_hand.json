@@ -1,0 +1,54 @@
+{
+  "title": "Build a full-custom SoC 100% by hand (verification-only flow)",
+  "about": "Lock OpenROAD and auto-PnR OFF to architect, place, route, and sign off a multi-block SoC completely by hand using OpenVLSI's verification-only flow (ERC, TreeSPICE, Ratsnest Connectivity, DRC, LVS, PEX, 3D MoM, GDSII).",
+  "minutes": 25,
+  "order": 13,
+  "track": "soc_capstone",
+  "level": "capstone",
+  "model_tier": "Full-Custom Manual + Verification Signoff",
+  "library": "lesson_manual_soc",
+
+  "steps": [
+    {
+      "title": "Lock Manual-Only mode and scaffold the SoC hierarchy",
+      "do": "Open **Tools > Physical & Floorplan > Manual Full-Custom SoC Builder…** (`ui_manual_soc_workbench`) in `manual_only` policy and scaffold the 6-block SoC hierarchy (`cpu_alu_slice`, `npu_mac_pe`, `sram_6t_cell`, `pll_loop_filter`, `sar_adc_cdac`, `soc_top`).",
+      "why": "Automated RTL-to-GDS tools like OpenROAD hide how floorplanning, pin abutment, metal layers, power grids, and clock trees actually come together. Locking automation OFF lets you author every polygon and wire by hand while retaining full industrial verification (DRC, LVS, PEX, STA, TreeSPICE).",
+      "predict": "In `manual_only` mode, should `autoPlaceAllowed` and `autoRouteAllowed` both be `false`, while DRC, LVS, Connectivity, and 3D MoM stay enabled?",
+      "look": "The Manual Full-Custom SoC Builder shows **6 blocks** with both `schematic` and `layout` views ready, and all auto-PnR buttons explicitly locked.",
+      "industry": "Full-custom microprocessor & analog/mixed-signal methodology: Cadence Virtuoso Studio + Calibre/Pegasus DRC/LVS + Quantus PEX (zero auto-PnR for custom datapaths, SRAM, PLL, and SerDes).",
+      "math": "Full-custom manual layout typically achieves 1.8x–2.5x higher density and 20%–35% lower wire capacitance than automated standard-cell PnR on regular datapaths and SRAM bitcells.",
+      "quiz": {
+        "question": "In Manual-Only + Verification flow, which step guarantees that your hand-drawn layout implements the exact circuit you drew in your hand schematic?",
+        "choices": [
+          "LVS (Layout vs. Schematic) netlist isomorphism check",
+          "Running OpenROAD auto-routing over the die",
+          "Increasing the display zoom level in the layout viewer"
+        ],
+        "answer": 0,
+        "explain": "LVS extracts transistors, passives, and connectivity from your hand-drawn polygons and proves graph isomorphism against your schematic netlist."
+      },
+      "show": [{"kind": "menu", "text": "Tools"}],
+      "done": [
+        {"read": "manual_soc_state", "at": ["policy"], "is": "manual_only", "say": "set Manual Full-Custom SoC Builder to manual_only mode."},
+        {"read": "manual_soc_state", "at": ["blockCount"], "least": 6, "say": "scaffold the 6-block manual SoC hierarchy."}
+      ],
+      "run": [
+        {"command": "ui_manual_soc_workbench", "arguments": {"policy": "manual_only", "library": "{library}", "scaffold": true, "commit": true, "tab": 0}}
+      ]
+    },
+    {
+      "title": "Switch to Manual vs. Auto Stages & inspect 3D extruded SoC",
+      "do": "Open the **Manual vs. Auto Stages** tab (`tab = 1`) to verify that Verification stages (ERC/TreeSPICE, DRC/LVS, RCX/PEX/3D EM, Tapeout) stay **Verification Only (Always Active)** even when PnR automation is locked OFF.",
+      "why": "Real Apple M1-class SoCs are built in a **hybrid methodology**: custom SRAM, PLLs, PHYs, and critical datapath slices are laid out and routed by hand, while control logic can optionally use automated PnR — and **every block** passes the exact same DRC/LVS/PEX/SI signoff gates.",
+      "look": "Stage 3 (ERC/TreeSPICE), Stage 6 (DRC/LVS), Stage 7 (PEX/3D EM/SI), and Stage 8 (Tapeout/GDS) remain **Verification Only (Always Active)**.",
+      "industry": "Real-world top-level SoC signoff integrates custom Virtuoso macros (LEF/GDS) with synthesized blocks under unified Calibre DRC/LVS + StarRC/Quantus PEX + PrimeTime/Tempus STA.",
+      "show": [{"kind": "menu", "text": "Tools"}],
+      "done": [
+        {"read": "manual_soc_state", "at": ["tab"], "is": 1, "say": "open the Manual vs. Auto Stages tab (tab = 1)."}
+      ],
+      "run": [
+        {"command": "ui_manual_soc_workbench", "arguments": {"policy": "manual_only", "library": "{library}", "tab": 1}}
+      ]
+    }
+  ]
+}

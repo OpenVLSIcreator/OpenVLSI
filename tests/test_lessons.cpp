@@ -289,6 +289,7 @@ int main(int argc, char** argv) {
                                    "physics_mosfet", "scripting_tcl_python",
                                    "layout_3d_em", "si_eye_pex",
                                    "soc_m1_architecture", "soc_m1_mixed_signal", "fpga_glassbox_m1",
+                                   "manual_soc_by_hand",
                                    "treespice_grad_mna_lu", "treespice_grad_rf_scale"},
               "the lessons that come with the app, in order, with nothing wrong in them: " + built.join(", "));
         if (flow) {
@@ -300,9 +301,10 @@ int main(int argc, char** argv) {
             check(lacks["needs"].toArray().size() == 1 && lacks["needs"].toArray()[0].toObject()["how"].toString().contains("IHP-Open-PDK") && w("workspace_libraries").toArray().isEmpty(), "said before the lesson makes anything, with how to get it");
             check(w.refused("lesson_do").contains("cannot begin yet"), "and nothing is done until it is there");
             w("lesson_stop");
-            // Run all 9 PDK-free OpenVLSI Academy lessons end-to-end (Physics, 3D Layout/EM, SI Eye/PEX, Tcl/Python, M1 SoC, Virtual FPGA, Grad TreeSPICE)
+            // Run all 10 PDK-free OpenVLSI Academy lessons end-to-end
             for (const char* id : {"physics_mosfet", "scripting_tcl_python", "layout_3d_em", "si_eye_pex",
                                    "soc_m1_architecture", "soc_m1_mixed_signal", "fpga_glassbox_m1",
+                                   "manual_soc_by_hand",
                                    "treespice_grad_mna_lu", "treespice_grad_rf_scale"}) {
                 whole(w, id);
             }

@@ -880,6 +880,11 @@ ImplementPanel::ImplementPanel(Session& session, Actions actions, QWidget* paren
     connect(start, &QPushButton::clicked, this, [this] { newRun(); });
     start->setProperty("api", "flow_run");
     layout->addWidget(start);
+    auto* manualSoc = new QPushButton("Manual Full-Custom SoC…", this);
+    manualSoc->setToolTip("Build an entire SoC 100% by hand (schematics, floorplan, placement, routing) with OpenROAD locked OFF and verification-only signoff active.");
+    connect(manualSoc, &QPushButton::clicked, this, [this] { session_.call("ui_manual_soc_workbench"); });
+    manualSoc->setProperty("api", "ui_manual_soc_workbench");
+    layout->addWidget(manualSoc);
     tree_ = new QTreeWidget(this);
     tree_->setHeaderHidden(true);
     tree_->setIconSize({16, 16});

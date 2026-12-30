@@ -58,6 +58,7 @@
 #include "app/protocol_decoder.h"
 #include "app/python_hooks.h"
 #include "app/fpga_workbench.h"
+#include "app/manual_soc_workbench.h"
 #include "app/layout_3d_view.h"
 #include "app/physics_visualizer.h"
 #include "app/query_panel.h"
@@ -2280,6 +2281,55 @@ void addUiCommands(Session& session, Shell& shell) {
              if (!*fpgaWb) return QJsonValue(QJsonObject{{"open", false}});
              QJsonObject st = fpgaWb->data()->stateJson();
              st["open"] = fpgaWb->data()->isVisible();
+             return QJsonValue(st);
+         }});
+    auto manualSoc = std::make_shared<QPointer<ManualSocWorkbenchWidget>>();
+    add({"ui_manual_soc_workbench",
+         "Opens the Manual Full-Custom SoC Builder & Verification-Only Signoff Workbench (build schematics, floorplan, placement, and routing 100% by hand with OpenROAD/auto-PnR locked OFF, or mix per-stage in Hybrid mode while keeping ERC, TreeSPICE, Connectivity, DRC, LVS, PEX, 3D EM, and GDSII signoff active).",
+         cmd::object({}, {
+             {"policy", cmd::param("string", "Flow policy: 'manual_only' (default, locks auto-PnR OFF) or 'hybrid'.")},
+             {"library", cmd::param("string", "Target workspace library for the SoC hierarchy (default: manual_soc).")},
+             {"scaffold", cmd::param("boolean", "If true, scaffolds the full-custom SoC starter hierarchy in the workspace.")},
+             {"commit", cmd::param("boolean", "If true, commits the hand-built die floorplan, guard rings, power ring, wires, and pins into OADB layout geometry.")},
+             {"tab", cmd::param("integer", "Bottom dock tab: 0=Live DRC & Ratsnest RVE, 1=Manual vs Auto Stages, 2=Verification Log.")},
+             {"visible", cmd::param("boolean", "Show (default true) or hide the workbench window.")}
+         }),
+         [sh, &session, manualSoc](cmd::Context&, const QJsonObject& args) {
+             if (args.contains("visible") && !args.value("visible").toBool(true)) {
+                 if (*manualSoc) manualSoc->data()->hide();
+                 return QJsonValue(QJsonObject{{"open", false}});
+             }
+             if (!*manualSoc) {
+                 auto* w = new ManualSocWorkbenchWidget(&session, sh);
+                 w->setWindowFlag(Qt::Window, true);
+                 w->setAttribute(Qt::WA_DeleteOnClose);
+                 w->setWindowTitle("Manual Full-Custom SoC Builder & Verification-Only Cockpit");
+                 w->resize(1220, 780);
+                 *manualSoc = w;
+             }
+             ManualSocWorkbenchWidget* w = manualSoc->data();
+             if (args.contains("policy")) {
+                 const QString p = args.value("policy").toString().toLower();
+                 w->setPolicy(p == "hybrid" ? SocFlowPolicy::HybridPerStage : SocFlowPolicy::ManualOnly);
+             }
+             if (args.contains("library")) w->setLibrary(args.value("library").toString());
+             if (args.value("scaffold").toBool(false)) w->scaffoldStarterSoc(args.value("library").toString());
+             if (args.value("commit").toBool(false)) w->commitToWorkspace();
+             if (args.contains("tab")) w->setTab(args.value("tab").toInt());
+             w->refreshBlocks();
+             w->show();
+             w->raise();
+             QJsonObject st = w->stateJson();
+             st["open"] = true;
+             return QJsonValue(st);
+         }});
+    add({"manual_soc_state",
+         "Reads the current Manual Full-Custom SoC Workbench flow policy, per-stage manual/auto locks, and workspace block count.",
+         cmd::object({}, {}),
+         [manualSoc](cmd::Context&, const QJsonObject&) {
+             if (!*manualSoc) return QJsonValue(QJsonObject{{"open", false}});
+             QJsonObject st = manualSoc->data()->stateJson();
+             st["open"] = manualSoc->data()->isVisible();
              return QJsonValue(st);
          }});
 }
