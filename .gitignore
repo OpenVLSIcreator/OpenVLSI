@@ -236,3 +236,5 @@ datasets/
 
 # a process kit is source, whatever its files are called
 !kits/**
+
+!web/*.html

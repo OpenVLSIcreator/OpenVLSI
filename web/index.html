@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenVLSI + TreeSPICE Browser Lab</title>
+  <meta name="description" content="Run TreeSPICE circuit simulation directly in your browser via WebAssembly, inspect 28 public benchmarks vs ngspice-47 (KLU), and explore a 19/19 Tiny Tapeout sky130A precheck pass.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="OpenVLSI home">
+      <svg width="26" height="26" viewBox="0 0 128 128" aria-hidden="true">
+        <rect x="8" y="8" width="112" height="112" rx="20" fill="#182032"/>
+        <rect x="28" y="28" width="72" height="72" rx="8" fill="none" stroke="#4cc9f0" stroke-width="8"/>
+        <circle cx="64" cy="64" r="14" fill="#f77f00"/>
+      </svg>
+      <span>OpenVLSI</span>
+    </a>
+    <nav aria-label="Primary navigation">
+      <a href="#playground">Simulator</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#tinytapeout">Tiny Tapeout</a>
+      <a href="#desktop">Desktop App</a>
+    </nav>
+    <a class="btn btn-primary btn-sm" href="https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.3" target="_blank" rel="noopener">Download v0.1.3</a>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">100% Client-Side WebAssembly · Apache-2.0</p>
+        <h1>Custom VLSI &amp; RF SPICE Simulation in Your Browser</h1>
+        <p class="lead">Run the real <strong>TreeSPICE</strong> C++17 engine compiled to WebAssembly (<code>2.3 MB</code>) with zero server calls, explore 28 public benchmarks vs. <code>ngspice-47 (KLU)</code>, and download the OpenVLSI desktop suite for closed-loop schematic, layout, DRC/LVS, and post-PEX cross-probing.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#playground">Try Live TreeSPICE</a>
+          <a class="btn btn-secondary" href="https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.3" target="_blank" rel="noopener">Download Desktop v0.1.3</a>
+          <a class="btn btn-ghost" href="https://github.com/OpenVLSIcreator/OpenVLSI" target="_blank" rel="noopener">GitHub</a>
+        </div>
+        <dl class="stat-strip">
+          <div><dt>WASM Engine</dt><dd>2.3 MB</dd></div>
+          <div><dt>Benchmark Pass</dt><dd>27 / 28</dd></div>
+          <div><dt>OSDI Median</dt><dd>2.57x faster</dd></div>
+          <div><dt>TT Precheck</dt><dd>19 / 19</dd></div>
+        </dl>
+      </div>
+      <figure class="hero-media">
+        <img src="assets/analog_split_crossprobe.png" alt="OpenVLSI side-by-side schematic and layout with live 3-way cross-probing on net vout" loading="eager">
+        <figcaption>Desktop app: live 3-way cross-probing across Schematic, Layout, Extracted PEX, and Waveforms.</figcaption>
+      </figure>
+    </section>
+
+    <section id="playground" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Live TreeSPICE WebAssembly Lab</h2>
+          <p>Runs inside a dedicated Web Worker in your browser using <code>treespice.wasm</code>. No netlists leave your device.</p>
+        </div>
+        <span id="wasm-status" class="badge" role="status" aria-live="polite">Initializing WASM…</span>
+      </div>
+
+      <div class="lab-toolbar">
+        <label for="preset-select">Preset circuit</label>
+        <select id="preset-select" aria-label="Preset SPICE circuit"></select>
+        <button id="run-btn" class="btn btn-primary" type="button">Run Simulation</button>
+        <span id="run-meta" class="muted" role="status" aria-live="polite"></span>
+      </div>
+
+      <div class="lab-grid">
+        <div class="editor-col">
+          <label for="netlist-editor" class="field-label">SPICE Netlist</label>
+          <textarea id="netlist-editor" spellcheck="false" autocomplete="off" rows="16" aria-label="Editable SPICE netlist"></textarea>
+        </div>
+        <div class="plot-col">
+          <div class="plot-header">
+            <span id="plot-title" class="field-label">Waveform Plot</span>
+            <span id="plot-legend" class="legend"></span>
+          </div>
+          <canvas id="wave-canvas" width="760" height="310" aria-label="Simulation waveform chart"></canvas>
+          <label for="sim-log" class="field-label">Solver Output</label>
+          <pre id="sim-log" class="log-box" tabindex="0">Select a preset and click Run Simulation.</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Public 28-Circuit Benchmark Suite vs. ngspice-47 (KLU)</h2>
+          <p>End-to-end subprocess median of 3 runs on Apple Silicon. Honest reporting includes slower Level-1 transient chains and the 1.10% Level-1 ring-oscillator delta.</p>
+        </div>
+        <div class="filter-bar">
+          <label for="bench-filter" class="sr-only">Filter category</label>
+          <select id="bench-filter" aria-label="Filter benchmark category">
+            <option value="all">All categories</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="bench-summary" class="card-row"></div>
+
+      <div tabindex="0" role="region" aria-labelledby="bench-caption" class="table-wrapper">
+        <table id="bench-table">
+          <caption id="bench-caption" class="sr-only">TreeSPICE vs ngspice-47 (KLU) 28-circuit benchmark results</caption>
+          <thead>
+            <tr>
+              <th>Circuit</th>
+              <th>Category</th>
+              <th>Analysis</th>
+              <th>Status</th>
+              <th class="num">TreeSPICE</th>
+              <th class="num">ngspice-47</th>
+              <th class="num">Speedup</th>
+              <th>Accuracy / Verification</th>
+            </tr>
+          </thead>
+          <tbody id="bench-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tinytapeout" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Verified SkyWater 130nm Tiny Tapeout Showcase</h2>
+          <p>4-tap programmable signed 8-bit FIR filter + sigma-delta PDM DAC (<code>tt_um_openvlsi_mac_dsp</code>) hardened through unmodified <code>TinyTapeout/tt-support-tools</code> + LibreLane <code>3.1.0</code> in Docker at 40 MHz (zero cost).</p>
+        </div>
+      </div>
+      <div class="tt-grid">
+        <figure class="media-card">
+          <img src="assets/tt_sky130_layout.png" alt="Routed SkyWater 130nm 1x1 tile layout for tt_um_openvlsi_mac_dsp" loading="lazy">
+          <figcaption>1x1 tile (161.00 × 111.52 µm, <code>met4</code> max layer, 1,599 stdcells).</figcaption>
+        </figure>
+        <div class="tt-metrics-col">
+          <div id="tt-cards" class="card-row two-col"></div>
+          <p class="muted small-note">Compatible with Tiny Tapeout (<code>tt-support-tools</code>, Apache-2.0); not affiliated with or endorsed by Tiny Tapeout. Free GitHub Actions workflow export is built into OpenVLSI v0.1.3 (<code>Ship &gt; Export Free TT gds.yaml…</code>).</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="desktop" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Full Desktop Suite (OpenVLSI v0.1.3)</h2>
+          <p>Full RTL-to-GDSII (Yosys, OpenROAD, OpenSTA, OpenRCX, KLayout, Icarus, Verilator), native OSDI compact models (BSIM4, BSIM-CMG, PSP103), 3-way cross-probing, SHA-256 verified auto-updater, and Tiny Tapeout pipeline wrapper.</p>
+        </div>
+      </div>
+      <div class="showcase-row">
+        <figure class="media-card">
+          <img src="assets/layout_3d_mom_efield.png" alt="2.5D and 3D layout stackup with 2D MoM E-field solver visualization" loading="lazy">
+          <figcaption>2.5D/3D Metal Stackup &amp; 2D MoM E-Field Solver</figcaption>
+        </figure>
+        <figure class="media-card">
+          <img src="assets/physics_iv_cv.png" alt="MOSFET I-V, log10 Id, and C-V curves in OpenVLSI physics visualizer" loading="lazy">
+          <figcaption>Device Physics Visualizer (I-V / C-V / live .op overlay)</figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>OpenVLSI &amp; TreeSPICE · Apache-2.0 · <a href="https://github.com/OpenVLSIcreator/OpenVLSI" target="_blank" rel="noopener">OpenVLSI Repo</a> · <a href="https://github.com/OpenVLSIcreator/TreeSPICE" target="_blank" rel="noopener">TreeSPICE Repo</a> · <a href="https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.3" target="_blank" rel="noopener">v0.1.3 Downloads</a></p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
