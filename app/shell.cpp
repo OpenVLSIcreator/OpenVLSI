@@ -4,6 +4,7 @@
 #include "app/jobs_panel.h"
 #include "app/lesson_panel.h"
 #include "app/onboarding_widget.h"
+#include "app/updater.h"
 
 #include "app/action_echo.h"
 #include "app/ade_explorer.h"
@@ -58,6 +59,7 @@
 #include <QSaveFile>
 #include <QScreen>
 #include <QSettings>
+#include <QTimer>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -820,6 +822,8 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     helpMenu_->addAction("Manual Full-Custom SoC Builder…", this, [this] { session_.call("ui_manual_soc_workbench"); });
     helpMenu_->addAction("User Guide", this, [this] { session_.call("ui_help", {{"topic", "guide"}}); });
     helpMenu_->addAction("Command Reference", this, [this] { session_.call("ui_help", {{"topic", "api"}}); });
+    helpMenu_->addSeparator();
+    helpMenu_->addAction("Check for Updates…", this, [this] { session_.call("ui_update_check", {{"check", true}}); });
     helpMenu_->addAction("About OpenVLSI", this, [this] { session_.call("ui_help", {{"topic", "about"}}); });
     goMenu_ = nullptr;
 
@@ -923,9 +927,36 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(api_->endpoint());
         statusBar()->showMessage("Copied API endpoint: " + api_->endpoint(), 2500);
     });
+    statusUpdate_ = makeStatusButton("", "A newer OpenVLSI release is available (click to review and install)");
+    statusUpdate_->setAccessibleName("Update available");
+    statusUpdate_->setProperty("api", "ui_update_check");
+    statusUpdate_->setVisible(false);
+    connect(statusUpdate_, &QToolButton::clicked, this, [this] { session_.call("ui_update_check", {{"visible", true}, {"check", false}}); });
     statusBar()->addWidget(statusCmd_, 1);
+    statusBar()->addPermanentWidget(statusUpdate_);
     statusBar()->addPermanentWidget(statusJobs_);
     statusBar()->addPermanentWidget(statusApi_);
+
+    updater_ = new Updater(this);
+    updateDialog_ = new UpdateDialog(updater_, &session_, this);
+    const auto syncUpdatePill = [this] {
+        if (!statusUpdate_ || !updater_) return;
+        const ReleaseInfo& rel = updater_->latestRelease();
+        const bool show = updater_->updateAvailable() && rel.found &&
+                          Updater::compareVersions(rel.version, updater_->skippedVersion()) != 0;
+        if (show) {
+            const Theme& t = Theme::current();
+            statusUpdate_->setText("Update " + rel.tagName);
+            statusUpdate_->setStyleSheet(QString("QToolButton { border: none; padding: 1px 8px; font-weight: 600; color: %1; }").arg(t.via.name()));
+        }
+        statusUpdate_->setVisible(show);
+    };
+    connect(updater_, &Updater::checkFinished, this, [syncUpdatePill](bool, const ReleaseInfo&, const QString&) { syncUpdatePill(); });
+    if (updater_->shouldAutoCheckNow()) {
+        QTimer::singleShot(3000, this, [this] {
+            if (updater_) updater_->checkForUpdates(false);
+        });
+    }
     connect(&session_, &Session::called, this, [this](const QString& name, const QJsonObject&, const cmd::Result& r, bool readOnly) {
         if (!statusCmd_ || (readOnly && session_.depth() > 0)) return;
         const Theme& t = Theme::current();
@@ -950,7 +981,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                        {"Install Kit Devices…", "kit_install"}, {"New Process Kit…", "kit_create"}, {"Edit Process Kit…", "kit_view"}, {"Check Process Kit…", "kit_check"},
                        {"Close Tab", "ui_tab_close"}, {"Quit", "ui_quit"}, {"Command Palette", "api_list"}, {"Command Window", "ui_console"}, {"Jobs", "ui_jobs"}, {"Tcl Console", "console_open"}, {"Python Console", "console_open"}, {"Run DRC…", "verify_drc"},
                        {"Run LVS…", "verify_lvs"}, {"Ship It…", "ship_view"}, {"Netlist as Verilog…", "netlist_verilog"}, {"Characterize Cell…", "lib_characterize"}, {"Characterize Variation…", "lib_variation"}, {"EDA Tools…", "ui_help"}, {"Keyboard Shortcuts…", "ui_shortcuts"},
-                       {"Welcome and Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Next Tab", "ui_tab_select"}, {"Previous Tab", "ui_tab_select"}, {"Move Tab to Other Split", "ui_split_view"}, {"Unsplit", "ui_split_view"}, {"Reset Layout", "ui_layout_reset"}, {"Design", "ui_stage"},
+                       {"Welcome and Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"Check for Updates…", "ui_update_check"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Next Tab", "ui_tab_select"}, {"Previous Tab", "ui_tab_select"}, {"Move Tab to Other Split", "ui_split_view"}, {"Unsplit", "ui_split_view"}, {"Reset Layout", "ui_layout_reset"}, {"Design", "ui_stage"},
                        {"RTL", "ui_stage"}, {"Simulate", "ui_stage"}, {"Implement", "ui_stage"}, {"Verify", "ui_stage"}, {"Test", "ui_stage"}, {"Library Manager", "ui_library_manager"},
                        {"Match the system", "ui_theme"}, {"Light", "ui_theme"}, {"Dark", "ui_theme"}});
     // A document in a tab of its own (the guide, the command reference, ...): one tab a title, shown again when asked again
@@ -986,14 +1017,71 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                                      tools += "| " + o["name"].toString() + " | " + (o["found"].toBool() ? "`" + o["path"].toString() + "`" : QString("not found")) + " |\n";
                                  }
                                  title = topic == "about" ? "About OpenVLSI" : "EDA Tools";
-                                 text = topic == "about" ? "# OpenVLSI\n\nChip design from RTL to a tested chip, macOS first: TreeSPICE simulates, and Yosys, OpenROAD, "
-                                                           "KLayout and Icarus are its backends.\n\nWorkspace: `" + QString::fromStdString(session_.workspace().file()) +
+                                 text = topic == "about" ? "# OpenVLSI v" + Updater::currentVersion() + "\n\nOpen-source analog, digital, and mixed-signal VLSI CAD suite: TreeSPICE simulates, and Yosys, OpenROAD, "
+                                                           "KLayout, Verilator, and Icarus are its backends.\n\nInstall mode: `" + Updater::detectInstallMode() + "` (" + Updater::currentPlatform() + "/" + Updater::currentArch() + ")\n\nWorkspace: `" + QString::fromStdString(session_.workspace().file()) +
                                                            "`\n\n## EDA tools\n\n" + tools
                                                          : "# EDA tools\n\nWhere OpenVLSI found each tool (`scripts/setup_eda_tools.sh` installs them under ~/eda).\n\n" + tools;
                              }
                              showDocument(title, text);
                              return QJsonValue(title);
                          }});
+    session_.addCommand({"update_status", "Returns current app version, install mode, update preferences, and latest known GitHub release.",
+                         cmd::object({}, {}),
+                         [this](cmd::Context&, const QJsonObject&) { return updater_->statusJson(); }, true});
+    session_.addCommand({"update_prefs", "Configures automatic update checks, pre-release channel inclusion, or a skipped version.",
+                         cmd::object({}, {
+                             {"auto_check", cmd::param("boolean", "check GitHub Releases on startup (max once per 24h)")},
+                             {"include_prereleases", cmd::param("boolean", "include GitHub pre-releases in update checks")},
+                             {"skipped_version", cmd::param("string", "version string to mute in the status bar pill (empty to clear)")},
+                         }),
+                         [this, syncUpdatePill](cmd::Context&, const QJsonObject& a) {
+                             if (a.contains("auto_check")) updater_->setAutoCheckEnabled(a["auto_check"].toBool());
+                             if (a.contains("include_prereleases")) updater_->setIncludePrereleases(a["include_prereleases"].toBool());
+                             if (a.contains("skipped_version")) updater_->setSkippedVersion(a["skipped_version"].toString());
+                             if (updateDialog_) updateDialog_->refreshUi();
+                             syncUpdatePill();
+                             return updater_->statusJson();
+                         }, true});
+    session_.addCommand({"update_check", "Checks GitHub Releases for a newer OpenVLSI version (or evaluates inline releases_json offline).",
+                         cmd::object({}, {
+                             {"releases_json", cmd::param("string", "optional GitHub Releases JSON payload for offline evaluation")},
+                             {"include_prereleases", cmd::param("boolean", "override pre-release channel setting for this check")},
+                             {"platform", cmd::param("string", "optional target platform override (macos, linux)")},
+                             {"arch", cmd::param("string", "optional target architecture override (arm64, x86_64)")},
+                             {"feed_url", cmd::param("string", "optional HTTPS GitHub Releases API URL")},
+                         }),
+                         [this, syncUpdatePill](cmd::Context&, const QJsonObject& a) {
+                             const bool pre = a.contains("include_prereleases") ? a["include_prereleases"].toBool() : updater_->includePrereleases();
+                             if (a.contains("releases_json")) {
+                                 const QString plat = a.contains("platform") ? a["platform"].toString() : Updater::currentPlatform();
+                                 const QString arch = a.contains("arch") ? a["arch"].toString() : Updater::currentArch();
+                                 const QJsonObject out = updater_->evaluateFeedJson(a["releases_json"].toString().toUtf8(), pre, plat, arch);
+                                 if (updateDialog_) updateDialog_->refreshUi();
+                                 syncUpdatePill();
+                                 return QJsonValue(out);
+                             }
+                             updater_->checkForUpdates(true, a["feed_url"].toString());
+                             return QJsonValue(updater_->statusJson());
+                         }, true});
+    session_.addCommand({"ui_update_check", "Opens or hides the Check for Updates dialog (optionally starting a live GitHub Releases check).",
+                         cmd::object({}, {
+                             {"visible", cmd::param("boolean", "show (default true) or hide the update dialog")},
+                             {"check", cmd::param("boolean", "trigger a live update check when opening (default false)")},
+                         }),
+                         [this](cmd::Context&, const QJsonObject& a) {
+                             const bool vis = !a.contains("visible") || a["visible"].toBool();
+                             if (!vis) {
+                                 if (updateDialog_) updateDialog_->hide();
+                                 return QJsonValue(updater_->statusJson());
+                             }
+                             if (updateDialog_) {
+                                 updateDialog_->refreshUi();
+                                 updateDialog_->show();
+                                 updateDialog_->raise();
+                                 if (a["check"].toBool()) updateDialog_->triggerCheck();
+                             }
+                             return QJsonValue(updater_->statusJson());
+                         }, true});
     session_.addCommand({"ui_shortcuts", "Every menu item with a keyboard shortcut in the menus now shown (the shared ones and the active tool's): menu, item, keys. "
                                          "show puts them in a tab too.",
                          cmd::object({}, {{"show", cmd::param("boolean", "show them in a tab (default false)")}}),
@@ -1793,6 +1881,7 @@ CommandPalette* Shell::newPalette() {
     entries.push_back(CommandPalette::Entry::doc("Command Reference", "Open the API reference for every command (Help > Command Reference)", [this] { session_.call("ui_help", {{"topic", "api"}}); }));
     entries.push_back(CommandPalette::Entry::doc("EDA Tools", "Show detected external EDA tools and paths", [this] { session_.call("ui_help", {{"topic", "tools"}}); }));
     entries.push_back(CommandPalette::Entry::doc("About OpenVLSI", "Version, workspace path, and detected EDA tools", [this] { session_.call("ui_help", {{"topic", "about"}}); }));
+    entries.push_back(CommandPalette::Entry::doc("Check for Updates", "Check GitHub Releases for a newer OpenVLSI version", [this] { session_.call("ui_update_check", {{"visible", true}, {"check", true}}); }));
     entries.push_back(CommandPalette::Entry::doc("Keyboard Shortcuts", "List all active menu keyboard shortcuts", [this] { session_.call("ui_shortcuts", {{"show", true}}); }));
     entries.push_back(CommandPalette::Entry::setting("Appearance: Match the system", "Follow the system light/dark appearance", [this] { session_.call("ui_theme", {{"mode", "auto"}}); }));
     entries.push_back(CommandPalette::Entry::setting("Appearance: Light", "Switch to the light theme", [this] { session_.call("ui_theme", {{"mode", "light"}}); }));

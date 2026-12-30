@@ -83,6 +83,7 @@ Prebuilt self-contained bundles containing `OpenVLSI`, `treespice`, and `openvls
   chmod +x OpenVLSI-*-linux-x86_64.AppImage
   ./OpenVLSI-*-linux-x86_64.AppImage
   ```
+- **In-App Updates:** Installed macOS `.app` bundles and Linux AppImages include a built-in updater (`Help > Check for Updates…`, `update_check` / `update_prefs`) that checks GitHub Releases, verifies downloads against `SHA256SUMS`, and performs an atomic swap and relaunch.
 
 On first launch, the Start tab includes live environment readiness checks, guided Academy walkthroughs, and four one-click starter projects (Closed-Loop Miller Op-Amp Pre vs. Post-PEX & 3-Way Cross-Probe, Analog RC Filter + live TreeSPICE waveforms, SkyWater 130nm Metal Stackup & 3D EM, and Tiny Tapeout SkyWater 130nm DSP).
 

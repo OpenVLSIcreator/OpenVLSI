@@ -698,6 +698,15 @@ Opens the transient accuracy presets and initial-condition matrix panel.
 
 Opens the transaction / message analyzer spreadsheet.
 
+### `ui_update_check`
+
+Opens or hides the Check for Updates dialog (optionally starting a live GitHub Releases check).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `check` | boolean |  | trigger a live update check when opening (default false) |
+| `visible` | boolean |  | show (default true) or hide the update dialog |
+
 ### `ui_upf_analyze`
 
 Opens the connectivity-scoped low-power analyze dialog (Level Shifter / Always On).
@@ -5328,6 +5337,32 @@ Opens an implementation run's timing as a tab (the GUI's command): its worst pat
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `run` | string | yes | an implementation run: <design>/run.N |
+
+### `update_check`
+
+Checks GitHub Releases for a newer OpenVLSI version (or evaluates inline releases_json offline).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `arch` | string |  | optional target architecture override (arm64, x86_64) |
+| `feed_url` | string |  | optional HTTPS GitHub Releases API URL |
+| `include_prereleases` | boolean |  | override pre-release channel setting for this check |
+| `platform` | string |  | optional target platform override (macos, linux) |
+| `releases_json` | string |  | optional GitHub Releases JSON payload for offline evaluation |
+
+### `update_prefs`
+
+Configures automatic update checks, pre-release channel inclusion, or a skipped version.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `auto_check` | boolean |  | check GitHub Releases on startup (max once per 24h) |
+| `include_prereleases` | boolean |  | include GitHub pre-releases in update checks |
+| `skipped_version` | string |  | version string to mute in the status bar pill (empty to clear) |
+
+### `update_status`
+
+Returns current app version, install mode, update preferences, and latest known GitHub release.
 
 ### `veriloga_get`
 

@@ -29,7 +29,12 @@ jobs:
           echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6)" >> "$GITHUB_ENV"
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.tag }}"
+          fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENVLSI_RELEASE_VERSION="${VERSION#v}"
 
       - name: Build app, MCP server, and TreeSPICE
         run: cmake --build build --target OpenVLSI openvlsi-mcp treespice -j4
@@ -70,7 +75,12 @@ jobs:
             libgl1-mesa-dev libxkbcommon-dev
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.tag }}"
+          fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENVLSI_RELEASE_VERSION="${VERSION#v}"
 
       - name: Build app, MCP server, and TreeSPICE
         run: cmake --build build --target OpenVLSI openvlsi-mcp treespice -j4

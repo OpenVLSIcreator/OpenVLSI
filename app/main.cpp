@@ -2,6 +2,7 @@
 // opened, else ~/OpenVLSI/openvlsi.libs.
 #include "app/shell.h"
 #include "app/ui_commands.h"
+#include "app/updater.h"
 
 #include <QApplication>
 #include <QDir>
@@ -17,11 +18,16 @@
 
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-v") == 0) {
+            std::printf("OpenVLSI %s\n", app::Updater::currentVersion().toUtf8().constData());
+            return 0;
+        }
         if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
             std::puts("OpenVLSI - Open-Source Analog, Digital & Mixed-Signal VLSI CAD Suite\n"
                       "Usage: OpenVLSI [options] [workspace.libs]\n\n"
                       "Options:\n"
                       "  -h, --help         Show this help message and exit\n"
+                      "  -v, --version      Show version and exit\n"
                       "  --window-menus     Render menu bar inside the main window\n"
                       "  --run <command>    Execute a command-window line on startup (repeatable)\n\n"
                       "Environment:\n"
@@ -36,6 +42,7 @@ int main(int argc, char** argv) {
     QApplication qapp(argc, argv);
     QApplication::setOrganizationName("OpenVLSI");
     QApplication::setApplicationName("OpenVLSI");
+    QApplication::setApplicationVersion(app::Updater::currentVersion());
     // A run of its own (a test): what it remembers goes to files in this folder, not to the person's settings. HOME does not do it: macOS keeps those by account
     if (const QString own = qEnvironmentVariable("OPENVLSI_SETTINGS"); !own.isEmpty()) {
         QSettings::setDefaultFormat(QSettings::IniFormat);
