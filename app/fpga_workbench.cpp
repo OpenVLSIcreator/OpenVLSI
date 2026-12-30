@@ -458,10 +458,10 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     auto* bar = new QHBoxLayout;
     progBox_ = new QComboBox(this);
     progBox_->addItems({"MMIO Switch -> LED & 7-Seg", "AXI4 Burst Master FSM", "M1 NPU + GPU Tile Rasterizer"});
-    auto* step1Btn = new QPushButton("Step 1 Cycle", this);
-    auto* step16Btn = new QPushButton("Run 16 Cycles", this);
-    auto* resetBtn = new QPushButton("Reset", this);
-    auto* loadVcdBtn = new QPushButton("Load RTL VCD…", this);
+    auto* step1Btn = new QPushButton("Step 1 Cycle", this); step1Btn->setProperty("api", "ui_fpga_workbench");
+    auto* step16Btn = new QPushButton("Run 16 Cycles", this); step16Btn->setProperty("api", "ui_fpga_workbench");
+    auto* resetBtn = new QPushButton("Reset", this); resetBtn->setProperty("api", "ui_fpga_workbench");
+    auto* loadVcdBtn = new QPushButton("Load RTL VCD…", this); loadVcdBtn->setProperty("api", "ui_fpga_workbench");
     connect(loadVcdBtn, &QPushButton::clicked, this, [this] {
         const QString p = QFileDialog::getOpenFileName(this, "Open RTL Simulation VCD", {}, "VCD Waveforms (*.vcd)");
         if (!p.isEmpty()) loadVcdTrace(p);
@@ -549,7 +549,9 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     targetBox_ = new QComboBox(expTab);
     targetBox_->addItems({"Digilent Arty S7-25 (xc7s25csga324-1 / Vivado)", "Lattice ECP5 ULX3S (Open-Source Yosys + nextpnr)"});
     auto* expBtn = new QPushButton("Export FPGA Constraints && Bitstream Script…", expTab);
+    expBtn->setProperty("api", "ui_fpga_workbench");
     auto* verBtn = new QPushButton("Run Verilator RTL Co-Sim…", expTab);
+    verBtn->setProperty("api", "ui_fpga_workbench");
     expRow->addWidget(new QLabel("Target Board:"));
     expRow->addWidget(targetBox_);
     expRow->addWidget(expBtn);

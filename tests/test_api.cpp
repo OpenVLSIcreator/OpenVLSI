@@ -81,6 +81,63 @@ int main(int argc, char** argv) {
         check(ship.ok && ship.value.toObject()["lines"].toArray().size() > 10, "Ship It opens with what is asked of a layout");
         must("ui_library_manager", {});
 
+        // Open and exercise all 5 new Academy/Design-Flow workbenches & real-flow testing APIs
+        check(must("analog_lib_install", {}), "analog_lib_install succeeds");
+        const cmd::Result rPhys = session.call("ui_physics_visualizer", {
+            {"arch", 2}, {"tab", 4}, {"clearLive", true},
+            {"mosOp", QJsonObject{{"name", "MN1"}, {"cell", "nmos"}, {"vgs", 0.8}, {"vds", 0.9}, {"id", 0.001}, {"gm", 0.005}, {"region", "saturation"}}},
+            {"flowReport", QJsonObject{{"area_um2", 120000.0}, {"power_w", 0.15}, {"wns", 0.3}, {"clock_period_ns", 2.0}, {"instances", 4000}}}
+        });
+        check(rPhys.ok && rPhys.value.toObject()["liveOpSource"].toString().contains("MN1") &&
+                  rPhys.value.toObject()["liveFlowSource"].toString().contains("flow_report"),
+              "ui_physics_visualizer testing API applies real .op and flow_report overlays");
+
+        const cmd::Result rMan = session.call("ui_manual_soc_workbench", {
+            {"policy", "manual_only"}, {"library", "api_manual_soc"}, {"scaffold", true},
+            {"tool", "wire"}, {"activeLayer", "M3"},
+            {"addPin", QJsonObject{{"name", "RST_N"}, {"layer", "M3"}, {"x", 30}, {"y", 600}}},
+            {"addWire", QJsonObject{{"net", "axi_cpu_npu"}, {"layer", "M3"}, {"widthUm", 6}, {"busBits", 4}, {"shielded", true},
+                                    {"points", QJsonArray{QJsonArray{510, 820}, QJsonArray{560, 820}}}}},
+            {"commit", true}, {"tab", 0}
+        });
+        check(rMan.ok && rMan.value.toObject()["policy"].toString() == "manual_only" &&
+                  !rMan.value.toObject()["autoPlaceAllowed"].toBool() &&
+                  rMan.value.toObject()["tool"].toString() == "wire" &&
+                  rMan.value.toObject()["activeLayer"].toString() == "M3" &&
+                  rMan.value.toObject()["routedNets"].toInt() >= 4,
+              "ui_manual_soc_workbench testing API drives tool, layer, wire/pin, commit, and enforces Manual-Only lock");
+
+        const cmd::Result r3d = session.call("ui_layout_3d", {
+            {"library", "api_manual_soc"}, {"cell", "soc_top"}, {"view", "layout"},
+            {"tab", 1}, {"excitedBar", 0},
+            {"exportEmDir", QString::fromStdString((dir / "em_api").string())},
+            {"sendToSiLengthUm", 1000.0}
+        });
+        check(r3d.ok && r3d.value.toObject()["shapes3D"].toInt() >= 35 && r3d.value.toObject()["emExportOk"].toBool(),
+              "ui_layout_3d testing API extrudes committed manual SoC, exports Palace EM, and hands MoM R/C to SI Eye");
+
+        const cmd::Result rSi = session.call("si_eye_state", {});
+        check(rSi.ok && rSi.value.toObject()["dataSource"].toString().contains("MoM"),
+              "si_eye_state reflects live MoM R/C parasitics forwarded from ui_layout_3d");
+        check(must("ui_si_eye_analyzer", {{"resetAnalytical", true}, {"zLoadOhm", 50.0}}),
+              "ui_si_eye_analyzer resetAnalytical and zLoadOhm API work");
+
+        const cmd::Result rFpga = session.call("ui_fpga_workbench", {
+            {"reset", true}, {"switches", 5}, {"stepCycles", 4}, {"tab", 1},
+            {"topModule", "soc_top"}, {"targetBoard", "ecp5_ulx3s"},
+            {"exportDir", QString::fromStdString((dir / "fpga_api").string())}
+        });
+        check(rFpga.ok && rFpga.value.toObject()["cycle"].toInt() == 4 && rFpga.value.toObject()["exportOk"].toBool(),
+              "ui_fpga_workbench testing API drives board reset/step and FPGA export");
+
+        const cmd::Result locWin = session.call("ui_locate", {{"kind", "window"}, {"text", "Manual Full-Custom SoC"}});
+        check(locWin.ok && locWin.value.toObject()["width"].toInt() > 500,
+              "ui_locate locates floating workbench windows by title");
+
+        const cmd::Result expProg = session.call("lesson_progress_export", {});
+        check(expProg.ok && must("lesson_progress_import", {{"snapshot", expProg.value.toObject()}}),
+              "lesson_progress_export/import round-trips cleanly");
+
         const auto audit = [&](QWidget* w, const QString& name) {
             std::set<QString> missing, unknown;
             for (QAction* a : w->findChildren<QAction*>()) {
@@ -101,7 +158,10 @@ int main(int argc, char** argv) {
             check(missing.empty(), (name + ": every control names its command" + (missing.empty() ? QString() : ": missing " + QStringList(missing.begin(), missing.end()).join(", "))).toStdString());
             check(unknown.empty(), (name + ": every command named exists" + (unknown.empty() ? QString() : ": no " + QStringList(unknown.begin(), unknown.end()).join(", "))).toStdString());
         };
-        audit(&shell, "the whole window");
+        audit(&shell, "the whole window (including all 5 new workbenches)");
+        // Cleanly hide floating workbenches via visible:false testing API
+        for (const char* wb : {"ui_physics_visualizer", "ui_layout_3d", "ui_si_eye_analyzer", "ui_fpga_workbench", "ui_manual_soc_workbench"})
+            check(must(wb, {{"visible", false}}), std::string(wb) + " visible:false hides cleanly");
         for (int k = 0; k < shell.tabs()->count(); ++k) audit(shell.tabs()->widget(k), shell.tabs()->tabText(k));
         audit(shell.ciw(), "the command window");
         check(shell.tabs()->count() >= 8, "one of each tool was open: " + std::to_string(shell.tabs()->count()) + " tabs");

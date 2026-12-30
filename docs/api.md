@@ -189,12 +189,16 @@ Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, O
 |---|---|---|---|
 | `buttons` | integer |  | 4-bit pushbutton state (0..15). |
 | `demoProgram` | integer |  | 0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile. |
+| `exportDir` | string |  | Optional output directory to export FPGA constraints & bitstream build script. |
+| `reset` | boolean |  | If true, resets the virtual board cycle counter and UART log. |
 | `rtlFiles` | array |  | Optional list of RTL .sv/.v source file paths. |
 | `stepCycles` | integer |  | Number of clock cycles to step. |
 | `switches` | integer |  | 4-bit switch state (0..15). |
 | `tab` | integer |  | Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export. |
+| `targetBoard` | string |  | FPGA target for exportDir: 'arty_s7_25' (default) or 'ecp5_ulx3s'. |
 | `topModule` | string |  | Optional active RTL top module name for Verilator co-sim and FPGA export. |
 | `vcdPath` | string |  | Optional path to a real RTL simulation .vcd waveform file to load into Glass-Box. |
+| `verilatorCheck` | boolean |  | If true, runs Verilator lint/co-sim check on rtlFiles & topModule. |
 | `visible` | boolean |  | Show (default true) or hide the workbench window. |
 
 ### `ui_func_safety`
@@ -266,10 +270,14 @@ Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasi
 |---|---|---|---|
 | `cell` | string |  | Optional cell name to extrude into 3D. |
 | `cutPos` | number |  | Cross-section A-A' cut position (0.0..1.0). |
+| `excitedBar` | integer |  | Index of excited conductor in A-A' MoM E-field solve. |
 | `explode` | number |  | Z explode factor (0.0..1.0). |
+| `exportEmDir` | string |  | Optional directory path to export Gmsh .geo + Palace Driven JSON bundle. |
 | `library` | string |  | Optional workspace library to extrude into 3D. |
+| `loadActiveLayout` | boolean |  | If true, loads the currently active layout view tab into 3D. |
 | `pkgMode` | integer |  | 3D-IC packaging mode: 0=BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV, 3=3D Hybrid Bond. |
 | `preset` | integer |  | Preset structure: 0=M1-M3 Crossing, 1=Spiral Inductor, 2=MOM Cap, 3=Diff Microstrip. |
+| `sendToSiLengthUm` | number |  | Optional wire length [um] to forward live MoM R/C parasitics directly to SI Eye Analyzer. |
 | `tab` | integer |  | Active tab: 0=3D Stackup, 1=A-A' E-Field, 2=2.5D/3D HBM, 3=Palace EM Export. |
 | `view` | string |  | Optional layout view name (default: layout). |
 | `visible` | boolean |  | Show (default true) or hide the visualizer window. |
@@ -319,11 +327,20 @@ Opens the Manual Full-Custom SoC Builder & Verification-Only Signoff Workbench (
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
+| `activeLayer` | string |  | Active LSW layer name (e.g. 'M1', 'M3', 'M5', 'TM1'). |
+| `addBlock` | object |  | Optional {name, domain, x, y, w, h} to add a custom SoC block. |
+| `addPin` | object |  | Optional {name, layer, x, y} to place a manual I/O pin. |
+| `addWire` | object |  | Optional {net, layer, widthUm, busBits, shielded, points: [[x,y],...]} to route a hand wire/bus. |
 | `commit` | boolean |  | If true, commits the hand-built die floorplan, guard rings, power ring, wires, and pins into OADB layout geometry. |
 | `library` | string |  | Target workspace library for the SoC hierarchy (default: manual_soc). |
+| `moveBlock` | object |  | Optional {name, x, y, rotDeg} to move/rotate a macro on the manual die canvas. |
+| `overlays` | object |  | Optional {ratsnest, powerMesh, clockTree, liveDrc, congestion} visibility toggles. |
 | `policy` | string |  | Flow policy: 'manual_only' (default, locks auto-PnR OFF) or 'hybrid'. |
 | `scaffold` | boolean |  | If true, scaffolds the full-custom SoC starter hierarchy in the workspace. |
+| `setStage` | object |  | Optional {id, manual} to toggle a build stage in hybrid mode. |
 | `tab` | integer |  | Bottom dock tab: 0=Live DRC & Ratsnest RVE, 1=Manual vs Auto Stages, 2=Verification Log. |
+| `toggleGuardRing` | object |  | Optional {name, on} to add/remove an analog substrate guard ring. |
+| `tool` | string |  | Active CAD tool: 'select', 'wire', 'guard_ring', 'pin', or 'ruler'. |
 | `visible` | boolean |  | Show (default true) or hide the workbench window. |
 
 ### `ui_metric_histogram`
@@ -386,6 +403,7 @@ Opens and configures the interactive Semiconductor Device, Process & SoC PPACT P
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `arch` | integer |  | Device architecture: 0=Planar, 1=FinFET, 2=GAA, 3=CFET, 4=PN Diode. |
+| `clearLive` | boolean |  | If true, clears any live .op / flow_report overlays and returns to analytical mode. |
 | `clockGhz` | number |  | PPACT clock frequency [GHz]. |
 | `cpuCores` | integer |  | PPACT CPU core count (1..16). |
 | `flowReport` | object |  | Optional real flow_report JSON to overlay on the SoC PPACT radar. |
@@ -543,6 +561,7 @@ Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Imp
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
+| `applyPex` | object |  | Optional {capFf, resOhm, crosstalkPct, source} extracted PEX override. |
 | `bitRateGbps` | number |  | Data rate [Gb/s]. |
 | `crosstalkPct` | number |  | Coupled-line aggressor crosstalk [%]. |
 | `enablePostRc` | boolean |  | true=Post-RC PEX, false=Post-C only. |
@@ -551,10 +570,12 @@ Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Imp
 | `pexResOhm` | number |  | Post-layout PEX extra resistance [Ohm]. |
 | `postRaw` | string |  | Optional path to a post-layout PEX TreeSPICE .raw transient file. |
 | `preRaw` | string |  | Optional path to a pre-layout TreeSPICE .raw transient file. |
+| `resetAnalytical` | boolean |  | If true, resets Touchstone/.raw overrides back to the analytical channel model. |
 | `signal` | string |  | Optional transient node/signal name inside the .raw file. |
 | `tab` | integer |  | Active tab: 0=Eye Diagram, 1=Pre vs Post PEX, 2=TDR & Crosstalk, 3=Smith Chart. |
 | `touchstone` | string |  | Optional path to a real Touchstone .s2p S-parameter file. |
 | `visible` | boolean |  | Show (default true) or hide the analyzer window. |
+| `zLoadOhm` | number |  | Load termination impedance [Ohm]. |
 
 ### `ui_sim_launcher`
 

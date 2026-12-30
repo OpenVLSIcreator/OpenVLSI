@@ -42,7 +42,9 @@ namespace {
 [[noreturn]] void refuse(const QString& why) { throw std::runtime_error(why.toStdString()); }
 
 QString plain(QString text) {
+    text.replace("&&", "\x01");
     text.remove('&');
+    text.replace('\x01', "&");
     return text.section('\t', 0, 0).trimmed();
 }
 
@@ -185,7 +187,15 @@ void addInputCommands(Session& session, Shell& shell) {
          [sh](cmd::Context&, const QJsonObject& a) {
              const QString kind = a["kind"].toString(), text = a["text"].toString();
              QWidget* top = QApplication::activeModalWidget() ? QApplication::activeModalWidget() : sh;
-             if (kind == "window") return QJsonValue(globalRect(sh, sh->rect()));
+             if (kind == "window") {
+                 if (!text.isEmpty()) {
+                     for (QWidget* w : QApplication::topLevelWidgets())
+                         if (w->isVisible() && w->windowTitle().contains(text, Qt::CaseInsensitive))
+                             return QJsonValue(globalRect(w, w->rect()));
+                     refuse("no visible window matching '" + text + "'");
+                 }
+                 return QJsonValue(globalRect(sh, sh->rect()));
+             }
              if (kind == "rail") {
                  QWidget* b = sh->railButton(text);
                  if (!b) refuse("no stage '" + text + "' on the rail");
@@ -225,10 +235,12 @@ void addInputCommands(Session& session, Shell& shell) {
                      if (!close) refuse("that tab has no close button");
                      return QJsonValue(globalRect(close, close->rect()));
                  }
-                 // the panel below's: Commands, Jobs (with how many run)
+                 // the panel below's: Commands, Jobs, or any open floating tool window's tabs
                  for (QTabBar* other : kind == "tab" ? top->findChildren<QTabBar*>() : QList<QTabBar*>())
-                     for (int k = 0; other != bar && other->isVisible() && k < other->count(); ++k)
-                         if (other->tabText(k) == text || other->tabText(k).startsWith(text + " (")) return QJsonValue(globalRect(other, other->tabRect(k)));
+                     for (int k = 0; other != bar && other->isVisible() && k < other->count(); ++k) {
+                         const QString tt = plain(other->tabText(k));
+                         if (tt == text || tt.startsWith(text + " (")) return QJsonValue(globalRect(other, other->tabRect(k)));
+                     }
                  refuse("no tab '" + text + "'");
              }
              if (kind == "tree_item" && text.contains(" > ")) {  // a path: each row exactly, under the one before

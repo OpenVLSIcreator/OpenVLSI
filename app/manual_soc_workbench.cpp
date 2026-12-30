@@ -1129,8 +1129,11 @@ ManualSocWorkbenchWidget::ManualSocWorkbenchWidget(Session* session, QWidget* pa
     libEdit_ = new QLineEdit(cfg_.library, this);
     libEdit_->setMaximumWidth(140);
     auto* scaffoldBtn = new QPushButton("Scaffold SoC Hierarchy", this);
+    scaffoldBtn->setProperty("api", "ui_manual_soc_workbench");
     auto* addBlockBtn = new QPushButton("+ Add Block…", this);
+    addBlockBtn->setProperty("api", "ui_manual_soc_workbench");
     auto* commitBtn   = new QPushButton("Commit Canvas → OADB Layout", this);
+    commitBtn->setProperty("api", "ui_manual_soc_workbench");
     commitBtn->setStyleSheet("QPushButton { font-weight: bold; }");
 
     topBar->addWidget(new QLabel("Flow Mode:"));
@@ -1152,6 +1155,7 @@ ManualSocWorkbenchWidget::ManualSocWorkbenchWidget(Session* session, QWidget* pa
     toolRulerBtn_  = new QPushButton("Ruler (K)", this);
     for (QPushButton* b : {toolSelectBtn_, toolWireBtn_, toolGuardBtn_, toolPinBtn_, toolRulerBtn_}) {
         b->setCheckable(true);
+        b->setProperty("api", "ui_manual_soc_workbench");
         cadBar->addWidget(b);
     }
     toolSelectBtn_->setChecked(true);
@@ -1162,6 +1166,7 @@ ManualSocWorkbenchWidget::ManualSocWorkbenchWidget(Session* session, QWidget* pa
     shieldCheck_   = new QCheckBox("Shield", this);
     snapBox_       = new QComboBox(this); snapBox_->addItems({"1 um", "5 um", "10 um", "25 um"}); snapBox_->setCurrentIndex(2);
     auto* fitBtn   = new QPushButton("Fit (F)", this);
+    fitBtn->setProperty("api", "ui_manual_soc_workbench");
 
     cadBar->addWidget(new QLabel("W:")); cadBar->addWidget(wireWidthSpin_);
     cadBar->addWidget(new QLabel("Bus:")); cadBar->addWidget(busBitsSpin_);
@@ -1270,6 +1275,7 @@ ManualSocWorkbenchWidget::ManualSocWorkbenchWidget(Session* session, QWidget* pa
     blkDomainBox_ = new QComboBox(inspBox); blkDomainBox_->addItems({"VDD_CORE", "VDD_SRAM", "AVDD", "VDD_IO"});
     blkGuardCheck_ = new QCheckBox("P+/N-Well Guard Ring", inspBox);
     auto* rotBtn = new QPushButton("Rotate 90° (R)", inspBox);
+    rotBtn->setProperty("api", "ui_manual_soc_workbench");
     inspForm->addRow("Block:", selBlockTitle_);
     inspForm->addRow("X / Y (µm):", [&] {
         auto* w = new QWidget(inspBox); auto* h = new QHBoxLayout(w); h->setContentsMargins(0,0,0,0); h->setSpacing(4);
@@ -1290,16 +1296,16 @@ ManualSocWorkbenchWidget::ManualSocWorkbenchWidget(Session* session, QWidget* pa
     auto* verBox = new QGroupBox("Verification-Only Signoff Cockpit", rightPane);
     auto* verGrid = new QGridLayout(verBox);
     verGrid->setSpacing(4);
-    auto* openSchBtn = new QPushButton("Edit Schematic", verBox);
-    auto* openLayBtn = new QPushButton("Open LayoutViewer", verBox);
-    auto* ercBtn     = new QPushButton("ERC Check", verBox);
-    auto* connBtn    = new QPushButton("Ratsnest Check", verBox);
-    auto* drcBtn     = new QPushButton("Run DRC", verBox);
-    auto* lvsBtn     = new QPushButton("Run LVS", verBox);
-    auto* pexBtn     = new QPushButton("Extract PEX", verBox);
-    auto* view3dBtn  = new QPushButton("3D Stackup && MoM", verBox);
-    auto* siBtn      = new QPushButton("SI Eye / PEX", verBox);
-    auto* shipBtn    = new QPushButton("Ship It / GDS", verBox);
+    auto* openSchBtn = new QPushButton("Edit Schematic", verBox); openSchBtn->setProperty("api", "editor_open");
+    auto* openLayBtn = new QPushButton("Open LayoutViewer", verBox); openLayBtn->setProperty("api", "editor_open");
+    auto* ercBtn     = new QPushButton("ERC Check", verBox); ercBtn->setProperty("api", "schematic_check");
+    auto* connBtn    = new QPushButton("Ratsnest Check", verBox); connBtn->setProperty("api", "layout_connectivity");
+    auto* drcBtn     = new QPushButton("Run DRC", verBox); drcBtn->setProperty("api", "verify_drc");
+    auto* lvsBtn     = new QPushButton("Run LVS", verBox); lvsBtn->setProperty("api", "verify_lvs");
+    auto* pexBtn     = new QPushButton("Extract PEX", verBox); pexBtn->setProperty("api", "verify_extract");
+    auto* view3dBtn  = new QPushButton("3D Stackup && MoM", verBox); view3dBtn->setProperty("api", "ui_layout_3d");
+    auto* siBtn      = new QPushButton("SI Eye / PEX", verBox); siBtn->setProperty("api", "ui_si_eye_analyzer");
+    auto* shipBtn    = new QPushButton("Ship It / GDS", verBox); shipBtn->setProperty("api", "ship_view");
     verGrid->addWidget(openSchBtn, 0, 0); verGrid->addWidget(openLayBtn, 0, 1);
     verGrid->addWidget(ercBtn,     1, 0); verGrid->addWidget(connBtn,    1, 1);
     verGrid->addWidget(drcBtn,     2, 0); verGrid->addWidget(lvsBtn,     2, 1);
@@ -1311,9 +1317,9 @@ ManualSocWorkbenchWidget::ManualSocWorkbenchWidget(Session* session, QWidget* pa
     auto* autoBox = new QGroupBox("Optional Automation (Guarded)", rightPane);
     auto* autoLay = new QVBoxLayout(autoBox);
     autoLay->setSpacing(4);
-    autoPlaceBtn_ = new QPushButton(autoBox);
-    autoRouteBtn_ = new QPushButton(autoBox);
-    autoFlowBtn_  = new QPushButton(autoBox);
+    autoPlaceBtn_ = new QPushButton(autoBox); autoPlaceBtn_->setProperty("api", "layout_place_blocks");
+    autoRouteBtn_ = new QPushButton(autoBox); autoRouteBtn_->setProperty("api", "layout_route");
+    autoFlowBtn_  = new QPushButton(autoBox); autoFlowBtn_->setProperty("api", "ui_stage");
     autoLay->addWidget(autoPlaceBtn_);
     autoLay->addWidget(autoRouteBtn_);
     autoLay->addWidget(autoFlowBtn_);
@@ -1618,6 +1624,109 @@ void ManualSocWorkbenchWidget::setActiveLayer(int layerIndex) {
     emit stateChanged();
 }
 
+bool ManualSocWorkbenchWidget::setActiveLayerByName(const QString& name) {
+    for (size_t i = 0; i < design_.layers.size(); ++i) {
+        if (design_.layers[i].name.compare(name, Qt::CaseInsensitive) == 0) {
+            setActiveLayer(static_cast<int>(i));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ManualSocWorkbenchWidget::moveBlock(const QString& name, double xUm, double yUm, int rotDeg) {
+    for (size_t i = 0; i < design_.blocks.size(); ++i) {
+        if (design_.blocks[i].name == name) {
+            design_.blocks[i].xUm = xUm;
+            design_.blocks[i].yUm = yUm;
+            if (rotDeg >= 0) design_.blocks[i].rotDeg = (rotDeg / 90 * 90) % 360;
+            selectedBlockIdx_ = static_cast<int>(i);
+            recomputeManualSocMetricsAndDrc(design_);
+            rebuildBlockTree();
+            rebuildInspectorFromSelection();
+            rebuildRveTable();
+            updateHudAndPolicy();
+            canvas_->update();
+            emit stateChanged();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ManualSocWorkbenchWidget::toggleGuardRing(const QString& name, bool on) {
+    for (size_t i = 0; i < design_.blocks.size(); ++i) {
+        if (design_.blocks[i].name == name) {
+            design_.blocks[i].hasGuardRing = on;
+            selectedBlockIdx_ = static_cast<int>(i);
+            recomputeManualSocMetricsAndDrc(design_);
+            rebuildInspectorFromSelection();
+            rebuildRveTable();
+            updateHudAndPolicy();
+            canvas_->update();
+            emit stateChanged();
+            return true;
+        }
+    }
+    return false;
+}
+
+void ManualSocWorkbenchWidget::addBlock(const QString& name, const QString& domain, double xUm, double yUm, double wUm, double hUm) {
+    const QString dom = domain.isEmpty() ? QStringLiteral("Digital") : domain;
+    const QString pwr = (dom == "Analog") ? QStringLiteral("AVDD") : (dom == "SRAM" ? QStringLiteral("VDD_SRAM") : QStringLiteral("VDD_CORE"));
+    const QColor col = (dom == "Analog") ? QColor("#ea580c") : (dom == "SRAM" ? QColor("#10b981") : QColor("#0284c7"));
+    design_.blocks.push_back({name, "Custom Hand Block", dom, pwr, xUm, yUm, wUm, hUm, 0, 15.0, dom == "Analog", col, true, true});
+    selectedBlockIdx_ = static_cast<int>(design_.blocks.size()) - 1;
+    recomputeManualSocMetricsAndDrc(design_);
+    rebuildBlockTree();
+    rebuildInspectorFromSelection();
+    rebuildRveTable();
+    updateHudAndPolicy();
+    canvas_->update();
+    emit stateChanged();
+}
+
+void ManualSocWorkbenchWidget::addWire(const QString& net, const QString& layerName, double widthUm, int busBits, bool shielded, const std::vector<QPointF>& pointsUm) {
+    if (pointsUm.size() < 2) return;
+    int gds = 30;
+    for (const auto& l : design_.layers) {
+        if (l.name.compare(layerName, Qt::CaseInsensitive) == 0) { gds = l.gdsLayer; break; }
+    }
+    ManualWireRoute w;
+    w.net = net.isEmpty() ? QStringLiteral("net_hand_%1").arg(design_.wires.size() + 1) : net;
+    w.layerName = layerName.isEmpty() ? QStringLiteral("M3") : layerName;
+    w.gdsLayer = gds;
+    w.widthUm = std::max(1.0, widthUm);
+    w.busBits = std::clamp(busBits, 1, 8);
+    w.shielded = shielded;
+    w.pointsUm = pointsUm;
+    design_.wires.push_back(w);
+    recomputeManualSocMetricsAndDrc(design_);
+    rebuildRveTable();
+    updateHudAndPolicy();
+    canvas_->update();
+    emit stateChanged();
+}
+
+void ManualSocWorkbenchWidget::addPin(const QString& name, const QString& layerName, double xUm, double yUm) {
+    int gds = 30;
+    for (const auto& l : design_.layers) {
+        if (l.name.compare(layerName, Qt::CaseInsensitive) == 0) { gds = l.gdsLayer; break; }
+    }
+    design_.pins.push_back({name, layerName.isEmpty() ? QStringLiteral("M3") : layerName, gds, {xUm, yUm}});
+    canvas_->update();
+    emit stateChanged();
+}
+
+void ManualSocWorkbenchWidget::setOverlays(bool ratsnest, bool powerMesh, bool clockTree, bool liveDrc, bool congestion) {
+    ovRatsnest_->setChecked(ratsnest);
+    ovPowerMesh_->setChecked(powerMesh);
+    ovClockTree_->setChecked(clockTree);
+    ovLiveDrc_->setChecked(liveDrc);
+    ovCongestion_->setChecked(congestion);
+    emit stateChanged();
+}
+
 bool ManualSocWorkbenchWidget::scaffoldStarterSoc(const QString& libraryName) {
     if (!libraryName.trimmed().isEmpty()) cfg_.library = libraryName.trimmed();
     if (libEdit_) { QSignalBlocker b(libEdit_); libEdit_->setText(cfg_.library); }
@@ -1843,10 +1952,18 @@ QJsonObject ManualSocWorkbenchWidget::stateJson() const {
             {"automationAllowed", isStageAutomationAllowed(cfg_, s.id)}
         });
     }
+    QJsonArray drcArr;
+    for (const auto& d : design_.drcIssues) drcArr.append(d.rule);
+    const char* toolIds[] = {"select", "wire", "guard_ring", "pin", "ruler"};
+    const QString activeLayer = (activeLayerIdx_ >= 0 && activeLayerIdx_ < static_cast<int>(design_.layers.size()))
+                                    ? design_.layers[static_cast<size_t>(activeLayerIdx_)].name
+                                    : QStringLiteral("M1");
     return QJsonObject{
         {"policy", cfg_.policy == SocFlowPolicy::ManualOnly ? "manual_only" : "hybrid"},
         {"library", cfg_.library},
         {"topCell", cfg_.topCell},
+        {"tool", toolIds[static_cast<int>(activeTool_)]},
+        {"activeLayer", activeLayer},
         {"tab", bottomTabs_ ? bottomTabs_->currentIndex() : 0},
         {"blockCount", static_cast<int>(design_.blocks.size())},
         {"wireCount", static_cast<int>(design_.wires.size())},
@@ -1854,8 +1971,11 @@ QJsonObject ManualSocWorkbenchWidget::stateJson() const {
         {"routedNets", design_.routedNets},
         {"totalNets", static_cast<int>(design_.ratsnest.size())},
         {"liveDrcCount", static_cast<int>(design_.drcIssues.size())},
+        {"drcRules", drcArr},
         {"hpwlMm", design_.totalHpwlMm},
         {"macroUtilPct", design_.macroUtilPct},
+        {"estIrDropMv", design_.estIrDropMv},
+        {"estClkSkewPs", design_.estClkSkewPs},
         {"autoPlaceAllowed", automationAllowed("floorplan")},
         {"autoRouteAllowed", automationAllowed("layout")},
         {"stages", stArr}

@@ -186,6 +186,13 @@ public:
     void setLibrary(const QString& libraryName);
     void setTool(ManualCadTool tool);
     void setActiveLayer(int layerIndex);
+    bool setActiveLayerByName(const QString& name);
+    bool moveBlock(const QString& name, double xUm, double yUm, int rotDeg = -1);
+    bool toggleGuardRing(const QString& name, bool on);
+    void addBlock(const QString& name, const QString& domain, double xUm, double yUm, double wUm, double hUm);
+    void addWire(const QString& net, const QString& layerName, double widthUm, int busBits, bool shielded, const std::vector<QPointF>& pointsUm);
+    void addPin(const QString& name, const QString& layerName, double xUm, double yUm);
+    void setOverlays(bool ratsnest, bool powerMesh, bool clockTree, bool liveDrc, bool congestion);
     bool scaffoldStarterSoc(const QString& libraryName = {});
     bool commitToWorkspace(QString* summaryOut = nullptr);
     void refreshBlocks();

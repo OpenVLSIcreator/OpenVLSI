@@ -1992,6 +1992,7 @@ void addUiCommands(Session& session, Shell& shell) {
              {"mosOp", cmd::param("object", "Optional real TreeSPICE .op MOSFET record to overlay on the device view.")},
              {"flowReport", cmd::param("object", "Optional real flow_report JSON to overlay on the SoC PPACT radar.")},
              {"flowRun", cmd::param("string", "Optional PnR flow run name to query via flow_report and overlay on PPACT.")},
+             {"clearLive", cmd::param("boolean", "If true, clears any live .op / flow_report overlays and returns to analytical mode.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the visualizer window.")}
          }),
          [sh, &session, physVis](cmd::Context&, const QJsonObject& args) {
@@ -2060,6 +2061,7 @@ void addUiCommands(Session& session, Shell& shell) {
                  pp.memBwGbs = args.value("memBwGbs").toDouble(64.0);
                  w->setPpact(pp);
              }
+             if (args.value("clearLive").toBool(false)) w->clearLiveOverlays();
              if (args.contains("mosOp") && args.value("mosOp").isObject())
                  w->applyOperatingPoint(args.value("mosOp").toObject(), QStringLiteral("TreeSPICE .op"));
              if (args.contains("flowReport") && args.value("flowReport").isObject())
@@ -2097,7 +2099,11 @@ void addUiCommands(Session& session, Shell& shell) {
              {"tab", cmd::param("integer", "Active tab: 0=3D Stackup, 1=A-A' E-Field, 2=2.5D/3D HBM, 3=Palace EM Export.")},
              {"explode", cmd::param("number", "Z explode factor (0.0..1.0).")},
              {"cutPos", cmd::param("number", "Cross-section A-A' cut position (0.0..1.0).")},
+             {"excitedBar", cmd::param("integer", "Index of excited conductor in A-A' MoM E-field solve.")},
              {"pkgMode", cmd::param("integer", "3D-IC packaging mode: 0=BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV, 3=3D Hybrid Bond.")},
+             {"loadActiveLayout", cmd::param("boolean", "If true, loads the currently active layout view tab into 3D.")},
+             {"exportEmDir", cmd::param("string", "Optional directory path to export Gmsh .geo + Palace Driven JSON bundle.")},
+             {"sendToSiLengthUm", cmd::param("number", "Optional wire length [um] to forward live MoM R/C parasitics directly to SI Eye Analyzer.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the visualizer window.")}
          }),
          [sh, &session, layout3d, siEye](cmd::Context& c, const QJsonObject& args) {
@@ -2149,11 +2155,20 @@ void addUiCommands(Session& session, Shell& shell) {
              }
              if (args.contains("explode")) w->setExplode(args["explode"].toDouble());
              if (args.contains("cutPos")) w->setCutPosition(args["cutPos"].toDouble());
+             if (args.contains("excitedBar")) w->setExcitedBar(args["excitedBar"].toInt());
              if (args.contains("pkgMode")) w->setPackageMode(args["pkgMode"].toInt());
+             if (args.value("loadActiveLayout").toBool(false)) emit w->requestActiveLayout();
              if (args.contains("tab")) w->setTab(args["tab"].toInt());
+             if (args.contains("sendToSiLengthUm")) w->sendCurrentParasiticsToSi(args["sendToSiLengthUm"].toDouble());
              w->show();
              w->raise();
              QJsonObject st = w->stateJson();
+             if (args.contains("exportEmDir")) {
+                 QString gp, jp;
+                 const bool ok = w->exportEmToDir(args["exportEmDir"].toString(), &gp, &jp);
+                 st["emExportOk"] = ok;
+                 if (ok) { st["geoPath"] = gp; st["palaceJsonPath"] = jp; }
+             }
              st["open"] = true;
              return QJsonValue(st);
          }});
@@ -2175,11 +2190,14 @@ void addUiCommands(Session& session, Shell& shell) {
              {"pexCapFf", cmd::param("number", "Post-layout PEX extra capacitance [fF].")},
              {"pexResOhm", cmd::param("number", "Post-layout PEX extra resistance [Ohm].")},
              {"crosstalkPct", cmd::param("number", "Coupled-line aggressor crosstalk [%].")},
+             {"zLoadOhm", cmd::param("number", "Load termination impedance [Ohm].")},
              {"enablePostRc", cmd::param("boolean", "true=Post-RC PEX, false=Post-C only.")},
              {"touchstone", cmd::param("string", "Optional path to a real Touchstone .s2p S-parameter file.")},
              {"preRaw", cmd::param("string", "Optional path to a pre-layout TreeSPICE .raw transient file.")},
              {"postRaw", cmd::param("string", "Optional path to a post-layout PEX TreeSPICE .raw transient file.")},
              {"signal", cmd::param("string", "Optional transient node/signal name inside the .raw file.")},
+             {"applyPex", cmd::param("object", "Optional {capFf, resOhm, crosstalkPct, source} extracted PEX override.")},
+             {"resetAnalytical", cmd::param("boolean", "If true, resets Touchstone/.raw overrides back to the analytical channel model.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the analyzer window.")}
          }),
          [sh, siEye](cmd::Context&, const QJsonObject& args) {
@@ -2196,16 +2214,23 @@ void addUiCommands(Session& session, Shell& shell) {
                  *siEye = w;
              }
              SiEyeAnalyzerWidget* w = siEye->data();
+             if (args.value("resetAnalytical").toBool(false)) w->resetAnalytical();
              if (args.contains("bitRateGbps") || args.contains("lossDb") || args.contains("pexCapFf") ||
-                 args.contains("pexResOhm") || args.contains("crosstalkPct") || args.contains("enablePostRc")) {
+                 args.contains("pexResOhm") || args.contains("crosstalkPct") || args.contains("zLoadOhm") || args.contains("enablePostRc")) {
                  SiChannelParams p;
                  p.bitRateGbps = args.value("bitRateGbps").toDouble(p.bitRateGbps);
                  p.lossDbAtNyquist = args.value("lossDb").toDouble(p.lossDbAtNyquist);
                  p.pexExtraCapFf = args.value("pexCapFf").toDouble(p.pexExtraCapFf);
                  p.pexExtraResOhm = args.value("pexResOhm").toDouble(p.pexExtraResOhm);
                  p.crosstalkPct = args.value("crosstalkPct").toDouble(p.crosstalkPct);
+                 p.zLoadOhm = args.value("zLoadOhm").toDouble(p.zLoadOhm);
                  p.enablePostRc = args.value("enablePostRc").toBool(p.enablePostRc);
                  w->setParams(p);
+             }
+             if (args.contains("applyPex") && args.value("applyPex").isObject()) {
+                 const QJsonObject px = args.value("applyPex").toObject();
+                 w->applyExtractedParasitics(px.value("capFf").toDouble(), px.value("resOhm").toDouble(),
+                                             px.value("crosstalkPct").toDouble(), px.value("source").toString());
              }
              if (args.contains("touchstone")) w->loadTouchstoneS2p(args.value("touchstone").toString());
              if (args.contains("preRaw")) {
@@ -2238,9 +2263,13 @@ void addUiCommands(Session& session, Shell& shell) {
              {"buttons", cmd::param("integer", "4-bit pushbutton state (0..15).")},
              {"demoProgram", cmd::param("integer", "0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile.")},
              {"stepCycles", cmd::param("integer", "Number of clock cycles to step.")},
+             {"reset", cmd::param("boolean", "If true, resets the virtual board cycle counter and UART log.")},
              {"vcdPath", cmd::param("string", "Optional path to a real RTL simulation .vcd waveform file to load into Glass-Box.")},
              {"topModule", cmd::param("string", "Optional active RTL top module name for Verilator co-sim and FPGA export.")},
              {"rtlFiles", cmd::param("array", "Optional list of RTL .sv/.v source file paths.")},
+             {"exportDir", cmd::param("string", "Optional output directory to export FPGA constraints & bitstream build script.")},
+             {"targetBoard", cmd::param("string", "FPGA target for exportDir: 'arty_s7_25' (default) or 'ecp5_ulx3s'.")},
+             {"verilatorCheck", cmd::param("boolean", "If true, runs Verilator lint/co-sim check on rtlFiles & topModule.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the workbench window.")}
          }),
          [sh, fpgaWb](cmd::Context&, const QJsonObject& args) {
@@ -2257,12 +2286,13 @@ void addUiCommands(Session& session, Shell& shell) {
                  *fpgaWb = w;
              }
              FpgaWorkbenchWidget* w = fpgaWb->data();
+             if (args.value("reset").toBool(false)) w->resetBoard();
              if (args.contains("switches")) w->setSwitches(static_cast<uint8_t>(args["switches"].toInt()));
              if (args.contains("buttons")) w->setButtons(static_cast<uint8_t>(args["buttons"].toInt()));
              if (args.contains("demoProgram")) w->setDemoProgram(args["demoProgram"].toInt());
              if (args.contains("stepCycles")) w->stepCycles(args["stepCycles"].toInt());
+             QStringList files;
              if (args.contains("topModule") || args.contains("rtlFiles")) {
-                 QStringList files;
                  for (const QJsonValue& fv : args.value("rtlFiles").toArray()) files << fv.toString();
                  w->setRtlProject(args.value("topModule").toString(), files);
              }
@@ -2271,6 +2301,19 @@ void addUiCommands(Session& session, Shell& shell) {
              w->show();
              w->raise();
              QJsonObject st = w->stateJson();
+             if (args.value("verilatorCheck").toBool(false)) {
+                 QString vlog;
+                 st["verilatorOk"] = w->runVerilatorCoSim(files, args.value("topModule").toString(), &vlog);
+                 st["verilatorLog"] = vlog;
+             }
+             if (args.contains("exportDir")) {
+                 QString cf, sf;
+                 const QString top = args.value("topModule").toString(st["topModule"].toString("open_m1_top"));
+                 const QString brd = args.value("targetBoard").toString("arty_s7_25");
+                 const bool ok = w->exportBundle(args["exportDir"].toString(), top, brd, &cf, &sf);
+                 st["exportOk"] = ok;
+                 if (ok) { st["constraintFile"] = cf; st["scriptFile"] = sf; }
+             }
              st["open"] = true;
              return QJsonValue(st);
          }});
@@ -2291,6 +2334,15 @@ void addUiCommands(Session& session, Shell& shell) {
              {"library", cmd::param("string", "Target workspace library for the SoC hierarchy (default: manual_soc).")},
              {"scaffold", cmd::param("boolean", "If true, scaffolds the full-custom SoC starter hierarchy in the workspace.")},
              {"commit", cmd::param("boolean", "If true, commits the hand-built die floorplan, guard rings, power ring, wires, and pins into OADB layout geometry.")},
+             {"tool", cmd::param("string", "Active CAD tool: 'select', 'wire', 'guard_ring', 'pin', or 'ruler'.")},
+             {"activeLayer", cmd::param("string", "Active LSW layer name (e.g. 'M1', 'M3', 'M5', 'TM1').")},
+             {"setStage", cmd::param("object", "Optional {id, manual} to toggle a build stage in hybrid mode.")},
+             {"moveBlock", cmd::param("object", "Optional {name, x, y, rotDeg} to move/rotate a macro on the manual die canvas.")},
+             {"toggleGuardRing", cmd::param("object", "Optional {name, on} to add/remove an analog substrate guard ring.")},
+             {"addBlock", cmd::param("object", "Optional {name, domain, x, y, w, h} to add a custom SoC block.")},
+             {"addWire", cmd::param("object", "Optional {net, layer, widthUm, busBits, shielded, points: [[x,y],...]} to route a hand wire/bus.")},
+             {"addPin", cmd::param("object", "Optional {name, layer, x, y} to place a manual I/O pin.")},
+             {"overlays", cmd::param("object", "Optional {ratsnest, powerMesh, clockTree, liveDrc, congestion} visibility toggles.")},
              {"tab", cmd::param("integer", "Bottom dock tab: 0=Live DRC & Ratsnest RVE, 1=Manual vs Auto Stages, 2=Verification Log.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the workbench window.")}
          }),
@@ -2312,7 +2364,57 @@ void addUiCommands(Session& session, Shell& shell) {
                  const QString p = args.value("policy").toString().toLower();
                  w->setPolicy(p == "hybrid" ? SocFlowPolicy::HybridPerStage : SocFlowPolicy::ManualOnly);
              }
+             if (args.contains("setStage") && args.value("setStage").isObject()) {
+                 const QJsonObject sg = args.value("setStage").toObject();
+                 w->setStageManual(sg.value("id").toString(), sg.value("manual").toBool(true));
+             }
              if (args.contains("library")) w->setLibrary(args.value("library").toString());
+             if (args.contains("tool")) {
+                 const QString t = args.value("tool").toString().toLower();
+                 if (t == "wire") w->setTool(ManualCadTool::DrawWire);
+                 else if (t == "guard_ring") w->setTool(ManualCadTool::GuardRing);
+                 else if (t == "pin") w->setTool(ManualCadTool::PlacePin);
+                 else if (t == "ruler") w->setTool(ManualCadTool::Ruler);
+                 else w->setTool(ManualCadTool::SelectMove);
+             }
+             if (args.contains("activeLayer")) w->setActiveLayerByName(args.value("activeLayer").toString());
+             if (args.contains("addBlock") && args.value("addBlock").isObject()) {
+                 const QJsonObject b = args.value("addBlock").toObject();
+                 w->addBlock(b.value("name").toString("custom_blk"), b.value("domain").toString("Digital"),
+                             b.value("x").toDouble(160), b.value("y").toDouble(160),
+                             b.value("w").toDouble(180), b.value("h").toDouble(140));
+             }
+             if (args.contains("moveBlock") && args.value("moveBlock").isObject()) {
+                 const QJsonObject m = args.value("moveBlock").toObject();
+                 w->moveBlock(m.value("name").toString(), m.value("x").toDouble(), m.value("y").toDouble(),
+                              m.contains("rotDeg") ? m.value("rotDeg").toInt() : -1);
+             }
+             if (args.contains("toggleGuardRing") && args.value("toggleGuardRing").isObject()) {
+                 const QJsonObject g = args.value("toggleGuardRing").toObject();
+                 w->toggleGuardRing(g.value("name").toString(), g.value("on").toBool(true));
+             }
+             if (args.contains("addWire") && args.value("addWire").isObject()) {
+                 const QJsonObject wr = args.value("addWire").toObject();
+                 std::vector<QPointF> pts;
+                 for (const QJsonValue& pv : wr.value("points").toArray()) {
+                     const QJsonArray a = pv.toArray();
+                     if (a.size() >= 2) pts.emplace_back(a[0].toDouble(), a[1].toDouble());
+                 }
+                 w->addWire(wr.value("net").toString(), wr.value("layer").toString("M3"),
+                            wr.value("widthUm").toDouble(5.0), wr.value("busBits").toInt(1),
+                            wr.value("shielded").toBool(false), pts);
+             }
+             if (args.contains("addPin") && args.value("addPin").isObject()) {
+                 const QJsonObject pn = args.value("addPin").toObject();
+                 w->addPin(pn.value("name").toString("PIN"), pn.value("layer").toString("M3"),
+                           pn.value("x").toDouble(), pn.value("y").toDouble());
+             }
+             if (args.contains("overlays") && args.value("overlays").isObject()) {
+                 const QJsonObject ov = args.value("overlays").toObject();
+                 w->setOverlays(ov.value("ratsnest").toBool(true), ov.value("powerMesh").toBool(true),
+                                ov.value("clockTree").toBool(true), ov.value("liveDrc").toBool(true),
+                                ov.value("congestion").toBool(false));
+             }
              if (args.value("scaffold").toBool(false)) w->scaffoldStarterSoc(args.value("library").toString());
              if (args.value("commit").toBool(false)) w->commitToWorkspace();
              if (args.contains("tab")) w->setTab(args.value("tab").toInt());

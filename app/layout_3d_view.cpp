@@ -712,6 +712,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     cutPlaneCheck_->setChecked(true);
 
     auto* activeBtn = new QPushButton("Load Active Layout", this);
+    activeBtn->setProperty("api", "ui_layout_3d");
     connect(activeBtn, &QPushButton::clicked, this, [this] { emit requestActiveLayout(); });
 
     top->addWidget(new QLabel("Structure:"));
@@ -760,6 +761,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     siLenSpin_->setValue(1000.0);
     siLenSpin_->setSuffix(" um");
     auto* sendSiBtn = new QPushButton("Send MoM R/C to SI Eye / PEX Analyzer →", fieldWrap);
+    sendSiBtn->setProperty("api", "ui_si_eye_analyzer");
     connect(sendSiBtn, &QPushButton::clicked, this, [this] { sendCurrentParasiticsToSi(siLenSpin_->value()); });
     siBridgeRow->addWidget(new QLabel("Interconnect Length:"));
     siBridgeRow->addWidget(siLenSpin_);
@@ -801,6 +803,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     emLay->addWidget(emIntro);
     auto* emBtnRow = new QHBoxLayout;
     auto* exportBtn = new QPushButton("Export Gmsh .geo + Palace Driven JSON…", emTab);
+    exportBtn->setProperty("api", "ui_layout_3d");
     connect(exportBtn, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, "Select Export Directory");
         if (dir.isEmpty()) return;
@@ -811,6 +814,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
             emStatusLabel_->setText("Export failed.");
     });
     auto* runPalaceBtn = new QPushButton("Run Palace Full-Wave EM…", emTab);
+    runPalaceBtn->setProperty("api", "ui_layout_3d");
     connect(runPalaceBtn, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, "Select Palace EM Working Directory");
         if (dir.isEmpty()) return;

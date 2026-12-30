@@ -893,9 +893,11 @@ PhysicsVisualizerWidget::PhysicsVisualizerWidget(QWidget* parent) : QWidget(pare
     vbtRow->addWidget(tempSpin_);
     grid->addLayout(vbtRow, 1, 7);
     auto* liveOpBtn = new QPushButton("Load Active .op", ctrlBox);
+    liveOpBtn->setProperty("api", "ui_physics_visualizer");
     connect(liveOpBtn, &QPushButton::clicked, this, [this] { emit requestActiveOp(); });
     grid->addWidget(liveOpBtn, 0, 8);
     auto* clearLiveBtn = new QPushButton("Analytical", ctrlBox);
+    clearLiveBtn->setProperty("api", "ui_physics_visualizer");
     connect(clearLiveBtn, &QPushButton::clicked, this, [this] { clearLiveOverlays(); });
     grid->addWidget(clearLiveBtn, 1, 8);
     root->addWidget(ctrlBox);
@@ -950,6 +952,7 @@ PhysicsVisualizerWidget::PhysicsVisualizerWidget(QWidget* parent) : QWidget(pare
     pf->addRow("Clock Freq:", clkSpin_);
     pf->addRow("Unified Mem BW:", bwSpin_);
     auto* loadFlowBtn = new QPushButton("Load Latest PnR Flow Report", ppactFormBox);
+    loadFlowBtn->setProperty("api", "ui_physics_visualizer");
     connect(loadFlowBtn, &QPushButton::clicked, this, [this] { emit requestLatestFlowReport(); });
     pf->addRow(loadFlowBtn);
     ppactSummary_ = new QLabel(ppactFormBox);

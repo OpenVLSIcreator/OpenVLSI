@@ -662,8 +662,11 @@ SiEyeAnalyzerWidget::SiEyeAnalyzerWidget(QWidget* parent) : QWidget(parent) {
 
     auto* flowBar = new QHBoxLayout;
     auto* loadS2pBtn = new QPushButton("Load .s2p Touchstone…", this);
+    loadS2pBtn->setProperty("api", "ui_si_eye_analyzer");
     auto* loadRawBtn = new QPushButton("Load Pre/Post .raw…", this);
+    loadRawBtn->setProperty("api", "ui_si_eye_analyzer");
     auto* resetAnaBtn = new QPushButton("Reset Analytical", this);
+    resetAnaBtn->setProperty("api", "ui_si_eye_analyzer");
     connect(loadS2pBtn, &QPushButton::clicked, this, [this] {
         const QString p = QFileDialog::getOpenFileName(this, "Open Touchstone S2P", {}, "Touchstone (*.s2p *.S2P)");
         if (!p.isEmpty()) loadTouchstoneS2p(p);
