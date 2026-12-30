@@ -183,15 +183,18 @@ Opens the flylines toggle panel (net connections, path analyzer, data flow, regi
 
 ### `ui_fpga_workbench`
 
-Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, Arty S7-25 / ECP5 export).
+Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, real VCD loader, Verilator co-sim, Arty S7-25 / ECP5 export).
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `buttons` | integer |  | 4-bit pushbutton state (0..15). |
 | `demoProgram` | integer |  | 0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile. |
+| `rtlFiles` | array |  | Optional list of RTL .sv/.v source file paths. |
 | `stepCycles` | integer |  | Number of clock cycles to step. |
 | `switches` | integer |  | 4-bit switch state (0..15). |
 | `tab` | integer |  | Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export. |
+| `topModule` | string |  | Optional active RTL top module name for Verilator co-sim and FPGA export. |
+| `vcdPath` | string |  | Optional path to a real RTL simulation .vcd waveform file to load into Glass-Box. |
 | `visible` | boolean |  | Show (default true) or hide the workbench window. |
 
 ### `ui_func_safety`
@@ -257,7 +260,7 @@ Shows the jobs below, each with what it prints as it runs; job chooses one.
 
 ### `ui_layout_3d`
 
-Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasitics, HBM Packaging, and Palace EM Export visualizer.
+Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasitics, HBM Packaging, and Palace EM Export visualizer. Auto-loads the active layout tab when no preset/cell is specified.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -372,9 +375,12 @@ Opens and configures the interactive Semiconductor Device, Process & SoC PPACT P
 | `arch` | integer |  | Device architecture: 0=Planar, 1=FinFET, 2=GAA, 3=CFET, 4=PN Diode. |
 | `clockGhz` | number |  | PPACT clock frequency [GHz]. |
 | `cpuCores` | integer |  | PPACT CPU core count (1..16). |
+| `flowReport` | object |  | Optional real flow_report JSON to overlay on the SoC PPACT radar. |
+| `flowRun` | string |  | Optional PnR flow run name to query via flow_report and overlay on PPACT. |
 | `gpuCores` | integer |  | PPACT GPU shader core count (1..16). |
 | `lgNm` | number |  | Gate length [nm]. |
 | `memBwGbs` | number |  | PPACT unified memory bandwidth [GB/s]. |
+| `mosOp` | object |  | Optional real TreeSPICE .op MOSFET record to overlay on the device view. |
 | `naLog10` | number |  | log10(channel doping N_A [cm^-3]). |
 | `nodeIndex` | integer |  | PPACT process node: 0=130nm, 1=28nm, 2=7nm, 3=3nm GAA. |
 | `npuDim` | integer |  | PPACT NPU systolic array dimension N (4..64). |
@@ -520,7 +526,7 @@ Opens the SI and waveform-aware delay calculation panel (EWM toggle).
 
 ### `ui_si_eye_analyzer`
 
-Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Impedance, and Smith Chart Analyzer.
+Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Impedance, and Smith Chart Analyzer. Supports real Touchstone .s2p files and TreeSPICE .raw transient waveforms.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -530,7 +536,11 @@ Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Imp
 | `lossDb` | number |  | Channel Nyquist insertion loss [dB]. |
 | `pexCapFf` | number |  | Post-layout PEX extra capacitance [fF]. |
 | `pexResOhm` | number |  | Post-layout PEX extra resistance [Ohm]. |
+| `postRaw` | string |  | Optional path to a post-layout PEX TreeSPICE .raw transient file. |
+| `preRaw` | string |  | Optional path to a pre-layout TreeSPICE .raw transient file. |
+| `signal` | string |  | Optional transient node/signal name inside the .raw file. |
 | `tab` | integer |  | Active tab: 0=Eye Diagram, 1=Pre vs Post PEX, 2=TDR & Crosstalk, 3=Smith Chart. |
+| `touchstone` | string |  | Optional path to a real Touchstone .s2p S-parameter file. |
 | `visible` | boolean |  | Show (default true) or hide the analyzer window. |
 
 ### `ui_sim_launcher`

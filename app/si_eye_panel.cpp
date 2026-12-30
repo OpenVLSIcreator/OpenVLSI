@@ -1,13 +1,20 @@
 #include "app/si_eye_panel.h"
+#include "sim/run.h"
 
 #include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
+#include <QRegularExpression>
 #include <QTabWidget>
+#include <QTextStream>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -419,6 +426,214 @@ EyeMetrics simulateSiChannelAndEye(const SiChannelParams& p) {
     return m;
 }
 
+bool parseTouchstoneS2pFull(const QString& path,
+                            std::vector<double>& freqGhz,
+                            std::vector<std::complex<double>>& s11,
+                            std::vector<double>& s21Db,
+                            double& refOhm,
+                            QString* errorOut) {
+    freqGhz.clear();
+    s11.clear();
+    s21Db.clear();
+    refOhm = 50.0;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        if (errorOut) *errorOut = QStringLiteral("Cannot open Touchstone file: %1").arg(path);
+        return false;
+    }
+    double freqScaleToGhz = 1.0;
+    QString fmt = QStringLiteral("MA");
+    bool sawOption = false;
+    std::vector<double> vals;
+    QTextStream ts(&f);
+    while (!ts.atEnd()) {
+        QString line = ts.readLine();
+        const int bang = line.indexOf(QLatin1Char('!'));
+        if (bang >= 0) line = line.left(bang);
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('['))) continue;
+        if (line.startsWith(QLatin1Char('#'))) {
+            const QStringList tok = line.mid(1).trimmed().split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+            for (int i = 0; i < tok.size(); ++i) {
+                const QString u = tok[i].toUpper();
+                if (u == QLatin1String("HZ")) freqScaleToGhz = 1e-9;
+                else if (u == QLatin1String("KHZ")) freqScaleToGhz = 1e-6;
+                else if (u == QLatin1String("MHZ")) freqScaleToGhz = 1e-3;
+                else if (u == QLatin1String("GHZ")) freqScaleToGhz = 1.0;
+                else if (u == QLatin1String("DB") || u == QLatin1String("MA") || u == QLatin1String("RI")) fmt = u;
+                else if (u == QLatin1String("R") && i + 1 < tok.size()) refOhm = tok[++i].toDouble();
+            }
+            sawOption = true;
+            continue;
+        }
+        const QStringList nums = line.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        for (const QString& n : nums) {
+            bool ok = false;
+            const double v = n.toDouble(&ok);
+            if (ok) vals.push_back(v);
+        }
+    }
+    if (!sawOption || vals.size() < 9) {
+        if (errorOut) *errorOut = QStringLiteral("Invalid or empty .s2p Touchstone file");
+        return false;
+    }
+    const auto toComplex = [&](double a, double b) -> std::complex<double> {
+        if (fmt == QLatin1String("RI")) return {a, b};
+        if (fmt == QLatin1String("DB")) {
+            const double mag = std::pow(10.0, a / 20.0);
+            const double rad = b * kPi / 180.0;
+            return {mag * std::cos(rad), mag * std::sin(rad)};
+        }
+        const double rad = b * kPi / 180.0;
+        return {a * std::cos(rad), a * std::sin(rad)};
+    };
+    const size_t nRows = vals.size() / 9;
+    freqGhz.reserve(nRows);
+    s11.reserve(nRows);
+    s21Db.reserve(nRows);
+    for (size_t r = 0; r < nRows; ++r) {
+        const size_t base = r * 9;
+        const double fG = vals[base] * freqScaleToGhz;
+        const std::complex<double> c11 = toComplex(vals[base + 1], vals[base + 2]);
+        const std::complex<double> c21 = toComplex(vals[base + 3], vals[base + 4]);
+        const double db21 = 20.0 * std::log10(std::max(1e-9, std::abs(c21)));
+        freqGhz.push_back(fG);
+        s11.push_back(c11);
+        s21Db.push_back(db21);
+    }
+    return !freqGhz.empty();
+}
+
+bool computeEyeFromSpiceRaw(const QString& preRawPath,
+                            const QString& postRawPath,
+                            const QString& signalName,
+                            double bitRateGbps,
+                            EyeMetrics& outMetrics,
+                            QString* matchedSignal,
+                            QString* errorOut) {
+    auto extractTran = [&](const QString& path, std::vector<double>& tPs, std::vector<double>& vOut, QString& sigUsed) -> bool {
+        try {
+            const auto plots = sim::readRaw(path.toStdString());
+            const sim::Plot* tran = nullptr;
+            for (const auto& pl : plots) {
+                if (pl.name.find("Transient") != std::string::npos || pl.name.find("tran") != std::string::npos) {
+                    tran = &pl;
+                    break;
+                }
+            }
+            if (!tran && !plots.empty()) tran = &plots.front();
+            if (!tran || tran->vectors.size() < 2 || tran->data.size() < 2) {
+                if (errorOut) *errorOut = QStringLiteral("No transient plot in %1").arg(path);
+                return false;
+            }
+            size_t sigIdx = 1;
+            if (!signalName.isEmpty()) {
+                const QString want = signalName.toLower();
+                for (size_t i = 1; i < tran->vectors.size(); ++i) {
+                    const QString vn = QString::fromStdString(tran->vectors[i]).toLower();
+                    if (vn == want || vn == QStringLiteral("v(%1)").arg(want) || vn.contains(want)) {
+                        sigIdx = i;
+                        break;
+                    }
+                }
+            }
+            sigUsed = QString::fromStdString(tran->vectors[sigIdx]);
+            const size_t n = std::min(tran->data[0].size(), tran->data[sigIdx].size());
+            tPs.resize(n);
+            vOut.resize(n);
+            for (size_t i = 0; i < n; ++i) {
+                tPs[i] = tran->data[0][i].real() * 1e12;
+                vOut[i] = tran->data[sigIdx][i].real();
+            }
+            return n >= 8;
+        } catch (const std::exception& e) {
+            if (errorOut) *errorOut = QString::fromUtf8(e.what());
+            return false;
+        }
+    };
+
+    std::vector<double> tPre, vPre, tPost, vPost;
+    QString sigA, sigB;
+    if (!extractTran(preRawPath, tPre, vPre, sigA)) return false;
+    if (!postRawPath.isEmpty()) {
+        if (!extractTran(postRawPath, tPost, vPost, sigB)) return false;
+    } else {
+        tPost = tPre;
+        vPost = vPre;
+        sigB = sigA;
+    }
+    if (matchedSignal) *matchedSignal = sigA;
+
+    const double uiPs = 1000.0 / std::max(0.05, bitRateGbps);
+    const double tEnd = std::min(tPre.back(), tPost.back());
+    const double tStart = std::max(tPre.front(), tPost.front());
+    const double span = std::max(1.0, tEnd - tStart);
+    const int nPts = std::clamp(int(std::round(span / (uiPs / 16.0))), 64, 4096);
+
+    auto interp = [](const std::vector<double>& ts, const std::vector<double>& vs, double t) -> double {
+        if (t <= ts.front()) return vs.front();
+        if (t >= ts.back()) return vs.back();
+        const auto it = std::lower_bound(ts.begin(), ts.end(), t);
+        const size_t hi = static_cast<size_t>(it - ts.begin());
+        const size_t lo = hi > 0 ? hi - 1 : 0;
+        const double denom = std::max(1e-12, ts[hi] - ts[lo]);
+        const double a = (t - ts[lo]) / denom;
+        return vs[lo] + a * (vs[hi] - vs[lo]);
+    };
+
+    outMetrics.uiPs = uiPs;
+    outMetrics.timePs.resize(static_cast<size_t>(nPts));
+    outMetrics.preWaveV.resize(static_cast<size_t>(nPts));
+    outMetrics.postWaveV.resize(static_cast<size_t>(nPts));
+    double vMin = 1e9, vMax = -1e9;
+    for (int i = 0; i < nPts; ++i) {
+        const double t = tStart + span * double(i) / double(nPts - 1);
+        outMetrics.timePs[static_cast<size_t>(i)] = t;
+        outMetrics.preWaveV[static_cast<size_t>(i)] = interp(tPre, vPre, t);
+        outMetrics.postWaveV[static_cast<size_t>(i)] = interp(tPost, vPost, t);
+        vMin = std::min(vMin, outMetrics.preWaveV[static_cast<size_t>(i)]);
+        vMax = std::max(vMax, outMetrics.preWaveV[static_cast<size_t>(i)]);
+    }
+    const double vMid = 0.5 * (vMin + vMax);
+    const double vSwing = std::max(1e-3, vMax - vMin);
+
+    auto measureRawEye = [&](const std::vector<double>& w, double& hMv, double& wPs, int& hits) {
+        double minHi = 1e9, maxLo = -1e9;
+        hits = 0;
+        double minCross = uiPs, maxCross = 0.0;
+        for (int i = 1; i < nPts; ++i) {
+            const double t = outMetrics.timePs[static_cast<size_t>(i)] - tStart;
+            const double ph = std::fmod(t, uiPs);
+            const double v = w[static_cast<size_t>(i)];
+            if (std::abs(ph - 0.5 * uiPs) < 0.12 * uiPs) {
+                if (v >= vMid) minHi = std::min(minHi, v);
+                else maxLo = std::max(maxLo, v);
+            }
+            if (std::abs(ph - 0.5 * uiPs) < 0.25 * uiPs && std::abs(v - vMid) < 0.12 * vSwing) ++hits;
+            const double prev = w[static_cast<size_t>(i - 1)];
+            if ((prev < vMid && v >= vMid) || (prev >= vMid && v < vMid)) {
+                minCross = std::min(minCross, ph);
+                maxCross = std::max(maxCross, ph);
+            }
+        }
+        hMv = (minHi < 1e8 && maxLo > -1e8) ? std::max(0.0, (minHi - maxLo) * 1000.0) : vSwing * 1000.0;
+        wPs = (maxCross > minCross) ? std::clamp(uiPs - (maxCross - minCross), 0.1 * uiPs, uiPs) : 0.8 * uiPs;
+    };
+    measureRawEye(outMetrics.preWaveV, outMetrics.preEyeHeightMv, outMetrics.preEyeWidthPs, outMetrics.preMaskHits);
+    measureRawEye(outMetrics.postWaveV, outMetrics.postEyeHeightMv, outMetrics.postEyeWidthPs, outMetrics.postMaskHits);
+    // Estimate delay delta at first midpoint crossing
+    double tCrossPre = -1.0, tCrossPost = -1.0;
+    for (int i = 1; i < nPts; ++i) {
+        if (tCrossPre < 0 && outMetrics.preWaveV[static_cast<size_t>(i - 1)] < vMid && outMetrics.preWaveV[static_cast<size_t>(i)] >= vMid)
+            tCrossPre = outMetrics.timePs[static_cast<size_t>(i)];
+        if (tCrossPost < 0 && outMetrics.postWaveV[static_cast<size_t>(i - 1)] < vMid && outMetrics.postWaveV[static_cast<size_t>(i)] >= vMid)
+            tCrossPost = outMetrics.timePs[static_cast<size_t>(i)];
+    }
+    outMetrics.delayDeltaPs = (tCrossPre >= 0 && tCrossPost >= 0) ? (tCrossPost - tCrossPre) : 0.0;
+    outMetrics.postTiePpPs = std::max(0.0, outMetrics.uiPs - outMetrics.postEyeWidthPs);
+    return true;
+}
+
 SiEyeAnalyzerWidget::SiEyeAnalyzerWidget(QWidget* parent) : QWidget(parent) {
     setAccessibleName(QStringLiteral("Signal Integrity Eye Diagram, TDR, PEX, and Smith Chart Analyzer"));
     auto* root = new QVBoxLayout(this);
@@ -444,6 +659,27 @@ SiEyeAnalyzerWidget::SiEyeAnalyzerWidget(QWidget* parent) : QWidget(parent) {
     g->addWidget(postRcCheck_, 2, 0, 1, 3);
     g->addWidget(overlayCheck_, 2, 3, 1, 3);
     root->addLayout(g);
+
+    auto* flowBar = new QHBoxLayout;
+    auto* loadS2pBtn = new QPushButton("Load .s2p Touchstone…", this);
+    auto* loadRawBtn = new QPushButton("Load Pre/Post .raw…", this);
+    auto* resetAnaBtn = new QPushButton("Reset Analytical", this);
+    connect(loadS2pBtn, &QPushButton::clicked, this, [this] {
+        const QString p = QFileDialog::getOpenFileName(this, "Open Touchstone S2P", {}, "Touchstone (*.s2p *.S2P)");
+        if (!p.isEmpty()) loadTouchstoneS2p(p);
+    });
+    connect(loadRawBtn, &QPushButton::clicked, this, [this] {
+        const QString pre = QFileDialog::getOpenFileName(this, "Open Pre-Layout TreeSPICE .raw", {}, "SPICE Raw (*.raw)");
+        if (pre.isEmpty()) return;
+        const QString post = QFileDialog::getOpenFileName(this, "Open Post-Layout PEX .raw (Cancel to use single run)", {}, "SPICE Raw (*.raw)");
+        loadSpiceRawWaveforms(pre, post);
+    });
+    connect(resetAnaBtn, &QPushButton::clicked, this, [this] { resetAnalytical(); });
+    flowBar->addWidget(loadS2pBtn);
+    flowBar->addWidget(loadRawBtn);
+    flowBar->addWidget(resetAnaBtn);
+    flowBar->addStretch(1);
+    root->addLayout(flowBar);
 
     summaryLabel_ = new QLabel(this);
     summaryLabel_->setWordWrap(true);
@@ -493,6 +729,82 @@ void SiEyeAnalyzerWidget::setTab(int tabIndex) {
     tabs_->setCurrentIndex(std::clamp(tabIndex, 0, tabs_->count() - 1));
 }
 
+bool SiEyeAnalyzerWidget::loadTouchstoneS2p(const QString& path, QString* errorOut) {
+    std::vector<double> fg, s21;
+    std::vector<std::complex<double>> s11;
+    double refOhm = 50.0;
+    if (!parseTouchstoneS2pFull(path, fg, s11, s21, refOhm, errorOut)) return false;
+    tsFreqGhz_ = std::move(fg);
+    tsS11_ = std::move(s11);
+    tsS21Db_ = std::move(s21);
+    hasTouchstone_ = true;
+    p_.z0Ohm = refOhm > 0.0 ? refOhm : 50.0;
+    // Derive Nyquist insertion loss from loaded Touchstone S21 at f_nyq = bitRate / 2
+    const double fNyq = 0.5 * p_.bitRateGbps;
+    size_t bestIdx = 0;
+    double bestDiff = 1e9;
+    for (size_t i = 0; i < tsFreqGhz_.size(); ++i) {
+        const double d = std::abs(tsFreqGhz_[i] - fNyq);
+        if (d < bestDiff) { bestDiff = d; bestIdx = i; }
+    }
+    const double nyqLossDb = std::clamp(-tsS21Db_[bestIdx], 0.2, 24.0);
+    {
+        QSignalBlocker blk(lossSpin_);
+        lossSpin_->setValue(nyqLossDb);
+    }
+    dataSource_ = QStringLiteral("Touchstone: %1 (%2 pts)").arg(QFileInfo(path).fileName()).arg(tsFreqGhz_.size());
+    recompute();
+    return true;
+}
+
+bool SiEyeAnalyzerWidget::loadSpiceRawWaveforms(const QString& preRawPath,
+                                                const QString& postRawPath,
+                                                const QString& signalName,
+                                                QString* errorOut) {
+    EyeMetrics rawM = m_;
+    QString sig;
+    if (!computeEyeFromSpiceRaw(preRawPath, postRawPath, signalName, rateSpin_->value(), rawM, &sig, errorOut))
+        return false;
+    m_ = std::move(rawM);
+    hasRawWaveforms_ = true;
+    dataSource_ = QStringLiteral("TreeSPICE .raw (%1)").arg(sig);
+    summaryLabel_->setText(
+        QString("<b>Source:</b> %1  |  <b>UI:</b> %2 ps  |  <b>Pre Eye:</b> %3 mV / %4 ps  |  "
+                "<b>Post Eye:</b> %5 mV / %6 ps  |  <b>Delay Delta:</b> %7 ps  |  <b>Mask Hits:</b> %8")
+            .arg(dataSource_)
+            .arg(m_.uiPs, 0, 'f', 1)
+            .arg(m_.preEyeHeightMv, 0, 'f', 0).arg(m_.preEyeWidthPs, 0, 'f', 1)
+            .arg(m_.postEyeHeightMv, 0, 'f', 0).arg(m_.postEyeWidthPs, 0, 'f', 1)
+            .arg(m_.delayDeltaPs, 0, 'f', 1).arg(m_.postMaskHits));
+    eyeCanvas_->update();
+    pexCanvas_->update();
+    emit stateChanged();
+    return true;
+}
+
+void SiEyeAnalyzerWidget::applyExtractedParasitics(double capFf, double resOhm, double crosstalkPct, const QString& sourceLabel) {
+    hasRawWaveforms_ = false;
+    {
+        QSignalBlocker b1(pexCapSpin_), b2(pexResSpin_), b3(xtalkSpin_), b4(postRcCheck_);
+        pexCapSpin_->setValue(std::clamp(capFf, 0.0, 2000.0));
+        pexResSpin_->setValue(std::clamp(resOhm, 0.0, 200.0));
+        xtalkSpin_->setValue(std::clamp(crosstalkPct, 0.0, 35.0));
+        postRcCheck_->setChecked(true);
+    }
+    dataSource_ = sourceLabel.isEmpty() ? QStringLiteral("Extracted MoM/PEX Parasitics") : sourceLabel;
+    recompute();
+}
+
+void SiEyeAnalyzerWidget::resetAnalytical() {
+    hasTouchstone_ = false;
+    hasRawWaveforms_ = false;
+    tsFreqGhz_.clear();
+    tsS11_.clear();
+    tsS21Db_.clear();
+    dataSource_ = QStringLiteral("Analytical Channel Model");
+    recompute();
+}
+
 void SiEyeAnalyzerWidget::recompute() {
     p_.bitRateGbps = rateSpin_->value();
     p_.lossDbAtNyquist = lossSpin_->value();
@@ -503,9 +815,15 @@ void SiEyeAnalyzerWidget::recompute() {
     p_.enablePostRc = postRcCheck_->isChecked();
 
     m_ = simulateSiChannelAndEye(p_);
+    if (hasTouchstone_ && !tsFreqGhz_.empty()) {
+        m_.freqGhz = tsFreqGhz_;
+        m_.s11Trace = tsS11_;
+        m_.s21DbTrace = tsS21Db_;
+    }
     summaryLabel_->setText(
-        QString("<b>UI:</b> %1 ps  |  <b>Pre Eye:</b> %2 mV / %3 ps  |  <b>Post-%4 Eye:</b> %5 mV / %6 ps  |  "
-                "<b>TIE p-p:</b> %7 ps  |  <b>Delay Delta:</b> +%8 ps  |  <b>Mask Hits:</b> %9")
+        QString("<b>Source:</b> %1  |  <b>UI:</b> %2 ps  |  <b>Pre Eye:</b> %3 mV / %4 ps  |  <b>Post-%5 Eye:</b> %6 mV / %7 ps  |  "
+                "<b>TIE p-p:</b> %8 ps  |  <b>Delay Delta:</b> +%9 ps  |  <b>Mask Hits:</b> %10")
+            .arg(dataSource_)
             .arg(m_.uiPs, 0, 'f', 1)
             .arg(m_.preEyeHeightMv, 0, 'f', 0).arg(m_.preEyeWidthPs, 0, 'f', 1)
             .arg(p_.enablePostRc ? "RC" : "C")
@@ -520,6 +838,9 @@ void SiEyeAnalyzerWidget::recompute() {
 
 QJsonObject SiEyeAnalyzerWidget::stateJson() const {
     return QJsonObject{
+        {"dataSource", dataSource_},
+        {"hasTouchstone", hasTouchstone_},
+        {"hasRawWaveforms", hasRawWaveforms_},
         {"tab", tabs_ ? tabs_->currentIndex() : 0},
         {"bitRateGbps", p_.bitRateGbps},
         {"uiPs", m_.uiPs},

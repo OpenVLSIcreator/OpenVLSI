@@ -73,6 +73,23 @@ int main(int argc, char** argv) {
               st["vth"].toDouble() > 0.0 && st["ppact"].toObject()["perfTops"].toDouble() > 0.0,
           "PhysicsVisualizerWidget updates live metrics and exports complete stateJson");
 
+    // 6. Real design-flow hooks: live TreeSPICE .op overlay + PnR flow_report PPACT ingestion
+    w.applyOperatingPoint(QJsonObject{
+        {"name", "MN1"}, {"cell", "sg13_lv_nmos"}, {"kind", "mos"},
+        {"vgs", 0.72}, {"vds", 0.90}, {"vbs", 0.0}, {"vth", 0.34}, {"vdsat", 0.28},
+        {"id", 0.00125}, {"gm", 0.0062}, {"gds", 0.00018}, {"gm_id", 4.96}, {"region", "saturation"}
+    }, "inv_tb .op");
+    w.applyFlowReport(QJsonObject{
+        {"area_um2", 145000.0}, {"power_w", 0.18}, {"wns", 0.42},
+        {"clock_period_ns", 2.0}, {"instances", 8420}, {"utilization", 0.62}
+    }, "open_m1_run");
+    const auto stLive = w.stateJson();
+    check(stLive["liveOpSource"].toString().contains("MN1") &&
+              std::abs(stLive["idMa"].toDouble() - 1.25) < 1e-4 &&
+              stLive["liveFlowSource"].toString().contains("open_m1_run") &&
+              stLive["ppact"].toObject()["bottleneck"].toString().contains("Timing Clean"),
+          "PhysicsVisualizer ingests real TreeSPICE .op MOSFET records and PnR flow_report PPACT metrics");
+
     if (gFails == 0) std::puts("PASS: test_physics_visualizer");
     return gFails ? 1 : 0;
 }

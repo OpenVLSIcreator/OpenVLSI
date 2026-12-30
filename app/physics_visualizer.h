@@ -97,6 +97,10 @@ public:
     void setProcessStep(int stepIndex);  // 0..7
     void setTab(int tabIndex);           // 0..4
     void setPpact(const PpactParams& p);
+    // Real design-flow hooks: overlay live TreeSPICE .op MOSFET bias & PnR flow_report silicon metrics
+    void applyOperatingPoint(const QJsonObject& mosOp, const QString& sourceLabel = {});
+    void applyFlowReport(const QJsonObject& report, const QString& sourceLabel = {});
+    void clearLiveOverlays();
 
     DeviceParams deviceParams() const { return dev_; }
     DeviceMetrics deviceMetrics() const { return metrics_; }
@@ -108,6 +112,8 @@ public:
 
 signals:
     void stateChanged();
+    void requestActiveOp();
+    void requestLatestFlowReport();
 
 private:
     void updatePhysics();
@@ -118,6 +124,8 @@ private:
     PpactParams ppact_;
     PpactMetrics ppactMetrics_;
     int processStep_ = 5;
+    QString liveOpBanner_;
+    QString liveFlowBanner_;
 
     QTabWidget* tabs_ = nullptr;
     QComboBox* archBox_ = nullptr;

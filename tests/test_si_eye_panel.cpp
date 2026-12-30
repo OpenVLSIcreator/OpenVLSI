@@ -1,6 +1,9 @@
 #include "app/si_eye_panel.h"
 
 #include <QApplication>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTextStream>
 #include <cstdio>
 
 static int gFails = 0;
@@ -43,6 +46,29 @@ int main(int argc, char** argv) {
     const auto st = w.stateJson();
     check(st["tab"].toInt() == 3 && st["sPoints"].toInt() == 48 && st["delayDeltaPs"].toDouble() > 10.0,
           "SiEyeAnalyzerWidget updates live metrics and stateJson");
+
+    // 3. Real Touchstone .s2p multi-frequency loader + MoM PEX handoff
+    QTemporaryDir td;
+    const QString s2pPath = td.filePath("channel_4g.s2p");
+    {
+        QFile f(s2pPath);
+        f.open(QIODevice::WriteOnly | QIODevice::Text);
+        QTextStream(&f)
+            << "! Synthetic 2-port channel Touchstone\n"
+            << "# GHz S DB R 50\n"
+            << "0.5  -22.0 -15.0  -1.0 -20.0  -1.0 -20.0  -22.0 -15.0\n"
+            << "2.0  -14.0 -45.0  -4.5 -85.0  -4.5 -85.0  -14.0 -45.0\n"
+            << "5.0  -10.0 -90.0  -9.2 -170.0 -9.2 -170.0 -10.0 -90.0\n";
+    }
+    check(w.loadTouchstoneS2p(s2pPath), "Loads real multi-frequency .s2p Touchstone file");
+    const auto stTs = w.stateJson();
+    check(stTs["hasTouchstone"].toBool() && stTs["sPoints"].toInt() == 3 &&
+              stTs["dataSource"].toString().contains("channel_4g.s2p"),
+          "Touchstone .s2p replaces S11/S21 traces and updates dataSource");
+
+    w.applyExtractedParasitics(320.0, 28.0, 9.5, "MoM M1-M3 Crossing (1000 um)");
+    check(w.stateJson()["dataSource"].toString().contains("MoM M1-M3"),
+          "applyExtractedParasitics feeds real layout MoM R/C directly into Eye/PEX Analyzer");
 
     if (gFails == 0) std::puts("PASS: test_si_eye_panel");
     return gFails ? 1 : 0;

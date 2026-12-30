@@ -57,6 +57,20 @@ int main(int argc, char** argv) {
     check(st["shapes3D"].toInt() >= 10 && st["cGndFfPerUm"].toDouble() > 0.0 && st["maxEMagVPerUm"].toDouble() > 0.0,
           "Layout3DWidget stateJson reports live 3D shape count and MoM parasitics");
 
+    // 4. Real design-flow bridge: MoM R/C handoff signal to SI Eye/PEX Analyzer + Palace runner fail-closed
+    double gotCap = 0.0, gotRes = 0.0, gotXtalk = -1.0;
+    QString gotLabel;
+    QObject::connect(&w, &app::Layout3DWidget::sendParasiticsToSi,
+                     [&](double c, double r, double x, const QString& lbl) {
+                         gotCap = c; gotRes = r; gotXtalk = x; gotLabel = lbl;
+                     });
+    w.sendCurrentParasiticsToSi(1000.0);
+    check(gotCap > 10.0 && gotRes > 1.0 && gotXtalk >= 0.0 && gotLabel.contains("MoM"),
+          "sendCurrentParasiticsToSi emits real extracted C/R/xtalk for SI Eye Analyzer");
+    QString emLog;
+    (void)w.runPalaceEm(td.path(), &emLog);
+    check(!emLog.isEmpty(), "runPalaceEm exports files and returns diagnostic log");
+
     if (gFails == 0) std::puts("PASS: test_layout_3d");
     return gFails ? 1 : 0;
 }

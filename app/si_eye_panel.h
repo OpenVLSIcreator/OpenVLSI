@@ -47,8 +47,21 @@ struct EyeMetrics {
     std::vector<double> freqGhz;
 };
 
-// Pure SI / Eye / TDR / Smith computation (unit-testable)
+// Pure SI / Eye / TDR / Smith computation & real design-flow loaders (unit-testable)
 EyeMetrics simulateSiChannelAndEye(const SiChannelParams& p);
+bool parseTouchstoneS2pFull(const QString& path,
+                            std::vector<double>& freqGhz,
+                            std::vector<std::complex<double>>& s11,
+                            std::vector<double>& s21Db,
+                            double& refOhm,
+                            QString* errorOut = nullptr);
+bool computeEyeFromSpiceRaw(const QString& preRawPath,
+                            const QString& postRawPath,
+                            const QString& signalName,
+                            double bitRateGbps,
+                            EyeMetrics& outMetrics,
+                            QString* matchedSignal = nullptr,
+                            QString* errorOut = nullptr);
 
 class SiEyeAnalyzerWidget : public QWidget {
     Q_OBJECT
@@ -57,6 +70,13 @@ public:
 
     void setParams(const SiChannelParams& p);
     void setTab(int tabIndex);  // 0=Eye Diagram, 1=Pre vs Post PEX, 2=TDR & Crosstalk, 3=Smith Chart
+    bool loadTouchstoneS2p(const QString& path, QString* errorOut = nullptr);
+    bool loadSpiceRawWaveforms(const QString& preRawPath,
+                               const QString& postRawPath,
+                               const QString& signalName = {},
+                               QString* errorOut = nullptr);
+    void applyExtractedParasitics(double capFf, double resOhm, double crosstalkPct, const QString& sourceLabel);
+    void resetAnalytical();
     const EyeMetrics& metrics() const { return m_; }
     QJsonObject stateJson() const;
 
@@ -69,6 +89,12 @@ private:
     SiChannelParams p_;
     EyeMetrics m_;
     bool overlayPrePost_ = true;
+    QString dataSource_ = QStringLiteral("Analytical Channel Model");
+    bool hasTouchstone_ = false;
+    bool hasRawWaveforms_ = false;
+    std::vector<double> tsFreqGhz_;
+    std::vector<std::complex<double>> tsS11_;
+    std::vector<double> tsS21Db_;
 
     QTabWidget* tabs_ = nullptr;
     QDoubleSpinBox* rateSpin_ = nullptr;

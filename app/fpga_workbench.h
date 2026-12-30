@@ -5,6 +5,7 @@
 //   - Real FPGA Export: Digilent Arty S7-25 XDC + Vivado TCL & Open-Source Yosys/nextpnr scripts
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <array>
@@ -14,6 +15,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QTableWidget;
@@ -38,14 +40,24 @@ struct PipelineTraceRow {
     QString ifStage, idStage, exStage, memStage, wbStage, hazardNote;
 };
 
-// Pure board stepping + FPGA export generators (unit-testable)
+// Pure board stepping, real VCD Glass-Box parsing, Verilator co-sim & FPGA export generators (unit-testable)
 void stepVirtualFpgaBoard(FpgaBoardState& st, int cycles = 1);
 std::vector<PipelineTraceRow> generateRv32iPipelineTrace(int maxCycles = 10);
+struct VcdGlassBoxTrace {
+    QString sourcePath;
+    QStringList signalHeaders;
+    std::vector<QStringList> rows;
+    std::vector<int> fsmStates;
+    std::vector<uint8_t> ledTrace;
+    QString summary;
+};
+bool parseVcdForGlassBox(const QString& vcdPath, VcdGlassBoxTrace& out, QString* errorOut = nullptr, int maxCycles = 32);
 bool exportFpgaBuildBundle(const QString& outDir,
                            const QString& topModule,
                            const QString& targetBoard,  // "arty_s7_25" | "ecp5_ulx3s"
                            QString* constraintOut = nullptr,
-                           QString* scriptOut = nullptr);
+                           QString* scriptOut = nullptr,
+                           const QStringList& rtlFiles = {});
 
 class FpgaWorkbenchWidget : public QWidget {
     Q_OBJECT
@@ -58,6 +70,10 @@ public:
     void stepCycles(int n = 1);
     void resetBoard();
     void setTab(int tabIndex);  // 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export
+    // Real design-flow hooks: load real RTL simulation VCD, set active RTL project for export, or run Verilator co-sim
+    bool loadVcdTrace(const QString& vcdPath, QString* errorOut = nullptr);
+    void setRtlProject(const QString& topModule, const QStringList& rtlFiles);
+    bool runVerilatorCoSim(const QStringList& svFiles, const QString& topModule, QString* logOut = nullptr);
 
     bool exportBundle(const QString& outDir, const QString& topModule = "open_m1_top",
                       const QString& targetBoard = "arty_s7_25",
@@ -73,6 +89,10 @@ private:
 
     FpgaBoardState st_;
     std::vector<PipelineTraceRow> pipeRows_;
+    QString vcdSource_;
+    QString activeTopModule_ = QStringLiteral("open_m1_top");
+    QStringList activeRtlFiles_;
+    QString verilatorStatus_;
 
     QTabWidget* tabs_ = nullptr;
     QComboBox* progBox_ = nullptr;
@@ -85,6 +105,8 @@ private:
     QWidget* fsmCanvas_ = nullptr;
     QTableWidget* pipeTable_ = nullptr;
     QComboBox* targetBox_ = nullptr;
+    QLineEdit* topModuleEdit_ = nullptr;
+    QLineEdit* rtlFilesEdit_ = nullptr;
     QLabel* exportStatus_ = nullptr;
 };
 

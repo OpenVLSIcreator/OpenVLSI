@@ -704,6 +704,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         {"ATPG Workbench…", "ui_atpg_workbench"},
         {"ECO Workbench…", "ui_eco_workbench"},
         {"RTL Debug Cockpit…", "ui_rtl_debug_cockpit"},
+        {"Virtual FPGA & Glass-Box Workbench…", "ui_fpga_workbench"},
         {"Lint Cockpit…", "ui_lint_cockpit"},
         {"Transaction Analyzer…", "ui_txn_analyzer"},
         {"Protocol Decoders…", "ui_protocol_decoder"},

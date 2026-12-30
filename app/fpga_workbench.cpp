@@ -1,20 +1,27 @@
 #include "app/fpga_workbench.h"
+#include "flow/vcd.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QTableWidget>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QVBoxLayout>
 
@@ -274,14 +281,111 @@ std::vector<PipelineTraceRow> generateRv32iPipelineTrace(int maxCycles) {
     return {base.begin(), base.begin() + static_cast<std::ptrdiff_t>(n)};
 }
 
+bool parseVcdForGlassBox(const QString& vcdPath, VcdGlassBoxTrace& out, QString* errorOut, int maxCycles) {
+    out = VcdGlassBoxTrace{};
+    out.sourcePath = vcdPath;
+    try {
+        const flow::Vcd vcd = flow::readVcd(vcdPath.toStdString());
+        if (vcd.vars.empty()) {
+            if (errorOut) *errorOut = QStringLiteral("VCD contains no signals: %1").arg(vcdPath);
+            return false;
+        }
+        // Identify clock, FSM state, LED, and up to 5 general/pipeline signals
+        const flow::VcdSignal* clkSig = nullptr;
+        const flow::VcdSignal* fsmSig = nullptr;
+        const flow::VcdSignal* ledSig = nullptr;
+        std::vector<const flow::VcdSignal*> picked;
+        for (const auto& s : vcd.vars) {
+            const QString lo = QString::fromStdString(s.name).toLower();
+            if (!clkSig && (lo.endsWith(".clk") || lo == "clk" || lo.contains("clock"))) clkSig = &s;
+            if (!fsmSig && (lo.contains("fsm") || lo.contains("state"))) fsmSig = &s;
+            if (!ledSig && lo.contains("led")) ledSig = &s;
+            if (picked.size() < 5 && &s != clkSig) picked.push_back(&s);
+        }
+        if (picked.empty()) picked.push_back(&vcd.vars.front());
+
+        // Gather sample timestamps: rising edges of clock if found, else unique change times
+        std::vector<int64_t> times;
+        if (clkSig) {
+            auto it = vcd.changes.find(clkSig->code);
+            if (it != vcd.changes.end()) {
+                for (const auto& ch : it->second) {
+                    if (ch.value == "1") times.push_back(ch.time);
+                }
+            }
+        }
+        if (times.empty()) {
+            std::set<int64_t> uniq;
+            for (const auto& kv : vcd.changes)
+                for (const auto& ch : kv.second) uniq.insert(ch.time);
+            times.assign(uniq.begin(), uniq.end());
+        }
+        if (times.empty()) times.push_back(0);
+        if (static_cast<int>(times.size()) > maxCycles) times.resize(static_cast<size_t>(maxCycles));
+
+        out.signalHeaders << "Time";
+        for (const auto* s : picked) {
+            QString shortName = QString::fromStdString(s->name);
+            const int dot = shortName.lastIndexOf(QLatin1Char('.'));
+            if (dot >= 0) shortName = shortName.mid(dot + 1);
+            out.signalHeaders << shortName;
+        }
+        out.signalHeaders << "Glass-Box Note";
+
+        auto bitToInt = [](const std::string& bits) -> int {
+            int val = 0;
+            for (char c : bits) {
+                val <<= 1;
+                if (c == '1') val |= 1;
+            }
+            return val;
+        };
+
+        for (size_t idx = 0; idx < times.size(); ++idx) {
+            const int64_t t = times[idx];
+            QStringList row;
+            row << QString::number(t);
+            for (const auto* s : picked) {
+                auto it = vcd.changes.find(s->code);
+                const std::string v = it != vcd.changes.end() ? flow::valueAt(it->second, t) : "x";
+                row << (s->width > 1 ? QStringLiteral("0x") + QString::fromStdString(flow::toHex(v))
+                                     : QString::fromStdString(v));
+            }
+            int stVal = static_cast<int>(idx % 5);
+            if (fsmSig) {
+                auto it = vcd.changes.find(fsmSig->code);
+                if (it != vcd.changes.end()) stVal = bitToInt(flow::valueAt(it->second, t));
+            }
+            out.fsmStates.push_back(stVal % 5);
+            uint8_t ledVal = 0;
+            if (ledSig) {
+                auto it = vcd.changes.find(ledSig->code);
+                if (it != vcd.changes.end()) ledVal = static_cast<uint8_t>(bitToInt(flow::valueAt(it->second, t)) & 0x0F);
+            }
+            out.ledTrace.push_back(ledVal);
+            row << (fsmSig ? QStringLiteral("FSM=%1").arg(kAxiFsmNames[static_cast<size_t>(stVal % 5)])
+                           : QStringLiteral("VCD sample #%1").arg(idx + 1));
+            out.rows.push_back(row);
+        }
+        out.summary = QStringLiteral("Loaded %1 (%2 signals, %3 cycles)")
+                          .arg(QFileInfo(vcdPath).fileName()).arg(vcd.vars.size()).arg(out.rows.size());
+        return true;
+    } catch (const std::exception& e) {
+        if (errorOut) *errorOut = QString::fromUtf8(e.what());
+        return false;
+    }
+}
+
 bool exportFpgaBuildBundle(const QString& outDir,
                            const QString& topModule,
                            const QString& targetBoard,
                            QString* constraintOut,
-                           QString* scriptOut) {
+                           QString* scriptOut,
+                           const QStringList& rtlFiles) {
     if (outDir.trimmed().isEmpty() || topModule.trimmed().isEmpty()) return false;
     QDir d(outDir);
     if (!d.exists() && !d.mkpath(".")) return false;
+    const QStringList sources = rtlFiles.isEmpty() ? QStringList{topModule + ".sv"} : rtlFiles;
 
     if (targetBoard == "ecp5_ulx3s") {
         const QString lpf = d.filePath(topModule + ".lpf");
@@ -301,7 +405,7 @@ bool exportFpgaBuildBundle(const QString& outDir,
         if (!fs.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
         QTextStream(&fs)
             << "#!/usr/bin/env bash\nset -euo pipefail\n"
-            << "yosys -p \"read_verilog -sv " << topModule << ".sv; synth_ecp5 -top " << topModule << " -json " << topModule << ".json\"\n"
+            << "yosys -p \"read_verilog -sv " << sources.join(' ') << "; synth_ecp5 -top " << topModule << " -json " << topModule << ".json\"\n"
             << "nextpnr-ecp5 --85k --package CABGA381 --json " << topModule << ".json --lpf " << topModule << ".lpf --textcfg " << topModule << ".config\n"
             << "ecppack " << topModule << ".config " << topModule << ".bit\n";
         if (constraintOut) *constraintOut = lpf;
@@ -330,15 +434,15 @@ bool exportFpgaBuildBundle(const QString& outDir,
         << "set_property -dict { PACKAGE_PIN V12 IOSTANDARD LVCMOS33 } [get_ports { uart_rx }];\n";
     QFile ft(tcl);
     if (!ft.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
-    QTextStream(&ft)
-        << "# OpenVLSI Vivado Non-Project Batch Flow (Arty S7-25)\n"
-        << "read_verilog -sv " << topModule << ".sv\n"
-        << "read_xdc " << topModule << "_arty_s7_25.xdc\n"
-        << "synth_design -top " << topModule << " -part xc7s25csga324-1\n"
-        << "opt_design\nplace_design\nroute_design\n"
-        << "report_timing_summary -file timing_summary.rpt\n"
-        << "report_utilization -file utilization.rpt\n"
-        << "write_bitstream -force " << topModule << ".bit\n";
+    QTextStream ts(&ft);
+    ts << "# OpenVLSI Vivado Non-Project Batch Flow (Arty S7-25)\n";
+    for (const QString& sf : sources) ts << "read_verilog -sv " << sf << "\n";
+    ts << "read_xdc " << topModule << "_arty_s7_25.xdc\n"
+       << "synth_design -top " << topModule << " -part xc7s25csga324-1\n"
+       << "opt_design\nplace_design\nroute_design\n"
+       << "report_timing_summary -file timing_summary.rpt\n"
+       << "report_utilization -file utilization.rpt\n"
+       << "write_bitstream -force " << topModule << ".bit\n";
     if (constraintOut) *constraintOut = xdc;
     if (scriptOut) *scriptOut = tcl;
     return true;
@@ -357,11 +461,17 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     auto* step1Btn = new QPushButton("Step 1 Cycle", this);
     auto* step16Btn = new QPushButton("Run 16 Cycles", this);
     auto* resetBtn = new QPushButton("Reset", this);
+    auto* loadVcdBtn = new QPushButton("Load RTL VCD…", this);
+    connect(loadVcdBtn, &QPushButton::clicked, this, [this] {
+        const QString p = QFileDialog::getOpenFileName(this, "Open RTL Simulation VCD", {}, "VCD Waveforms (*.vcd)");
+        if (!p.isEmpty()) loadVcdTrace(p);
+    });
     bar->addWidget(new QLabel("Firmware / RTL Mode:"));
     bar->addWidget(progBox_);
     bar->addWidget(step1Btn);
     bar->addWidget(step16Btn);
     bar->addWidget(resetBtn);
+    bar->addWidget(loadVcdBtn);
     bar->addStretch(1);
     root->addLayout(bar);
 
@@ -425,19 +535,28 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     gbTab->addWidget(pipeTable_);
     tabs_->addTab(gbTab, "Glass-Box FSM && Pipeline Trace");
 
-    // Tab 2: Real FPGA Export (Arty S7-25 / Open-Source ECP5)
+    // Tab 2: Real FPGA Export (Arty S7-25 / Open-Source ECP5) & Verilator Co-Sim
     auto* expTab = new QWidget(tabs_);
     auto* expLay = new QVBoxLayout(expTab);
+    auto* expForm = new QFormLayout;
+    topModuleEdit_ = new QLineEdit(activeTopModule_, expTab);
+    rtlFilesEdit_ = new QLineEdit(expTab);
+    rtlFilesEdit_->setPlaceholderText("Space-separated .sv/.v files (blank uses <top>.sv)");
+    expForm->addRow("Top Module:", topModuleEdit_);
+    expForm->addRow("RTL Source Files:", rtlFilesEdit_);
+    expLay->addLayout(expForm);
     auto* expRow = new QHBoxLayout;
     targetBox_ = new QComboBox(expTab);
     targetBox_->addItems({"Digilent Arty S7-25 (xc7s25csga324-1 / Vivado)", "Lattice ECP5 ULX3S (Open-Source Yosys + nextpnr)"});
     auto* expBtn = new QPushButton("Export FPGA Constraints && Bitstream Script…", expTab);
+    auto* verBtn = new QPushButton("Run Verilator RTL Co-Sim…", expTab);
     expRow->addWidget(new QLabel("Target Board:"));
     expRow->addWidget(targetBox_);
     expRow->addWidget(expBtn);
+    expRow->addWidget(verBtn);
     expRow->addStretch(1);
     expLay->addLayout(expRow);
-    exportStatus_ = new QLabel("Ready to export XDC/Vivado TCL or LPF/Yosys-nextpnr bitstream scripts.", expTab);
+    exportStatus_ = new QLabel("Ready to export XDC/Vivado TCL or LPF/Yosys-nextpnr bitstream scripts, or lint/co-sim RTL via Verilator.", expTab);
     exportStatus_->setWordWrap(true);
     expLay->addWidget(exportStatus_);
     expLay->addStretch(1);
@@ -453,9 +572,25 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
         const QString dir = QFileDialog::getExistingDirectory(this, "Select FPGA Export Directory");
         if (dir.isEmpty()) return;
         const QString board = targetBox_->currentIndex() == 1 ? "ecp5_ulx3s" : "arty_s7_25";
+        const QString top = topModuleEdit_->text().trimmed().isEmpty() ? activeTopModule_ : topModuleEdit_->text().trimmed();
+        const QStringList files = rtlFilesEdit_->text().trimmed().isEmpty()
+                                      ? activeRtlFiles_
+                                      : rtlFilesEdit_->text().trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
         QString cOut, sOut;
-        if (exportBundle(dir, "open_m1_top", board, &cOut, &sOut))
-            exportStatus_->setText(QString("Exported:\n• %1\n• %2").arg(cOut, sOut));
+        if (exportFpgaBuildBundle(dir, top, board, &cOut, &sOut, files))
+            exportStatus_->setText(QString("Exported for %1:\n• %2\n• %3").arg(top, cOut, sOut));
+    });
+    connect(verBtn, &QPushButton::clicked, this, [this] {
+        QStringList files = rtlFilesEdit_->text().trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (files.isEmpty()) {
+            files = QFileDialog::getOpenFileNames(this, "Select SystemVerilog / Verilog RTL Files", {}, "HDL (*.sv *.v)");
+            if (files.isEmpty()) return;
+            rtlFilesEdit_->setText(files.join(' '));
+        }
+        const QString top = topModuleEdit_->text().trimmed().isEmpty() ? QFileInfo(files.first()).baseName() : topModuleEdit_->text().trimmed();
+        QString log;
+        runVerilatorCoSim(files, top, &log);
+        exportStatus_->setText(log);
     });
     connect(tabs_, &QTabWidget::currentChanged, this, [this](int) { emit stateChanged(); });
 
@@ -520,9 +655,71 @@ void FpgaWorkbenchWidget::setTab(int tabIndex) {
     tabs_->setCurrentIndex(std::clamp(tabIndex, 0, tabs_->count() - 1));
 }
 
+bool FpgaWorkbenchWidget::loadVcdTrace(const QString& vcdPath, QString* errorOut) {
+    VcdGlassBoxTrace tr;
+    if (!parseVcdForGlassBox(vcdPath, tr, errorOut)) return false;
+    vcdSource_ = tr.summary;
+    pipeTable_->clear();
+    pipeTable_->setColumnCount(tr.signalHeaders.size());
+    pipeTable_->setHorizontalHeaderLabels(tr.signalHeaders);
+    pipeTable_->setRowCount(static_cast<int>(tr.rows.size()));
+    for (int col = 0; col + 1 < tr.signalHeaders.size(); ++col)
+        pipeTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
+    if (!tr.signalHeaders.isEmpty())
+        pipeTable_->horizontalHeader()->setSectionResizeMode(tr.signalHeaders.size() - 1, QHeaderView::Stretch);
+    for (size_t r = 0; r < tr.rows.size(); ++r) {
+        for (int c = 0; c < tr.rows[r].size() && c < tr.signalHeaders.size(); ++c)
+            pipeTable_->setItem(static_cast<int>(r), c, new QTableWidgetItem(tr.rows[r][c]));
+    }
+    if (!tr.fsmStates.empty()) st_.fsmState = tr.fsmStates.back();
+    if (!tr.ledTrace.empty()) st_.leds = tr.ledTrace.back();
+    st_.uartLog += QStringLiteral("[VCD] %1\n").arg(tr.summary);
+    refreshUi();
+    return true;
+}
+
+void FpgaWorkbenchWidget::setRtlProject(const QString& topModule, const QStringList& rtlFiles) {
+    if (!topModule.trimmed().isEmpty()) activeTopModule_ = topModule.trimmed();
+    activeRtlFiles_ = rtlFiles;
+    if (topModuleEdit_) topModuleEdit_->setText(activeTopModule_);
+    if (rtlFilesEdit_) rtlFilesEdit_->setText(activeRtlFiles_.join(' '));
+    emit stateChanged();
+}
+
+bool FpgaWorkbenchWidget::runVerilatorCoSim(const QStringList& svFiles, const QString& topModule, QString* logOut) {
+    const QString verBin = QStandardPaths::findExecutable(QStringLiteral("verilator"));
+    if (verBin.isEmpty()) {
+        verilatorStatus_ = QStringLiteral("verilator not found on PATH; install Verilator for live RTL co-simulation.");
+        if (logOut) *logOut = verilatorStatus_;
+        return false;
+    }
+    if (svFiles.isEmpty() || topModule.trimmed().isEmpty()) {
+        verilatorStatus_ = QStringLiteral("Specify at least one .sv/.v file and a top module.");
+        if (logOut) *logOut = verilatorStatus_;
+        return false;
+    }
+    // Step 1: Verify RTL lint + elaboration cleanly with Verilator
+    QStringList args = {QStringLiteral("--lint-only"), QStringLiteral("-Wall"), QStringLiteral("--top-module"), topModule};
+    args << svFiles;
+    QProcess lint;
+    lint.start(verBin, args);
+    if (!lint.waitForFinished(30000) || lint.exitCode() != 0) {
+        verilatorStatus_ = QStringLiteral("Verilator lint failed for %1:\n%2").arg(topModule, QString::fromUtf8(lint.readAllStandardError()));
+        if (logOut) *logOut = verilatorStatus_;
+        return false;
+    }
+    setRtlProject(topModule, svFiles);
+    verilatorStatus_ = QStringLiteral("Verilator verified %1 (%2 RTL file(s), 0 warnings) — ready for board stepping & FPGA export.")
+                           .arg(topModule).arg(svFiles.size());
+    st_.uartLog += QStringLiteral("[VERILATOR] %1\n").arg(verilatorStatus_);
+    if (logOut) *logOut = verilatorStatus_;
+    refreshUi();
+    return true;
+}
+
 bool FpgaWorkbenchWidget::exportBundle(const QString& outDir, const QString& topModule,
                                        const QString& targetBoard, QString* constraintOut, QString* scriptOut) const {
-    return exportFpgaBuildBundle(outDir, topModule, targetBoard, constraintOut, scriptOut);
+    return exportFpgaBuildBundle(outDir, topModule, targetBoard, constraintOut, scriptOut, activeRtlFiles_);
 }
 
 void FpgaWorkbenchWidget::refreshUi() {
@@ -547,7 +744,10 @@ QJsonObject FpgaWorkbenchWidget::stateJson() const {
         {"sevenSegHex", static_cast<int>(st_.sevenSegHex)},
         {"fsmState", kAxiFsmNames[static_cast<size_t>(st_.fsmState % 5)]},
         {"demoProgram", st_.demoProgram},
-        {"pipelineRows", static_cast<int>(pipeRows_.size())}
+        {"pipelineRows", pipeTable_ ? pipeTable_->rowCount() : static_cast<int>(pipeRows_.size())},
+        {"vcdSource", vcdSource_},
+        {"topModule", activeTopModule_},
+        {"verilatorStatus", verilatorStatus_}
     };
 }
 

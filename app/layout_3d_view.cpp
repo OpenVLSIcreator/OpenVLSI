@@ -9,6 +9,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -18,10 +19,12 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProcess>
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QTableWidget>
 #include <QTabWidget>
 #include <QTextStream>
@@ -707,8 +710,12 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     cutPlaneCheck_ = new QCheckBox("Show A-A'", this);
     cutPlaneCheck_->setChecked(true);
 
+    auto* activeBtn = new QPushButton("Load Active Layout", this);
+    connect(activeBtn, &QPushButton::clicked, this, [this] { emit requestActiveLayout(); });
+
     top->addWidget(new QLabel("Structure:"));
     top->addWidget(presetBox_);
+    top->addWidget(activeBtn);
     top->addWidget(new QLabel("Explode:"));
     top->addWidget(explodeSlider_, 1);
     top->addWidget(new QLabel("Cut A-A':"));
@@ -731,7 +738,11 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     tabs_->addTab(stackCanvas_, "2.5D / 3D Metal Stackup");
 
     // Tab 1: Cross-Section A-A' E-Field & Parasitic Matrix
-    auto* fieldTab = new QSplitter(Qt::Vertical, tabs_);
+    auto* fieldWrap = new QWidget(tabs_);
+    auto* fieldWrapLay = new QVBoxLayout(fieldWrap);
+    fieldWrapLay->setContentsMargins(0, 0, 0, 0);
+    fieldWrapLay->setSpacing(6);
+    auto* fieldTab = new QSplitter(Qt::Vertical, fieldWrap);
     fieldCanvas_ = new FieldSectionCanvas(cut_, fieldTab);
     capTable_ = new QTableWidget(0, 5, fieldTab);
     capTable_->setHorizontalHeaderLabels({"Conductor", "C_gnd (fF/um)", "C_coup_tot (fF/um)", "R_sheet (ohm/sq)", "Elmore RC (ps/mm^2)"});
@@ -740,7 +751,21 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     fieldTab->addWidget(capTable_);
     fieldTab->setStretchFactor(0, 3);
     fieldTab->setStretchFactor(1, 2);
-    tabs_->addTab(fieldTab, "A-A' E-Field && MoM Parasitics");
+    fieldWrapLay->addWidget(fieldTab, 1);
+    auto* siBridgeRow = new QHBoxLayout;
+    siLenSpin_ = new QDoubleSpinBox(fieldWrap);
+    siLenSpin_->setRange(10.0, 20000.0);
+    siLenSpin_->setSingleStep(100.0);
+    siLenSpin_->setValue(1000.0);
+    siLenSpin_->setSuffix(" um");
+    auto* sendSiBtn = new QPushButton("Send MoM R/C to SI Eye / PEX Analyzer →", fieldWrap);
+    connect(sendSiBtn, &QPushButton::clicked, this, [this] { sendCurrentParasiticsToSi(siLenSpin_->value()); });
+    siBridgeRow->addWidget(new QLabel("Interconnect Length:"));
+    siBridgeRow->addWidget(siLenSpin_);
+    siBridgeRow->addWidget(sendSiBtn);
+    siBridgeRow->addStretch(1);
+    fieldWrapLay->addLayout(siBridgeRow);
+    tabs_->addTab(fieldWrap, "A-A' E-Field && MoM Parasitics");
 
     // Tab 2: 2.5D / 3D Packaging & HBM Interposer
     auto* pkgTab = new QWidget(tabs_);
@@ -773,6 +798,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
         "plus a valid Palace <code>Driven</code> JSON deck for 3D finite-element S-parameter and E/H field extraction.", emTab);
     emIntro->setWordWrap(true);
     emLay->addWidget(emIntro);
+    auto* emBtnRow = new QHBoxLayout;
     auto* exportBtn = new QPushButton("Export Gmsh .geo + Palace Driven JSON…", emTab);
     connect(exportBtn, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, "Select Export Directory");
@@ -783,7 +809,19 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
         else
             emStatusLabel_->setText("Export failed.");
     });
-    emLay->addWidget(exportBtn, 0, Qt::AlignLeft);
+    auto* runPalaceBtn = new QPushButton("Run Palace Full-Wave EM…", emTab);
+    connect(runPalaceBtn, &QPushButton::clicked, this, [this] {
+        const QString dir = QFileDialog::getExistingDirectory(this, "Select Palace EM Working Directory");
+        if (dir.isEmpty()) return;
+        QString log, s2p;
+        const bool ok = runPalaceEm(dir, &log, &s2p);
+        emStatusLabel_->setText(log);
+        if (ok && !s2p.isEmpty()) emit touchstoneReady(s2p);
+    });
+    emBtnRow->addWidget(exportBtn);
+    emBtnRow->addWidget(runPalaceBtn);
+    emBtnRow->addStretch(1);
+    emLay->addLayout(emBtnRow);
     emStatusLabel_ = new QLabel("Ready to export 3D layout geometry for Palace full-wave EM.", emTab);
     emStatusLabel_->setWordWrap(true);
     emLay->addWidget(emStatusLabel_);
@@ -889,6 +927,62 @@ bool Layout3DWidget::exportEmToDir(const QString& outDir, QString* geoOut, QStri
         if (jsonOut) *jsonOut = jp;
     }
     return ok;
+}
+
+bool Layout3DWidget::runPalaceEm(const QString& outDir, QString* outputLog, QString* touchstoneOut, int timeoutMs) {
+    QString gp, jp;
+    if (!exportEmToDir(outDir, &gp, &jp)) {
+        if (outputLog) *outputLog = QStringLiteral("Failed to export Gmsh/Palace EM bundle to %1").arg(outDir);
+        return false;
+    }
+    const QString gmshBin = QStandardPaths::findExecutable(QStringLiteral("gmsh"));
+    const QString palaceBin = QStandardPaths::findExecutable(QStringLiteral("palace"));
+    if (palaceBin.isEmpty()) {
+        if (outputLog) {
+            *outputLog = QStringLiteral("Exported %1 and %2.\n`palace` executable not found on PATH — install AWS Palace and run:\n  gmsh -3 %1 -o layout_3d_em.msh && palace %2")
+                             .arg(gp, jp);
+        }
+        return false;
+    }
+    QDir d(outDir);
+    if (!gmshBin.isEmpty()) {
+        QProcess gpProc;
+        gpProc.setWorkingDirectory(outDir);
+        gpProc.start(gmshBin, {QStringLiteral("-3"), gp, QStringLiteral("-o"), d.filePath(QStringLiteral("layout_3d_em.msh"))});
+        if (!gpProc.waitForFinished(timeoutMs) || gpProc.exitCode() != 0) {
+            if (outputLog) *outputLog = QStringLiteral("gmsh meshing failed: %1").arg(QString::fromUtf8(gpProc.readAllStandardError()));
+            return false;
+        }
+    }
+    QProcess pProc;
+    pProc.setWorkingDirectory(outDir);
+    pProc.start(palaceBin, {jp});
+    if (!pProc.waitForFinished(timeoutMs) || pProc.exitCode() != 0) {
+        if (outputLog) *outputLog = QStringLiteral("palace failed: %1").arg(QString::fromUtf8(pProc.readAllStandardError()));
+        return false;
+    }
+    const QStringList s2ps = d.entryList({QStringLiteral("*.s2p")}, QDir::Files);
+    if (!s2ps.isEmpty() && touchstoneOut) *touchstoneOut = d.filePath(s2ps.first());
+    if (outputLog) *outputLog = QStringLiteral("Palace EM completed cleanly in %1").arg(outDir);
+    return true;
+}
+
+void Layout3DWidget::sendCurrentParasiticsToSi(double wireLengthUm) {
+    if (cut_.bars.empty() || cut_.field.capFfPerUm.empty()) return;
+    const size_t e = static_cast<size_t>(std::clamp(cut_.field.excitedBar, 0, static_cast<int>(cut_.bars.size()) - 1));
+    const double cGndPerUm = cut_.field.capFfPerUm[e][e];
+    double cCoupPerUm = 0.0;
+    for (size_t j = 0; j < cut_.field.capFfPerUm[e].size(); ++j)
+        if (j != e) cCoupPerUm += std::max(0.0, cut_.field.capFfPerUm[e][j]);
+    const double wUm = std::max(1e-3, cut_.bars[e].right - cut_.bars[e].left);
+    const double rPerUm = cut_.barSheetOhm[e] / wUm;
+    const double len = std::max(1.0, wireLengthUm);
+    const double capFf = (cGndPerUm + cCoupPerUm) * len;
+    const double resOhm = rPerUm * len;
+    const double xtalkPct = (cGndPerUm + cCoupPerUm) > 1e-9 ? (100.0 * cCoupPerUm / (cGndPerUm + cCoupPerUm)) : 0.0;
+    const QString label = QStringLiteral("MoM %1 (%2, L=%3 um)")
+                              .arg(sourceTitle_, cut_.barLabels[e]).arg(len, 0, 'f', 0);
+    emit sendParasiticsToSi(capFf, resOhm, std::clamp(xtalkPct, 0.0, 35.0), label);
 }
 
 void Layout3DWidget::recomputeCut() {

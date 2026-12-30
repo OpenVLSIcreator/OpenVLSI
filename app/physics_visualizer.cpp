@@ -892,6 +892,12 @@ PhysicsVisualizerWidget::PhysicsVisualizerWidget(QWidget* parent) : QWidget(pare
     vbtRow->addWidget(vbsSpin_);
     vbtRow->addWidget(tempSpin_);
     grid->addLayout(vbtRow, 1, 7);
+    auto* liveOpBtn = new QPushButton("Load Active .op", ctrlBox);
+    connect(liveOpBtn, &QPushButton::clicked, this, [this] { emit requestActiveOp(); });
+    grid->addWidget(liveOpBtn, 0, 8);
+    auto* clearLiveBtn = new QPushButton("Analytical", ctrlBox);
+    connect(clearLiveBtn, &QPushButton::clicked, this, [this] { clearLiveOverlays(); });
+    grid->addWidget(clearLiveBtn, 1, 8);
     root->addWidget(ctrlBox);
 
     metricsLabel_ = new QLabel(this);
@@ -943,6 +949,9 @@ PhysicsVisualizerWidget::PhysicsVisualizerWidget(QWidget* parent) : QWidget(pare
     pf->addRow("GPU Shader Cores:", gpuSpin_);
     pf->addRow("Clock Freq:", clkSpin_);
     pf->addRow("Unified Mem BW:", bwSpin_);
+    auto* loadFlowBtn = new QPushButton("Load Latest PnR Flow Report", ppactFormBox);
+    connect(loadFlowBtn, &QPushButton::clicked, this, [this] { emit requestLatestFlowReport(); });
+    pf->addRow(loadFlowBtn);
     ppactSummary_ = new QLabel(ppactFormBox);
     ppactSummary_->setWordWrap(true);
     pf->addRow(ppactSummary_);
@@ -1008,12 +1017,128 @@ void PhysicsVisualizerWidget::setTab(int tabIndex) {
 }
 
 void PhysicsVisualizerWidget::setPpact(const PpactParams& p) {
+    liveFlowBanner_.clear();
     nodeBox_->setCurrentIndex(std::clamp(p.nodeIndex, 0, 3));
     cpuSpin_->setValue(p.cpuCores);
     npuSpin_->setValue(p.npuDim);
     gpuSpin_->setValue(p.gpuCores);
     clkSpin_->setValue(p.clockGhz);
     bwSpin_->setValue(p.memBwGbs);
+}
+
+void PhysicsVisualizerWidget::applyOperatingPoint(const QJsonObject& mosOp, const QString& sourceLabel) {
+    if (mosOp.isEmpty()) return;
+    const double vgs = std::abs(mosOp.value("vgs").toDouble(dev_.vgs));
+    const double vds = std::abs(mosOp.value("vds").toDouble(dev_.vds));
+    const double vbs = mosOp.value("vbs").toDouble(dev_.vbs);
+    const double vth = std::abs(mosOp.value("vth").toDouble(metrics_.vth));
+    const double vdsat = std::abs(mosOp.value("vdsat").toDouble(metrics_.vdsat));
+    const double idMa = std::abs(mosOp.value("id").toDouble(0.0)) * 1e3;
+    const double gmMs = std::abs(mosOp.value("gm").toDouble(0.0)) * 1e3;
+    const double gdsMs = std::abs(mosOp.value("gds").toDouble(0.0)) * 1e3;
+    const double gmId = mosOp.contains("gm_id")
+                            ? std::abs(mosOp.value("gm_id").toDouble())
+                            : (idMa > 1e-12 ? gmMs / idMa : 0.0);
+    const QString name = mosOp.value("name").toString("M1");
+    const QString cell = mosOp.value("cell").toString("mos");
+    const QString reg = mosOp.value("region").toString("saturation");
+    {
+        QSignalBlocker b1(vgsSpin_), b2(vdsSpin_), b3(vbsSpin_);
+        vgsSpin_->setValue(std::clamp(vgs, -0.8, 1.5));
+        vdsSpin_->setValue(std::clamp(vds, -0.5, 1.5));
+        vbsSpin_->setValue(std::clamp(vbs, -1.2, 0.4));
+    }
+    dev_.vgs = vgsSpin_->value();
+    dev_.vds = vdsSpin_->value();
+    dev_.vbs = vbsSpin_->value();
+    metrics_ = solveDevicePhysics(dev_);
+    if (vth > 0.0) metrics_.vth = vth;
+    if (vdsat > 0.0) metrics_.vdsat = vdsat;
+    if (idMa > 0.0) metrics_.idMa = idMa;
+    if (gmMs > 0.0) metrics_.gmMs = gmMs;
+    if (gdsMs > 0.0) {
+        metrics_.gdsMs = gdsMs;
+        metrics_.intrinsicGain = gmMs / gdsMs;
+    }
+    if (gmId > 0.0) metrics_.gmOverId = gmId;
+    if (!reg.isEmpty()) metrics_.region = reg;
+    const QString src = sourceLabel.isEmpty() ? QStringLiteral("TreeSPICE .op") : sourceLabel;
+    liveOpBanner_ = QStringLiteral("[%1: %2 (%3)] ").arg(src, name, cell);
+    metricsLabel_->setText(
+        QString("<b>%1</b><b>Vth:</b> %2 V  |  <b>Vdsat:</b> %3 V  |  <b>Id:</b> %4 mA  |  <b>gm:</b> %5 mS  |  "
+                "<b>gm/Id:</b> %6 V⁻¹  |  <b>gm·ro:</b> %7  |  <b>Region:</b> %8")
+            .arg(liveOpBanner_)
+            .arg(metrics_.vth, 0, 'f', 3)
+            .arg(metrics_.vdsat, 0, 'f', 3)
+            .arg(metrics_.idMa, 0, 'f', 4)
+            .arg(metrics_.gmMs, 0, 'f', 3)
+            .arg(metrics_.gmOverId, 0, 'f', 1)
+            .arg(metrics_.intrinsicGain, 0, 'f', 1)
+            .arg(metrics_.region));
+    crossCanvas_->update();
+    bandCanvas_->update();
+    ivCanvas_->update();
+    emit stateChanged();
+}
+
+void PhysicsVisualizerWidget::applyFlowReport(const QJsonObject& report, const QString& sourceLabel) {
+    if (report.isEmpty()) return;
+    // Extract real silicon metrics from OpenVLSI flow_report JSON (either top-level or nested stage objects)
+    auto findNum = [&](const QStringList& keys, double fallback) -> double {
+        for (const QString& k : keys) {
+            if (report.contains(k) && report.value(k).isDouble()) return report.value(k).toDouble();
+        }
+        for (auto it = report.begin(); it != report.end(); ++it) {
+            if (!it.value().isObject()) continue;
+            const QJsonObject sub = it.value().toObject();
+            for (const QString& k : keys) {
+                if (sub.contains(k) && sub.value(k).isDouble()) return sub.value(k).toDouble();
+            }
+        }
+        return fallback;
+    };
+    const double areaUm2 = findNum({"area_um2", "die_area_um2", "area"}, 0.0);
+    const double areaMm2 = report.contains("area_mm2") ? report.value("area_mm2").toDouble()
+                         : (areaUm2 > 0.0 ? areaUm2 * 1e-6 : ppactMetrics_.areaMm2);
+    const double powerW = findNum({"power", "power_w", "total_power_w"}, ppactMetrics_.powerW);
+    const double wnsNs = findNum({"wns", "wns_ns", "slack"}, 0.0);
+    const double periodNs = findNum({"clock_period_ns", "period_ns"}, 1.0 / std::max(0.1, ppact_.clockGhz));
+    const double fGhz = periodNs > 0.0 ? (1.0 / std::max(0.05, periodNs - std::min(0.0, wnsNs))) : ppact_.clockGhz;
+    const double instances = findNum({"instances", "cell_count"}, 0.0);
+    const double util = findNum({"utilization"}, 0.5);
+
+    ppactMetrics_.areaMm2 = std::max(0.0001, areaMm2);
+    ppactMetrics_.powerW = std::max(0.0001, powerW);
+    ppactMetrics_.perfTops = std::max(0.01, fGhz * std::max(1.0, instances / 1000.0) * 0.01);
+    ppactMetrics_.costUsd = std::max(0.05, ppactMetrics_.areaMm2 * 0.18 + 0.12);
+    ppactMetrics_.trafficUtilPct = std::clamp(util * 100.0, 5.0, 100.0);
+    ppactMetrics_.scorePower = std::clamp(100.0 - ppactMetrics_.powerW * 3.5, 10.0, 100.0);
+    ppactMetrics_.scorePerf = std::clamp(fGhz * 35.0, 10.0, 100.0);
+    ppactMetrics_.scoreArea = std::clamp(100.0 - std::log10(std::max(0.01, ppactMetrics_.areaMm2) * 100.0) * 18.0, 10.0, 100.0);
+    ppactMetrics_.scoreCost = std::clamp(100.0 - ppactMetrics_.costUsd * 2.0, 10.0, 100.0);
+    ppactMetrics_.scoreTraffic = std::clamp(100.0 - std::abs(ppactMetrics_.trafficUtilPct - 65.0), 10.0, 100.0);
+    ppactMetrics_.bottleneck = (wnsNs < 0.0)
+        ? QStringLiteral("Timing Violation (WNS=%1 ns)").arg(wnsNs, 0, 'f', 3)
+        : QStringLiteral("Timing Clean (WNS=%1 ns)").arg(wnsNs, 0, 'f', 3);
+    liveFlowBanner_ = sourceLabel.isEmpty() ? QStringLiteral("Live PnR flow_report") : sourceLabel;
+    ppactSummary_->setText(
+        QString("<b>Source:</b> %1<br><b>Power:</b> %2 W<br><b>Die Area:</b> %3 mm²<br>"
+                "<b>Eff. Freq:</b> %4 GHz (WNS %5 ns)<br><b>Cells:</b> %6 | <b>Util:</b> %7%<br><b>Status:</b> %8")
+            .arg(liveFlowBanner_)
+            .arg(ppactMetrics_.powerW, 0, 'g', 4)
+            .arg(ppactMetrics_.areaMm2, 0, 'g', 4)
+            .arg(fGhz, 0, 'f', 3).arg(wnsNs, 0, 'f', 3)
+            .arg(static_cast<int>(instances)).arg(ppactMetrics_.trafficUtilPct, 0, 'f', 1)
+            .arg(ppactMetrics_.bottleneck));
+    ppactCanvas_->update();
+    emit stateChanged();
+}
+
+void PhysicsVisualizerWidget::clearLiveOverlays() {
+    liveOpBanner_.clear();
+    liveFlowBanner_.clear();
+    updatePhysics();
+    updatePpact();
 }
 
 int PhysicsVisualizerWidget::currentTab() const {
@@ -1095,6 +1220,8 @@ QJsonObject PhysicsVisualizerWidget::stateJson() const {
         {"lambdaEffNm", metrics_.lambdaEffNm},
         {"region", metrics_.region},
         {"processStep", processStep_},
+        {"liveOpSource", liveOpBanner_},
+        {"liveFlowSource", liveFlowBanner_},
         {"ppact", QJsonObject{
             {"powerW", ppactMetrics_.powerW},
             {"perfTops", ppactMetrics_.perfTops},

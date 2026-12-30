@@ -1988,9 +1988,12 @@ void addUiCommands(Session& session, Shell& shell) {
              {"gpuCores", cmd::param("integer", "PPACT GPU shader core count (1..16).")},
              {"clockGhz", cmd::param("number", "PPACT clock frequency [GHz].")},
              {"memBwGbs", cmd::param("number", "PPACT unified memory bandwidth [GB/s].")},
+             {"mosOp", cmd::param("object", "Optional real TreeSPICE .op MOSFET record to overlay on the device view.")},
+             {"flowReport", cmd::param("object", "Optional real flow_report JSON to overlay on the SoC PPACT radar.")},
+             {"flowRun", cmd::param("string", "Optional PnR flow run name to query via flow_report and overlay on PPACT.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the visualizer window.")}
          }),
-         [sh, physVis](cmd::Context&, const QJsonObject& args) {
+         [sh, &session, physVis](cmd::Context&, const QJsonObject& args) {
              if (args.contains("visible") && !args.value("visible").toBool(true)) {
                  if (*physVis) physVis->data()->hide();
                  return QJsonValue(QJsonObject{{"open", false}});
@@ -2001,6 +2004,32 @@ void addUiCommands(Session& session, Shell& shell) {
                  w->setAttribute(Qt::WA_DeleteOnClose);
                  w->setWindowTitle("Semiconductor Device & Process Physics Visualizer");
                  w->resize(880, 600);
+                 QObject::connect(w, &PhysicsVisualizerWidget::requestActiveOp, sh, [sh, &session, physVis] {
+                     if (!*physVis) return;
+                     const QJsonObject ctx = sh->currentContext();
+                     if (!ctx.contains("library") || !ctx.contains("cell")) return;
+                     const cmd::Result r = session.call("sim_op", {{"library", ctx["library"]}, {"cell", ctx["cell"]}, {"view", ctx.value("view").toString("schematic")}});
+                     if (!r.ok) return;
+                     const QJsonArray devs = r.value.toObject().value("devices").toArray();
+                     for (const QJsonValue& dv : devs) {
+                         const QJsonObject o = dv.toObject();
+                         if (o.value("kind").toString() == "mos") {
+                             physVis->data()->applyOperatingPoint(o, ctx["cell"].toString() + " .op");
+                             break;
+                         }
+                     }
+                 });
+                 QObject::connect(w, &PhysicsVisualizerWidget::requestLatestFlowReport, sh, [&session, physVis] {
+                     if (!*physVis) return;
+                     const cmd::Result runs = session.call("flow_list", {});
+                     if (!runs.ok) return;
+                     const QJsonArray arr = runs.value.toArray();
+                     if (arr.isEmpty()) return;
+                     const QString runName = arr.last().toObject().value("run").toString(arr.last().toString());
+                     if (runName.isEmpty()) return;
+                     const cmd::Result rep = session.call("flow_report", {{"run", runName}});
+                     if (rep.ok) physVis->data()->applyFlowReport(rep.value.toObject(), "flow_report: " + runName);
+                 });
                  *physVis = w;
              }
              PhysicsVisualizerWidget* w = physVis->data();
@@ -2022,15 +2051,22 @@ void addUiCommands(Session& session, Shell& shell) {
              if (args.contains("nodeIndex") || args.contains("cpuCores") || args.contains("npuDim") ||
                  args.contains("gpuCores") || args.contains("clockGhz") || args.contains("memBwGbs")) {
                  PpactParams pp;
-                 const QJsonObject cur = w->stateJson();
                  pp.nodeIndex = args.value("nodeIndex").toInt(0);
                  pp.cpuCores = args.value("cpuCores").toInt(4);
                  pp.npuDim = args.value("npuDim").toInt(16);
                  pp.gpuCores = args.value("gpuCores").toInt(4);
                  pp.clockGhz = args.value("clockGhz").toDouble(1.0);
                  pp.memBwGbs = args.value("memBwGbs").toDouble(64.0);
-                 (void)cur;
                  w->setPpact(pp);
+             }
+             if (args.contains("mosOp") && args.value("mosOp").isObject())
+                 w->applyOperatingPoint(args.value("mosOp").toObject(), QStringLiteral("TreeSPICE .op"));
+             if (args.contains("flowReport") && args.value("flowReport").isObject())
+                 w->applyFlowReport(args.value("flowReport").toObject(), QStringLiteral("flow_report"));
+             else if (args.contains("flowRun")) {
+                 const QString rn = args.value("flowRun").toString();
+                 const cmd::Result rep = session.call("flow_report", {{"run", rn}});
+                 if (rep.ok) w->applyFlowReport(rep.value.toObject(), "flow_report: " + rn);
              }
              if (args.contains("tab")) w->setTab(args.value("tab").toInt());
              w->show();
@@ -2049,8 +2085,9 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(st);
          }});
     auto layout3d = std::make_shared<QPointer<Layout3DWidget>>();
+    auto siEye = std::make_shared<QPointer<SiEyeAnalyzerWidget>>();
     add({"ui_layout_3d",
-         "Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasitics, HBM Packaging, and Palace EM Export visualizer.",
+         "Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasitics, HBM Packaging, and Palace EM Export visualizer. Auto-loads the active layout tab when no preset/cell is specified.",
          cmd::object({}, {
              {"preset", cmd::param("integer", "Preset structure: 0=M1-M3 Crossing, 1=Spiral Inductor, 2=MOM Cap, 3=Diff Microstrip.")},
              {"library", cmd::param("string", "Optional workspace library to extrude into 3D.")},
@@ -2062,17 +2099,36 @@ void addUiCommands(Session& session, Shell& shell) {
              {"pkgMode", cmd::param("integer", "3D-IC packaging mode: 0=BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV, 3=3D Hybrid Bond.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the visualizer window.")}
          }),
-         [sh, layout3d](cmd::Context& c, const QJsonObject& args) {
+         [sh, &session, layout3d, siEye](cmd::Context& c, const QJsonObject& args) {
              if (args.contains("visible") && !args.value("visible").toBool(true)) {
                  if (*layout3d) layout3d->data()->hide();
                  return QJsonValue(QJsonObject{{"open", false}});
              }
-             if (!*layout3d) {
+             const bool created = !*layout3d;
+             if (created) {
                  auto* w = new Layout3DWidget(sh);
                  w->setWindowFlag(Qt::Window, true);
                  w->setAttribute(Qt::WA_DeleteOnClose);
                  w->setWindowTitle("2.5D / 3D Layout, Parasitics & EM Visualizer");
                  w->resize(920, 620);
+                 QObject::connect(w, &Layout3DWidget::requestActiveLayout, sh, [sh, &session, layout3d] {
+                     if (!*layout3d) return;
+                     const QJsonObject ctx = sh->currentContext();
+                     if (ctx.contains("library") && ctx.contains("cell")) {
+                         layout3d->data()->loadFromWorkspace(
+                             session.workspace(),
+                             ctx["library"].toString().toStdString(),
+                             ctx["cell"].toString().toStdString(),
+                             ctx.value("view").toString("layout").toStdString());
+                     }
+                 });
+                 QObject::connect(w, &Layout3DWidget::sendParasiticsToSi, sh, [&session, siEye](double capFf, double resOhm, double xtalkPct, const QString& label) {
+                     session.call("ui_si_eye_analyzer", {{"tab", 0}, {"pexCapFf", capFf}, {"pexResOhm", resOhm}, {"crosstalkPct", xtalkPct}});
+                     if (*siEye) siEye->data()->applyExtractedParasitics(capFf, resOhm, xtalkPct, label);
+                 });
+                 QObject::connect(w, &Layout3DWidget::touchstoneReady, sh, [&session](const QString& s2p) {
+                     session.call("ui_si_eye_analyzer", {{"tab", 3}, {"touchstone", s2p}});
+                 });
                  *layout3d = w;
              }
              Layout3DWidget* w = layout3d->data();
@@ -2082,6 +2138,13 @@ void addUiCommands(Session& session, Shell& shell) {
                                       args.value("view").toString("layout").toStdString());
              } else if (args.contains("preset")) {
                  w->loadPreset(args["preset"].toInt());
+             } else if (created) {
+                 // Auto-load currently open layout tab if one is active in the workspace
+                 const QJsonObject ctx = sh->currentContext();
+                 if (ctx.contains("library") && ctx.contains("cell") && ctx.value("view").toString() == "layout") {
+                     w->loadFromWorkspace(c.workspace, ctx["library"].toString().toStdString(),
+                                          ctx["cell"].toString().toStdString(), "layout");
+                 }
              }
              if (args.contains("explode")) w->setExplode(args["explode"].toDouble());
              if (args.contains("cutPos")) w->setCutPosition(args["cutPos"].toDouble());
@@ -2102,9 +2165,8 @@ void addUiCommands(Session& session, Shell& shell) {
              st["open"] = layout3d->data()->isVisible();
              return QJsonValue(st);
          }});
-    auto siEye = std::make_shared<QPointer<SiEyeAnalyzerWidget>>();
     add({"ui_si_eye_analyzer",
-         "Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Impedance, and Smith Chart Analyzer.",
+         "Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Impedance, and Smith Chart Analyzer. Supports real Touchstone .s2p files and TreeSPICE .raw transient waveforms.",
          cmd::object({}, {
              {"tab", cmd::param("integer", "Active tab: 0=Eye Diagram, 1=Pre vs Post PEX, 2=TDR & Crosstalk, 3=Smith Chart.")},
              {"bitRateGbps", cmd::param("number", "Data rate [Gb/s].")},
@@ -2113,6 +2175,10 @@ void addUiCommands(Session& session, Shell& shell) {
              {"pexResOhm", cmd::param("number", "Post-layout PEX extra resistance [Ohm].")},
              {"crosstalkPct", cmd::param("number", "Coupled-line aggressor crosstalk [%].")},
              {"enablePostRc", cmd::param("boolean", "true=Post-RC PEX, false=Post-C only.")},
+             {"touchstone", cmd::param("string", "Optional path to a real Touchstone .s2p S-parameter file.")},
+             {"preRaw", cmd::param("string", "Optional path to a pre-layout TreeSPICE .raw transient file.")},
+             {"postRaw", cmd::param("string", "Optional path to a post-layout PEX TreeSPICE .raw transient file.")},
+             {"signal", cmd::param("string", "Optional transient node/signal name inside the .raw file.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the analyzer window.")}
          }),
          [sh, siEye](cmd::Context&, const QJsonObject& args) {
@@ -2140,6 +2206,12 @@ void addUiCommands(Session& session, Shell& shell) {
                  p.enablePostRc = args.value("enablePostRc").toBool(p.enablePostRc);
                  w->setParams(p);
              }
+             if (args.contains("touchstone")) w->loadTouchstoneS2p(args.value("touchstone").toString());
+             if (args.contains("preRaw")) {
+                 w->loadSpiceRawWaveforms(args.value("preRaw").toString(),
+                                          args.value("postRaw").toString(),
+                                          args.value("signal").toString());
+             }
              if (args.contains("tab")) w->setTab(args["tab"].toInt());
              w->show();
              w->raise();
@@ -2158,13 +2230,16 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     auto fpgaWb = std::make_shared<QPointer<FpgaWorkbenchWidget>>();
     add({"ui_fpga_workbench",
-         "Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, Arty S7-25 / ECP5 export).",
+         "Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, real VCD loader, Verilator co-sim, Arty S7-25 / ECP5 export).",
          cmd::object({}, {
              {"tab", cmd::param("integer", "Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export.")},
              {"switches", cmd::param("integer", "4-bit switch state (0..15).")},
              {"buttons", cmd::param("integer", "4-bit pushbutton state (0..15).")},
              {"demoProgram", cmd::param("integer", "0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile.")},
              {"stepCycles", cmd::param("integer", "Number of clock cycles to step.")},
+             {"vcdPath", cmd::param("string", "Optional path to a real RTL simulation .vcd waveform file to load into Glass-Box.")},
+             {"topModule", cmd::param("string", "Optional active RTL top module name for Verilator co-sim and FPGA export.")},
+             {"rtlFiles", cmd::param("array", "Optional list of RTL .sv/.v source file paths.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the workbench window.")}
          }),
          [sh, fpgaWb](cmd::Context&, const QJsonObject& args) {
@@ -2185,6 +2260,12 @@ void addUiCommands(Session& session, Shell& shell) {
              if (args.contains("buttons")) w->setButtons(static_cast<uint8_t>(args["buttons"].toInt()));
              if (args.contains("demoProgram")) w->setDemoProgram(args["demoProgram"].toInt());
              if (args.contains("stepCycles")) w->stepCycles(args["stepCycles"].toInt());
+             if (args.contains("topModule") || args.contains("rtlFiles")) {
+                 QStringList files;
+                 for (const QJsonValue& fv : args.value("rtlFiles").toArray()) files << fv.toString();
+                 w->setRtlProject(args.value("topModule").toString(), files);
+             }
+             if (args.contains("vcdPath")) w->loadVcdTrace(args.value("vcdPath").toString());
              if (args.contains("tab")) w->setTab(args["tab"].toInt());
              w->show();
              w->raise();

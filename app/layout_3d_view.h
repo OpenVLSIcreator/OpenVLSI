@@ -80,11 +80,16 @@ public:
     void setPackageMode(int mode);      // 0=Flip-Chip BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV Stack, 3=3D Hybrid Bond
 
     bool exportEmToDir(const QString& outDir, QString* geoOut = nullptr, QString* jsonOut = nullptr) const;
+    bool runPalaceEm(const QString& outDir, QString* outputLog = nullptr, QString* touchstoneOut = nullptr, int timeoutMs = 60000);
+    void sendCurrentParasiticsToSi(double wireLengthUm = 1000.0);
     const CutSliceResult& lastCut() const { return cut_; }
     QJsonObject stateJson() const;
 
 signals:
     void stateChanged();
+    void requestActiveLayout();
+    void sendParasiticsToSi(double capFf, double resOhm, double crosstalkPct, const QString& sourceLabel);
+    void touchstoneReady(const QString& s2pPath);
 
 private:
     void recomputeCut();
@@ -114,6 +119,7 @@ private:
     QSlider* cutSlider_ = nullptr;
     QSpinBox* excitedSpin_ = nullptr;
     QDoubleSpinBox* epsSpin_ = nullptr;
+    QDoubleSpinBox* siLenSpin_ = nullptr;
     QCheckBox* cutPlaneCheck_ = nullptr;
     QLabel* summaryLabel_ = nullptr;
 
