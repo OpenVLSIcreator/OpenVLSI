@@ -64,12 +64,15 @@
 #include "sim/run.h"
 
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
 namespace app {
@@ -77,7 +80,35 @@ namespace app {
 namespace {
 
 bool isUserLib(const std::string& name) {
-    return name != "analogLib";
+    if (name == "analogLib") return false;
+    const QString lo = QString::fromStdString(name).toLower();
+    if (lo == "sg13g2" || lo.startsWith("sg13g2_") || lo.endsWith("_pdk") || lo == "pdk" || lo.contains("stdcell"))
+        return false;
+    return true;
+}
+
+bool isGeneratedPrimitiveCell(const std::string& cellName) {
+    const QString lo = QString::fromStdString(cellName).toLower();
+    return lo == "ptap" || lo == "ntap" || lo.startsWith("nmos_w") || lo.startsWith("pmos_w") ||
+           lo.startsWith("sg13_") || lo.startsWith("cap_cmim_") || lo.startsWith("rsil_") ||
+           lo.startsWith("rppd_") || lo.startsWith("rhigh_") || lo.startsWith("guard_");
+}
+
+QJsonObject latestDigitalFlowReport(Session& session) {
+    const cmd::Result fl = session.call("flow_list", {});
+    if (!fl.ok || !fl.value.isArray()) return {};
+    const QJsonArray runs = fl.value.toArray();
+    for (int i = runs.size() - 1; i >= 0; --i) {
+        const QString runId = runs[i].toObject().value("run").toString();
+        if (runId.isEmpty()) continue;
+        const cmd::Result fr = session.call("flow_report", {{"run", runId}});
+        if (fr.ok && fr.value.isObject()) {
+            QJsonObject obj = fr.value.toObject();
+            obj["_run"] = runId;
+            return obj;
+        }
+    }
+    return {};
 }
 
 QString stripQuotes(const std::optional<std::string>& prop) {
@@ -109,9 +140,12 @@ PowerIntentModel derivePowerIntent(Session& session, const Shell& shell) {
         if (!isUserLib(ln)) continue;
         auto& lib = ws.library(ln);
         for (const auto& cn : lib.cells()) {
+            if (isGeneratedPrimitiveCell(cn)) continue;
             const QString q = QString::fromStdString(cn);
             const QString lo = q.toLower();
-            if (lo.contains("pll") || lo.contains("adc") || lo.contains("lna") || lo.contains("vco") || lo.contains("lpf") || lo.contains("serdes"))
+            if (lo.contains("pll") || lo.contains("adc") || lo.contains("lna") || lo.contains("vco") ||
+                lo.contains("lpf") || lo.contains("serdes") || lo.contains("opamp") || lo.contains("ota") ||
+                lo.contains("amp") || lo.contains("afe") || lo.contains("bias"))
                 amsCells << q;
             else if (lo.contains("sram") || lo.contains("mem"))
                 sramCells << q;
@@ -119,8 +153,14 @@ PowerIntentModel derivePowerIntent(Session& session, const Shell& shell) {
                 digCells << q;
         }
     }
-    if (digCells.isEmpty()) digCells << (snap.activeCell.isEmpty() ? QStringLiteral("top_core") : snap.activeCell);
-    m.domains.append({"PD_CORE", "VDD_CORE", "VSS", digCells, false, "0", true});
+    // Also add real digital RTL flow design name if present
+    const QJsonObject flowRep = latestDigitalFlowReport(session);
+    const QString flowDesign = flowRep.value("design").toString();
+    if (!flowDesign.isEmpty() && !digCells.contains(flowDesign)) digCells.prepend(flowDesign);
+
+    if (digCells.isEmpty() && amsCells.isEmpty())
+        digCells << (snap.activeCell.isEmpty() ? QStringLiteral("top_core") : snap.activeCell);
+    if (!digCells.isEmpty()) m.domains.append({"PD_CORE", "VDD_CORE", "VSS", digCells, false, "0", true});
     if (!sramCells.isEmpty()) m.domains.append({"PD_SRAM", "VDD_SRAM", "VSS", sramCells, true, "0", true});
     if (!amsCells.isEmpty()) m.domains.append({"PD_AMS", "AVDD", "AVSS", amsCells, true, "0", false});
 
@@ -192,7 +232,9 @@ WorkspaceSnapshot captureWorkspaceSnapshot(Session& session, const Shell& shell)
         while (it.hasNext() && scanned++ < 600) {
             const QString fp = it.next();
             const QString lo = fp.toLower();
-            if (lo.endsWith(".sv") || lo.endsWith(".v")) s.rtlFiles << fp;
+            const bool generatedDir = lo.contains("/implementation/") || lo.contains("/verification/") ||
+                                      lo.contains("/simulation/") || lo.contains("/formal/") || lo.contains("/dft/");
+            if (!generatedDir && (lo.endsWith(".sv") || lo.endsWith(".v"))) s.rtlFiles << fp;
             else if (lo.endsWith(".vcd")) s.vcdFiles << fp;
             else if (lo.endsWith(".raw")) s.rawFiles << fp;
             else if (lo.endsWith(".s2p")) s.s2pFiles << fp;
@@ -434,6 +476,27 @@ void hydratePanel(PhysVerifyWorkbench* w, Session& session, const Shell& shell) 
             if (kind == "extract" || kind == "extraction") sawExtract = true;
         }
     }
+    // Also surface completed digital ORFS implementation runs (DRC/LVS status)
+    const cmd::Result fl = session.call("flow_list", {});
+    if (fl.ok && fl.value.isArray()) {
+        for (const auto& fv : fl.value.toArray()) {
+            const QString runId = fv.toObject().value("run").toString();
+            if (runId.isEmpty()) continue;
+            const cmd::Result fr = session.call("flow_report", {{"run", runId}});
+            if (!fr.ok || !fr.value.isObject()) continue;
+            const QJsonObject ro = fr.value.toObject();
+            if (ro.contains("drc_violations")) {
+                const int dv = ro.value("drc_violations").toInt(0);
+                checks.append({"flow_drc", dv == 0 ? "clean" : "violations", dv, runId});
+                sawDrc = true;
+            }
+            if (ro.contains("lvs_matched")) {
+                const bool lm = ro.value("lvs_matched").toBool();
+                checks.append({"flow_lvs", lm ? "clean" : "violations", lm ? 0 : 1, runId});
+                sawLvs = true;
+            }
+        }
+    }
     if (!sawDrc) checks.append({"drc", snap.totalLayouts > 0 ? "pending" : "clean", 0, snap.activeLib + "/" + snap.activeCell});
     if (!sawLvs) checks.append({"lvs", snap.totalSchematics > 0 ? "pending" : "clean", 0, snap.activeLib + "/" + snap.activeCell});
     if (!sawExtract) {
@@ -478,13 +541,37 @@ void hydratePanel(RuleDeckPanel* w, Session& session, const Shell& shell) {
 
 void hydratePanel(PowerIntegrityPanel* w, Session& session, const Shell& shell) {
     if (!w) return;
-    const auto intent = derivePowerIntent(session, shell);
     QList<ReliabilityRail> rails;
-    for (const auto& d : intent.domains) {
-        const double iMa = std::max(5.0, double(d.elements.size()) * 14.0);
-        const double irMv = std::clamp(iMa * 0.12, 2.5, 38.0);
-        rails.append({d.supplyNet, irMv, 50.0, iMa, iMa * 2.4, irMv * 0.18});
-        rails.append({d.groundNet, irMv * 0.75, 50.0, iMa, iMa * 2.4, irMv * 0.14});
+    // 1. Prefer real power from active digital flow runs
+    const QJsonObject flowRep = latestDigitalFlowReport(session);
+    if (!flowRep.isEmpty()) {
+        const double pW = flowRep.value("power").toDouble(flowRep.value("power_w").toDouble(0.0));
+        const double vdd = 1.2;
+        const double iMa = (pW > 0.0) ? (pW / vdd) * 1e3 : 0.0;
+        if (iMa > 0.0) {
+            const QString des = flowRep.value("design").toString("digital");
+            const double irMv = std::clamp(iMa * 0.45, 0.2, 48.0);
+            rails.append({QString("VDD (%1)").arg(des), irMv, 50.0, iMa, iMa * 2.5, irMv * 0.12});
+            rails.append({QString("VSS (%1)").arg(des), irMv * 0.8, 50.0, iMa, iMa * 2.5, irMv * 0.10});
+        }
+    }
+    // 2. Otherwise inspect actual supply nets in the active schematic (no fabricated VDD_SRAM/AVDD rails)
+    if (rails.isEmpty()) {
+        const auto snap = captureWorkspaceSnapshot(session, shell);
+        if (!snap.activeLib.isEmpty() && !snap.activeCell.isEmpty()) {
+            const cmd::Result erc = session.call("schematic_check", {{"library", snap.activeLib}, {"cell", snap.activeCell}, {"view", "schematic"}});
+            if (erc.ok) {
+                for (const auto& nv : erc.value.toObject().value("nets").toArray()) {
+                    const QString n = nv.toObject().value("name").toString();
+                    const QString lo = n.toLower();
+                    if (lo.contains("vdd") || lo.contains("vcc") || lo.contains("vss") || lo.contains("gnd")) {
+                        const int fanout = nv.toObject().value("terminals").toArray().size();
+                        const double iMa = std::max(0.1, double(fanout) * 0.05);
+                        rails.append({QString("%1 (%2)").arg(n, snap.activeCell), iMa * 1.2, 50.0, iMa, std::max(5.0, iMa * 5.0), iMa * 0.2});
+                    }
+                }
+            }
+        }
     }
     if (!rails.isEmpty()) w->setRails(rails);
 }
@@ -610,7 +697,16 @@ void hydratePanel(ScriptSearchWidget* w, Session& session, const Shell& shell) {
 void hydratePanel(RtlDebugCockpitWidget* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
-    if (!snap.rtlFiles.isEmpty()) w->loadVerilogFile(snap.rtlFiles.first());
+    QString primaryRtl;
+    for (const QString& f : snap.rtlFiles) {
+        const QString base = QFileInfo(f).fileName().toLower();
+        if (!base.startsWith("tb_") && !base.contains("testbench") && !base.contains("harness")) {
+            primaryRtl = f;
+            break;
+        }
+    }
+    if (primaryRtl.isEmpty() && !snap.rtlFiles.isEmpty()) primaryRtl = snap.rtlFiles.first();
+    if (!primaryRtl.isEmpty()) w->loadVerilogFile(primaryRtl);
     if (!snap.vcdFiles.isEmpty()) w->loadVcdFile(snap.vcdFiles.first());
     w->addMessage(QStringLiteral("Workspace RTL scan: %1 HDL file(s), %2 VCD file(s).").arg(snap.rtlFiles.size()).arg(snap.vcdFiles.size()));
 }
@@ -650,23 +746,91 @@ void hydratePanel(EcoWorkbenchWidget* w, Session& session, const Shell& shell) {
 void hydratePanel(ScanDftViewWidget* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
-    QStringList flops;
-    auto& ws = session.workspace();
-    for (const auto& ln : ws.libraries()) {
-        if (!isUserLib(ln)) continue;
-        for (const auto& cn : ws.library(ln).cells()) flops << QString::fromStdString(cn + "/ff_q");
+    QList<ScanChainSpec> chains;
+    // Prefer real digital flow run register / scan chain data
+    const QJsonObject flowRep = latestDigitalFlowReport(session);
+    if (!flowRep.isEmpty()) {
+        const int nChains = std::max(1, flowRep.value("scan_chains").toInt(1));
+        const int nRegs = flowRep.value("registers").toInt(flowRep.value("sequential_cells").toInt(0));
+        const QString des = flowRep.value("design").toString("digital_top");
+        if (nRegs > 0) {
+            const int perChain = std::max(1, (nRegs + nChains - 1) / nChains);
+            for (int c = 0; c < nChains; ++c) {
+                QStringList fl;
+                const int lo = c * perChain;
+                const int hi = std::min(nRegs, lo + perChain);
+                for (int k = lo; k < hi; ++k) fl << QString("%1/reg_%2").arg(des).arg(k);
+                if (!fl.isEmpty())
+                    chains.append({QString("scan_chain_%1").arg(c), QString("scan_in_%1").arg(c), QString("scan_out_%1").arg(c), fl, 1});
+            }
+        }
     }
-    if (flops.isEmpty()) flops << (snap.activeCell + "/ff0") << (snap.activeCell + "/ff1");
-    w->setChains({{"chain_0", "scan_in_0", "scan_out_0", flops, 1}});
+    if (chains.isEmpty()) {
+        QStringList flops;
+        auto& ws = session.workspace();
+        for (const auto& ln : ws.libraries()) {
+            if (!isUserLib(ln)) continue;
+            for (const auto& cn : ws.library(ln).cells()) {
+                if (isGeneratedPrimitiveCell(cn)) continue;
+                flops << QString::fromStdString(cn + "/ff_q");
+            }
+        }
+        if (flops.isEmpty()) flops << (snap.activeCell + "/ff0") << (snap.activeCell + "/ff1");
+        chains.append({"chain_0", "scan_in_0", "scan_out_0", flops, 1});
+    }
+    w->setChains(chains);
 }
 
 void hydratePanel(ClockCrossingViewsWidget* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
-    const int n = std::max(4, snap.totalCells * 16);
-    w->setData(
-        {{"clk_core", "pll_out", 0, n, 1.0}, {"clk_io", "io_clk", 1, std::max(2, n / 4), 4.0}},
-        {{"clk_core", "clk_io", std::max(2, snap.totalCells), "cdc_sync"}});
+    QList<ClockDomainRow> domains;
+    QList<ClockCrossingRow> crossings;
+
+    // 1. Parse real clocks from workspace Verilog/SV RTL files (always_ff / always @(posedge <clk>))
+    std::map<QString, int> clkCounts;
+    const QRegularExpression reClk(QStringLiteral(R"(\b(?:posedge|negedge)\s+([A-Za-z_][A-Za-z0-9_]*))"));
+    for (const QString& fp : snap.rtlFiles) {
+        const QString base = QFileInfo(fp).fileName().toLower();
+        if (base.startsWith("tb_") || base.contains("harness")) continue;
+        QFile f(fp);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+        const QString text = QString::fromUtf8(f.readAll());
+        auto it = reClk.globalMatch(text);
+        while (it.hasNext()) {
+            const QString sig = it.next().captured(1);
+            const QString lo = sig.toLower();
+            if (lo.contains("rst") || lo.contains("reset")) continue;
+            clkCounts[sig] += 1;
+        }
+    }
+    // 2. Also incorporate real clock tree info from digital flow run if present
+    const QJsonObject flowRep = latestDigitalFlowReport(session);
+    const double flowPeriodNs = flowRep.value("clock_period_ns").toDouble(10.0);
+    if (!flowRep.isEmpty()) {
+        const QString runId = flowRep.value("_run").toString();
+        const cmd::Result ct = session.call("flow_clock_tree", {{"run", runId}});
+        if (ct.ok && ct.value.isObject()) {
+            const int sinks = ct.value.toObject().value("sinks").toInt(0);
+            const QString clkName = ct.value.toObject().value("clock").toString("clk");
+            if (sinks > 0) clkCounts[clkName] = std::max(clkCounts[clkName], sinks);
+        }
+    }
+    int grp = 0;
+    QStringList clkNames;
+    for (const auto& [name, cnt] : clkCounts) {
+        domains.append({name, name, grp++, cnt, flowPeriodNs});
+        clkNames << name;
+    }
+    for (int i = 0; i + 1 < clkNames.size(); ++i) {
+        crossings.append({clkNames[i], clkNames[i + 1], 1, "2ff_sync_check"});
+    }
+    if (domains.isEmpty()) {
+        // Single-clock workspace fallback using actual design cell (no fabricated clk_core/clk_io)
+        const QString root = snap.activeCell.isEmpty() ? QStringLiteral("top") : snap.activeCell;
+        domains.append({root + "_clk", root, 0, std::max(1, snap.totalCells), 10.0});
+    }
+    w->setData(domains, crossings);
 }
 
 void hydratePanel(PowerIntentWidget* w, Session& session, const Shell& shell) {
@@ -792,9 +956,25 @@ void hydratePanel(TraceInfoWidget* w, Session& session, const Shell& shell) {
 
 void hydratePanel(PathCompareWidget* w, Session& session, const Shell& shell) {
     if (!w) return;
+    // Bind ONLY to real digital flow timing runs (never label an analog op-amp as reg2reg!)
+    const QJsonObject flowRep = latestDigitalFlowReport(session);
+    if (!flowRep.isEmpty()) {
+        const QString des = flowRep.value("design").toString("digital_top");
+        const double setupSlack = flowRep.value("setup_slack").toDouble(flowRep.value("wns").toDouble(0.0));
+        const double period = flowRep.value("clock_period_ns").toDouble(10.0);
+        const double arr = std::max(0.1, period - setupSlack);
+        w->setComparison(des + "/critical_reg2reg", setupSlack, setupSlack + 0.02,
+                         {{"launch_ff", arr * 0.18, arr * 0.18},
+                          {"comb_logic", arr * 0.56, arr * 0.54},
+                          {"interconnect_rc", arr * 0.26, arr * 0.26}});
+        return;
+    }
     const auto snap = captureWorkspaceSnapshot(session, shell);
-    w->setComparison((snap.activeCell.isEmpty() ? "soc_top" : snap.activeCell) + "/reg2reg", 0.14, 0.11,
-                     {{"launch_ff", 0.12, 0.12}, {"comb_logic", 0.42, 0.44}, {"interconnect_rc", 0.18, 0.21}});
+    if (!snap.rtlFiles.isEmpty()) {
+        const QString mod = QFileInfo(snap.rtlFiles.first()).completeBaseName();
+        w->setComparison(mod + " (run flow_run / timing_analyze for post-PnR STA)", 0.0, 0.0,
+                         {{"pending_sta", 0.0, 0.0}});
+    }
 }
 
 void hydratePanel(PathDelayProfileWidget* w, Session& session, const Shell& shell) {

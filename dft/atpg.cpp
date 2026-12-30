@@ -271,6 +271,10 @@ Circuit readCircuit(const QJsonObject& json, const std::string& top, const std::
                 if (!unscannedCount++) unscanned = instance + " (" + type + ")";
                 continue;
             }
+            if (at(scanIn) < 0 || at(scanEnable) < 0) {
+                throw std::invalid_argument(instance + " (" + type + ") has an unconnected scan pin (" + scanIn + "/" + scanEnable +
+                                            "): likely in a secondary clock domain not stitched into the single scan chain");
+            }
             Register r;
             r.instance = instance;
             Gate next;

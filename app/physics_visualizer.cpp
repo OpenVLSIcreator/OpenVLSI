@@ -453,36 +453,64 @@ protected:
             p.fillRect(b, QColor("#171d2a"));
             p.setPen(QColor("#2b364a"));
             p.drawRect(b);
+            // Subtle 4x4 gridlines
+            p.setPen(QPen(QColor(48, 62, 86, 110), 1.0, Qt::DotLine));
+            for (int g = 1; g < 4; ++g) {
+                const double gx = b.left() + b.width() * g / 4.0;
+                const double gy = b.top() + b.height() * g / 4.0;
+                p.drawLine(QPointF(gx, b.top()), QPointF(gx, b.bottom()));
+                p.drawLine(QPointF(b.left(), gy), QPointF(b.right(), gy));
+            }
         };
-        drawFrame(p1);
-        drawFrame(p2);
-        drawFrame(p3);
+        auto drawAxesLabels = [&](const QRectF& b, const QString& yMaxLbl, const QString& yMinLbl,
+                                  const QString& xMinLbl, const QString& xMidLbl, const QString& xMaxLbl) {
+            QFont f = p.font();
+            f.setPointSizeF(std::max(8.0, f.pointSizeF() - 2.0));
+            p.save();
+            p.setFont(f);
+            p.setPen(QColor("#9aa8bf"));
+            p.drawText(QRectF(b.left() + 4, b.top() + 2, 72, 14), Qt::AlignLeft | Qt::AlignTop, yMaxLbl);
+            p.drawText(QRectF(b.left() + 4, b.bottom() - 16, 72, 14), Qt::AlignLeft | Qt::AlignBottom, yMinLbl);
+            p.drawText(QRectF(b.left() + 2, b.bottom() + 2, 52, 14), Qt::AlignLeft, xMinLbl);
+            p.drawText(QRectF(b.center().x() - 34, b.bottom() + 2, 68, 14), Qt::AlignCenter, xMidLbl);
+            p.drawText(QRectF(b.right() - 54, b.bottom() + 2, 52, 14), Qt::AlignRight, xMaxLbl);
+            p.restore();
+        };
+        const QRectF p1Plot = p1.adjusted(0, 0, 0, -16);
+        const QRectF p2Plot = p2.adjusted(0, 0, 0, -16);
+        const QRectF p3Plot = p3.adjusted(0, 0, 0, -16);
+        drawFrame(p1Plot);
+        drawFrame(p2Plot);
+        drawFrame(p3Plot);
 
-        // 1. Output Id vs Vds family for Vgs = 0.4, 0.7, 1.0, 1.2 V
+        // 1. Output Id vs Vds family for Vgs = 0.45, 0.70, 0.95, 1.20 V
         double maxId = 1e-3;
         const std::array<double, 4> vgsList = {0.45, 0.70, 0.95, 1.20};
         for (double vg : vgsList) maxId = std::max(maxId, solveDrainCurrentMa(dev_, vg, 1.5));
-        maxId = std::max(maxId, m_.idMa * 1.1);
+        maxId = std::max(maxId, m_.idMa * 1.15);
 
         const std::array<QColor, 4> cols = {QColor("#5b8def"), QColor("#45c4b0"), QColor("#f5c26b"), QColor("#ff7b6b")};
+        p.setBrush(Qt::NoBrush);
         for (size_t ci = 0; ci < vgsList.size(); ++ci) {
             QPainterPath path;
             for (int k = 0; k <= 40; ++k) {
                 const double vd = 1.5 * k / 40.0;
                 const double id = solveDrainCurrentMa(dev_, vgsList[ci], vd);
-                const double x = p1.left() + 8 + (vd / 1.5) * (p1.width() - 16);
-                const double y = p1.bottom() - 8 - (id / maxId) * (p1.height() - 16);
+                const double x = p1Plot.left() + 8 + (vd / 1.5) * (p1Plot.width() - 16);
+                const double y = p1Plot.bottom() - 8 - (id / maxId) * (p1Plot.height() - 16);
                 if (k == 0) path.moveTo(x, y); else path.lineTo(x, y);
             }
             p.setPen(QPen(cols[ci], 1.7));
             p.drawPath(path);
         }
         // Highlight current operating point
-        const double ox = p1.left() + 8 + (std::clamp(dev_.vds, 0.0, 1.5) / 1.5) * (p1.width() - 16);
-        const double oy = p1.bottom() - 8 - (std::clamp(m_.idMa, 0.0, maxId) / maxId) * (p1.height() - 16);
+        const double ox = p1Plot.left() + 8 + (std::clamp(dev_.vds, 0.0, 1.5) / 1.5) * (p1Plot.width() - 16);
+        const double oy = p1Plot.bottom() - 8 - (std::clamp(m_.idMa, 0.0, maxId) / maxId) * (p1Plot.height() - 16);
         p.setBrush(QColor("#ffffff"));
         p.setPen(QPen(QColor("#00e5ff"), 2.0));
         p.drawEllipse(QPointF(ox, oy), 4.5, 4.5);
+        p.setBrush(Qt::NoBrush);  // CRITICAL: prevent polygon fill on subsequent open curves
+        drawAxesLabels(p1Plot, QString("%1 mA").arg(maxId, 0, 'g', 3), "0 mA", "0 V", "Vds (0.75 V)", "1.5 V");
 
         // 2. Transfer log10(Id [A]) vs Vgs (-0.2 .. 1.5 V)
         QPainterPath trPath;
@@ -491,16 +519,17 @@ protected:
             const double vg = -0.2 + 1.7 * k / 50.0;
             const double idA = std::max(1e-13, solveDrainCurrentMa(dev_, vg, std::max(0.05, dev_.vds)) * 1e-3);
             const double lg = std::clamp(std::log10(idA), loLog, hiLog);
-            const double x = p2.left() + 8 + ((vg + 0.2) / 1.7) * (p2.width() - 16);
-            const double y = p2.bottom() - 8 - ((lg - loLog) / (hiLog - loLog)) * (p2.height() - 16);
+            const double x = p2Plot.left() + 8 + ((vg + 0.2) / 1.7) * (p2Plot.width() - 16);
+            const double y = p2Plot.bottom() - 8 - ((lg - loLog) / (hiLog - loLog)) * (p2Plot.height() - 16);
             if (k == 0) trPath.moveTo(x, y); else trPath.lineTo(x, y);
         }
         p.setPen(QPen(QColor("#52d1ff"), 2.0));
         p.drawPath(trPath);
         // Vth marker line
-        const double vx = p2.left() + 8 + ((std::clamp(m_.vth, -0.2, 1.5) + 0.2) / 1.7) * (p2.width() - 16);
+        const double vx = p2Plot.left() + 8 + ((std::clamp(m_.vth, -0.2, 1.5) + 0.2) / 1.7) * (p2Plot.width() - 16);
         p.setPen(QPen(QColor("#f5d76e"), 1.2, Qt::DashLine));
-        p.drawLine(QPointF(vx, p2.top() + 8), QPointF(vx, p2.bottom() - 8));
+        p.drawLine(QPointF(vx, p2Plot.top() + 8), QPointF(vx, p2Plot.bottom() - 8));
+        drawAxesLabels(p2Plot, "1e-1 A", "1e-12 A", "-0.2 V", QString("Vth=%1V").arg(m_.vth, 0, 'f', 2), "1.5 V");
 
         // 3. MOS C-V curve (LF = solid cyan, HF = dashed orange)
         QPainterPath cvLf, cvHf;
@@ -508,9 +537,9 @@ protected:
             const double vg = -0.8 + 2.3 * k / 50.0;
             const double cl = solveGateCapNorm(dev_, vg, false);
             const double ch = solveGateCapNorm(dev_, vg, true);
-            const double x = p3.left() + 8 + ((vg + 0.8) / 2.3) * (p3.width() - 16);
-            const double yl = p3.bottom() - 8 - cl * (p3.height() - 20);
-            const double yh = p3.bottom() - 8 - ch * (p3.height() - 20);
+            const double x = p3Plot.left() + 8 + ((vg + 0.8) / 2.3) * (p3Plot.width() - 16);
+            const double yl = p3Plot.bottom() - 8 - cl * (p3Plot.height() - 20);
+            const double yh = p3Plot.bottom() - 8 - ch * (p3Plot.height() - 20);
             if (k == 0) { cvLf.moveTo(x, yl); cvHf.moveTo(x, yh); }
             else        { cvLf.lineTo(x, yl); cvHf.lineTo(x, yh); }
         }
@@ -518,6 +547,7 @@ protected:
         p.drawPath(cvLf);
         p.setPen(QPen(QColor("#ff9f5a"), 1.8, Qt::DashLine));
         p.drawPath(cvHf);
+        drawAxesLabels(p3Plot, "1.0 Cox", "0.0 Cox", "-0.8 V", "Vgs (LF/HF)", "1.5 V");
     }
 
 private:
@@ -872,9 +902,9 @@ PhysicsVisualizerWidget::PhysicsVisualizerWidget(QWidget* parent) : QWidget(pare
         QStringLiteral("CFET Stacked n/pMOS (<2nm)"),
         QStringLiteral("PN Junction Diode")
     });
-    vgsSpin_ = new QDoubleSpinBox(ctrlBox); vgsSpin_->setRange(-0.8, 1.5); vgsSpin_->setSingleStep(0.05); vgsSpin_->setValue(dev_.vgs); vgsSpin_->setSuffix(" V");
-    vdsSpin_ = new QDoubleSpinBox(ctrlBox); vdsSpin_->setRange(-0.5, 1.5); vdsSpin_->setSingleStep(0.05); vdsSpin_->setValue(dev_.vds); vdsSpin_->setSuffix(" V");
-    vbsSpin_ = new QDoubleSpinBox(ctrlBox); vbsSpin_->setRange(-1.2, 0.4); vbsSpin_->setSingleStep(0.1);  vbsSpin_->setValue(dev_.vbs); vbsSpin_->setSuffix(" V");
+    vgsSpin_ = new QDoubleSpinBox(ctrlBox); vgsSpin_->setDecimals(3); vgsSpin_->setRange(-1.8, 3.3); vgsSpin_->setSingleStep(0.05); vgsSpin_->setValue(dev_.vgs); vgsSpin_->setSuffix(" V");
+    vdsSpin_ = new QDoubleSpinBox(ctrlBox); vdsSpin_->setDecimals(3); vdsSpin_->setRange(-1.8, 3.3); vdsSpin_->setSingleStep(0.05); vdsSpin_->setValue(dev_.vds); vdsSpin_->setSuffix(" V");
+    vbsSpin_ = new QDoubleSpinBox(ctrlBox); vbsSpin_->setDecimals(3); vbsSpin_->setRange(-1.8, 1.8); vbsSpin_->setSingleStep(0.1);  vbsSpin_->setValue(dev_.vbs); vbsSpin_->setSuffix(" V");
     lgSpin_  = new QDoubleSpinBox(ctrlBox); lgSpin_->setRange(5.0, 500.0); lgSpin_->setSingleStep(5.0);  lgSpin_->setValue(dev_.lgNm); lgSpin_->setSuffix(" nm");
     toxSpin_ = new QDoubleSpinBox(ctrlBox); toxSpin_->setRange(0.7, 12.0); toxSpin_->setSingleStep(0.2); toxSpin_->setValue(dev_.toxNm); toxSpin_->setSuffix(" nm");
     naSpin_  = new QDoubleSpinBox(ctrlBox); naSpin_->setRange(15.0, 19.0); naSpin_->setSingleStep(0.1);  naSpin_->setValue(dev_.naLog10); naSpin_->setPrefix("1e");
@@ -1034,8 +1064,13 @@ void PhysicsVisualizerWidget::applyOperatingPoint(const QJsonObject& mosOp, cons
     const double vgs = std::abs(mosOp.value("vgs").toDouble(dev_.vgs));
     const double vds = std::abs(mosOp.value("vds").toDouble(dev_.vds));
     const double vbs = mosOp.value("vbs").toDouble(dev_.vbs);
-    const double vth = std::abs(mosOp.value("vth").toDouble(metrics_.vth));
-    const double vdsat = std::abs(mosOp.value("vdsat").toDouble(metrics_.vdsat));
+    const bool hasVth = mosOp.contains("vth");
+    const bool hasVdsat = mosOp.contains("vdsat");
+    const bool hasId = mosOp.contains("id");
+    const bool hasGm = mosOp.contains("gm");
+    const bool hasGds = mosOp.contains("gds");
+    const double vth = std::abs(mosOp.value("vth").toDouble(0.0));
+    const double vdsat = std::abs(mosOp.value("vdsat").toDouble(0.0));
     const double idMa = std::abs(mosOp.value("id").toDouble(0.0)) * 1e3;
     const double gmMs = std::abs(mosOp.value("gm").toDouble(0.0)) * 1e3;
     const double gdsMs = std::abs(mosOp.value("gds").toDouble(0.0)) * 1e3;
@@ -1047,23 +1082,24 @@ void PhysicsVisualizerWidget::applyOperatingPoint(const QJsonObject& mosOp, cons
     const QString reg = mosOp.value("region").toString("saturation");
     {
         QSignalBlocker b1(vgsSpin_), b2(vdsSpin_), b3(vbsSpin_);
-        vgsSpin_->setValue(std::clamp(vgs, -0.8, 1.5));
-        vdsSpin_->setValue(std::clamp(vds, -0.5, 1.5));
-        vbsSpin_->setValue(std::clamp(vbs, -1.2, 0.4));
+        vgsSpin_->setValue(std::clamp(vgs, -1.8, 3.3));
+        vdsSpin_->setValue(std::clamp(vds, -1.8, 3.3));
+        vbsSpin_->setValue(std::clamp(vbs, -1.8, 1.8));
     }
-    dev_.vgs = vgsSpin_->value();
-    dev_.vds = vdsSpin_->value();
-    dev_.vbs = vbsSpin_->value();
+    dev_.vgs = vgs;
+    dev_.vds = vds;
+    dev_.vbs = vbs;
     metrics_ = solveDevicePhysics(dev_);
-    if (vth > 0.0) metrics_.vth = vth;
-    if (vdsat > 0.0) metrics_.vdsat = vdsat;
-    if (idMa > 0.0) metrics_.idMa = idMa;
-    if (gmMs > 0.0) metrics_.gmMs = gmMs;
-    if (gdsMs > 0.0) {
+    // Display exact simulator .op quantities verbatim whenever present
+    if (hasVth) metrics_.vth = vth;
+    if (hasVdsat) metrics_.vdsat = vdsat;
+    if (hasId) metrics_.idMa = idMa;
+    if (hasGm) metrics_.gmMs = gmMs;
+    if (hasGds && gdsMs > 1e-15) {
         metrics_.gdsMs = gdsMs;
-        metrics_.intrinsicGain = gmMs / gdsMs;
+        metrics_.intrinsicGain = metrics_.gmMs / gdsMs;
     }
-    if (gmId > 0.0) metrics_.gmOverId = gmId;
+    if (hasGm && hasId && idMa > 1e-12) metrics_.gmOverId = gmId;
     if (!reg.isEmpty()) metrics_.region = reg;
     const QString src = sourceLabel.isEmpty() ? QStringLiteral("TreeSPICE .op") : sourceLabel;
     liveOpBanner_ = QStringLiteral("[%1: %2 (%3)] ").arg(src, name, cell);

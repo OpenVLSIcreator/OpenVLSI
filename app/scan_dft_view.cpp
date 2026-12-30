@@ -63,7 +63,7 @@ void ScanDftViewWidget::setChains(const QList<ScanChainSpec>& chains) {
         table_->setItem(i, 3, new QTableWidgetItem(QString::number(c.flops.size())));
         table_->setItem(i, 4, new QTableWidgetItem(c.scanIn + " -> " + c.flops.join(" -> ") + " -> " + c.scanOut));
     }
-    summary_->setText(QStringLiteral("%1 chain(s), %2 flop(s), compression %3x")
+    summary_->setText(QStringLiteral("%1 chain(s), %2 flop(s), avg depth %3 flops/ch")
                           .arg(chains_.size()).arg(totalFlops()).arg(compressionRatio(), 0, 'f', 2));
 }
 

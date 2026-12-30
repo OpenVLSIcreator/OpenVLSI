@@ -31,6 +31,8 @@ struct FpgaBoardState {
     uint32_t cycle = 0;
     int fsmState = 0;              // 0=IDLE, 1=AW_ADDR, 2=W_DATA, 3=W_LAST, 4=B_RESP
     int demoProgram = 0;           // 0=Switch-to-LED/7Seg Counter, 1=AXI4 Burst FSM, 2=M1 NPU/GPU Tile Demo
+    QString vcdFsmTitle;           // Non-empty when live RTL VCD trace is loaded
+    QStringList liveFsmNames;      // Observed state labels from live VCD
     std::array<uint32_t, 64 * 32> oledRgb{};
     QString uartLog;
 };

@@ -533,8 +533,25 @@ if lvsdb:
                     pins["layout"].add(n.first().expanded_name())
                     pins["schematic"].add(n.second().expanded_name())
 else:
+    import os, tempfile
     nl = pya.Netlist()
-    nl.read(cdl, pya.NetlistSpiceReader())
+    raw = open(cdl).read()
+    fixed = []
+    for line in raw.splitlines():
+        m = re.match(r"^([RCL]\S+)\s+(\S+)\s+(\S+)\s+([A-Za-z_]\S*)(.*)$", line.strip())
+        if m:
+            kind = m.group(1)[0].upper()
+            val = "1k" if kind == "R" else ("1p" if kind == "C" else "1n")
+            fixed.append("%s %s %s %s%s" % (m.group(1), m.group(2), m.group(3), val, m.group(5)))
+        else:
+            fixed.append(line)
+    tf = tempfile.NamedTemporaryFile("w", suffix=".cdl", delete=False)
+    tf.write("\n".join(fixed) + "\n")
+    tf.close()
+    try:
+        nl.read(tf.name, pya.NetlistSpiceReader())
+    finally:
+        os.unlink(tf.name)
     sides = [("schematic", nl)]
 given = {"power": [n.lower() for n in power.split(",") if n], "ground": [n.lower() for n in ground.split(",") if n]}
 usual = {"power": re.compile(r"^(a|d|io)?(vdd|vcc|vpwr)", re.I), "ground": re.compile(r"^((a|d|io)?(vss|gnd|vgnd)|0$)", re.I)}

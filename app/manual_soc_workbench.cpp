@@ -459,15 +459,67 @@ bool commitManualSocToWorkspace(oadb::Workspace& ws,
     };
 
     std::vector<oadb::LayoutShape> shapes;
+    std::vector<oadb::LayoutInstance> instances;
     // 1. Die prBoundary (layer 189) + Core outline (layer 189 dt=1)
     shapes.push_back(rectPoly(189, 0.0, 0.0, ds.dieWidthUm, ds.dieHeightUm));
 
-    // 2. Macro bounding boxes on M1/M2 + Analog Guard Rings (layer 14 / NWELL 31) + Labels
+    // 2. Hierarchical Macro Instances + Analog Guard Rings (layer 14) + Labels
     for (const auto& b : ds.blocks) {
         const QRectF r = blockFootprint(b);
         const int blockLayer = (b.domain == "Analog") ? 10 : (b.domain == "SRAM" ? 8 : 30);
-        shapes.push_back(rectPoly(blockLayer, r.left(), r.top(), r.right(), r.bottom()));
-        shapes.push_back(labelShape(blockLayer, r.center().x(), r.center().y(), b.name));
+        // Resolve a real hierarchical master cell in the workspace (case-insensitive match with non-empty layout preferred)
+        std::string masterLib = libraryName;
+        std::string masterCell = b.name.toStdString();
+        bool foundExisting = false;
+        for (const auto& ln : ws.libraries()) {
+            if (ln == "analogLib") continue;
+            auto& candLib = ws.library(ln);
+            for (const auto& cn : candLib.cells()) {
+                if (QString::fromStdString(cn).compare(b.name, Qt::CaseInsensitive) != 0) continue;
+                bool hasLay = false;
+                for (const auto& vi : candLib.views(cn))
+                    if (vi.name == "layout") { hasLay = true; break; }
+                if (!hasLay) continue;
+                if (!candLib.layoutShapes(cn, "layout").empty() || !candLib.layoutInstances(cn, "layout").empty()) {
+                    masterLib = ln;
+                    masterCell = cn;
+                    foundExisting = true;
+                    break;
+                }
+            }
+            if (foundExisting) break;
+        }
+        // Populate the scaffolded block's own layout view with its macro outline if empty
+        if (!foundExisting && masterLib == libraryName && masterCell != topCell && oadb::validName(masterCell)) {
+            bool hasLay = false;
+            for (const auto& vi : lib.views(masterCell))
+                if (vi.name == "layout") { hasLay = true; break; }
+            if (hasLay && lib.layoutShapes(masterCell, "layout").empty() && lib.layoutInstances(masterCell, "layout").empty()) {
+                lib.change("populate_manual_block_outline", [&] {
+                    lib.setProp(masterCell, "layout", "metersPerDbu", "1e-9");
+                    lib.addLayoutObjects(masterCell, "layout",
+                                         {rectPoly(blockLayer, 0.0, 0.0, r.width(), r.height()),
+                                          labelShape(blockLayer, r.width() * 0.5, r.height() * 0.5, b.name)},
+                                         {});
+                });
+            }
+        }
+        if (masterCell != topCell && oadb::validName(masterCell)) {
+            oadb::LayoutInstance inst;
+            inst.lib = (masterLib == libraryName) ? "" : masterLib;
+            inst.cell = masterCell;
+            inst.view = "layout";
+            inst.at = {toNm(r.left()), toNm(r.top())};
+            inst.angle = 0.0;
+            inst.mirrorX = false;
+            inst.mag = 1.0;
+            inst.cols = 1;
+            inst.rows = 1;
+            instances.push_back(inst);
+        } else {
+            shapes.push_back(rectPoly(blockLayer, r.left(), r.top(), r.right(), r.bottom()));
+            shapes.push_back(labelShape(blockLayer, r.center().x(), r.center().y(), b.name));
+        }
         if (b.hasGuardRing) {
             const double gw = 8.0;
             const double g0 = b.haloUm * 0.5;
@@ -527,17 +579,20 @@ bool commitManualSocToWorkspace(oadb::Workspace& ws,
     }
 
     lib.change("commit_manual_soc_layout", [&] {
-        // Clear previous layout shapes on topCell/layout and write fresh geometry
+        // Clear previous layout shapes and instances on topCell/layout and write fresh hierarchical geometry
         const auto prev = lib.layoutShapes(topCell, "layout");
-        if (!prev.empty()) {
-            std::vector<int64_t> ids;
+        const auto prevInst = lib.layoutInstances(topCell, "layout");
+        if (!prev.empty() || !prevInst.empty()) {
+            std::vector<int64_t> ids, instIds;
             ids.reserve(prev.size());
+            instIds.reserve(prevInst.size());
             for (const auto& ps : prev) ids.push_back(ps.id);
-            lib.deleteLayoutObjects(topCell, "layout", ids, {});
+            for (const auto& pi : prevInst) instIds.push_back(pi.id);
+            lib.deleteLayoutObjects(topCell, "layout", ids, instIds);
         }
         lib.setProp(topCell, "layout", "metersPerDbu", "1e-9");
         lib.setProp(topCell, "layout", "build_mode", "\"manual\"");
-        lib.addLayoutObjects(topCell, "layout", shapes, {});
+        lib.addLayoutObjects(topCell, "layout", shapes, instances);
     });
     ws.save();
     if (shapesWrittenOut) *shapesWrittenOut = static_cast<int>(shapes.size());

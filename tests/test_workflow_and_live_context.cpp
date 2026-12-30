@@ -97,6 +97,8 @@ int main(int argc, char** argv) {
         session.call("view_create", {{"library", "unit_lib"}, {"cell", "z_ptap_only"}, {"view", "layout"}, {"type", "layout"}});
         session.call("pin_add", {{"library", "unit_lib"}, {"cell", "amp_top"}, {"view", "schematic"}, {"name", "in"}, {"direction", "input"}, {"x", 0}, {"y", 0}});
         session.call("pin_add", {{"library", "unit_lib"}, {"cell", "amp_top"}, {"view", "schematic"}, {"name", "out"}, {"direction", "output"}, {"x", 200}, {"y", 0}});
+        session.call("pin_add", {{"library", "unit_lib"}, {"cell", "amp_top"}, {"view", "schematic"}, {"name", "vdd"}, {"direction", "inputOutput"}, {"x", 100}, {"y", 200}});
+        session.call("pin_add", {{"library", "unit_lib"}, {"cell", "amp_top"}, {"view", "schematic"}, {"name", "vss"}, {"direction", "inputOutput"}, {"x", 100}, {"y", -200}});
     }
 
     // 3. WorkspaceLiveContext snapshot & live panel hydration

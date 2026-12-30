@@ -203,7 +203,13 @@ struct Logic {
             while (i < t.size() && (std::isalnum((unsigned char)t[i]) || t[i] == '_')) ++i;
             if (i == b) throw std::invalid_argument("cannot read the expression " + t);
             const std::string name = t.substr(b, i - b);
-            v = name == "1" || (name != "0" && of.at(name));
+            if (name == "1") v = true;
+            else if (name == "0") v = false;
+            else {
+                const auto it = of.find(name);
+                if (it == of.end()) throw std::invalid_argument("pin '" + name + "' is unconnected or missing while evaluating Liberty expression '" + t + "'");
+                v = it->second;
+            }
         }
         while (next() == '\'') ++i, v = !v;
         return v;

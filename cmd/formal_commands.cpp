@@ -298,6 +298,11 @@ QJsonObject equivalence(const QJsonObject& a, RunRecord& job) {
         if (it.value().toInt(-1) != 0 && it.value().toInt(-1) != 1) throw std::invalid_argument("tie." + it.key().toStdString() + " is 0 or 1");
         tied += "delete -input w:" + it.key().toStdString() + "\nconnect -nounset -set " + it.key().toStdString() + " 1'" + std::to_string(it.value().toInt()) + "\n";
     }
+    for (const auto& outPort : a["ignore_outputs"].toArray()) {
+        const std::string pName = outPort.toString().toStdString();
+        identifier(pName, "an ignored output");
+        tied += "delete -output w:" + pName + "\n";
+    }
     p.script("gate", gate + "hierarchy -check -top " + top + "\nflatten\n" + tied + "opt_expr; opt_dff -nodffe -nosdff; opt_expr; opt_clean\nsplitnets -ports; opt_clean\nwrite_rtlil gate.il\n");
     if (!clockGate.empty()) {
         const std::string plain = withoutClockGates(slurp(job.dir / "gate.il"), clockGate);
@@ -511,7 +516,12 @@ QJsonObject properties(const QJsonObject& a, RunRecord& job) {
             }
         } catch (const std::exception& e) {
             if (job.stopped()) throw;
-            throw std::runtime_error(x.name + ": " + e.what());
+            const std::string msg = e.what();
+            if (msg.find("selection is not empty") != std::string::npos && msg.find("CLK,C") != std::string::npos) {
+                throw std::runtime_error(x.name + ": design contains registers outside posedge clock '" + c.clock +
+                                         "' (multi-clock domain or negedge/latch); formal_prove currently verifies single-clock posedge synchronous domains");
+            }
+            throw std::runtime_error(x.name + ": " + msg);
         }
         x.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lock(m);
@@ -613,10 +623,17 @@ void addFormalCommands(Registry& r) {
                    a["top"] = rec["top"];
                    a["verilog"] = rec["verilog"];
                    if (!a.contains("clock")) a["clock"] = rec["clock_port"];
-                   if (const int chains = rec["scan_chains"].toInt(); chains > 0 && !a.contains("tie")) {
-                       QJsonObject tie{{"scan_enable_0", 0}};
-                       for (int k = 0; k < chains; ++k) tie["scan_in_" + QString::number(k)] = 0;
-                       a["tie"] = tie;
+                   if (const int chains = rec["scan_chains"].toInt(); chains > 0) {
+                       if (!a.contains("tie")) {
+                           QJsonObject tie{{"scan_enable_0", 0}};
+                           for (int k = 0; k < chains; ++k) tie["scan_in_" + QString::number(k)] = 0;
+                           a["tie"] = tie;
+                       }
+                       if (!a.contains("ignore_outputs")) {
+                           QJsonArray ig;
+                           for (int k = 0; k < chains; ++k) ig.append("scan_out_" + QString::number(k));
+                           a["ignore_outputs"] = ig;
+                       }
                    }
                }
                for (const char* k : {"top", "verilog", "netlist", "liberty"})

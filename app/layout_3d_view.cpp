@@ -253,7 +253,7 @@ protected:
         p.setPen(QColor("#2c374e"));
         p.drawRoundedRect(r, 8, 8);
 
-        const QRectF plot = r.adjusted(46, 30, -18, -32);
+        const QRectF plot = r.adjusted(46, 30, -68, -32);
         if (!cut_.error.isEmpty() || cut_.bars.empty() || cut_.field.nx == 0) {
             p.setPen(QColor("#ff9f5a"));
             p.drawText(plot, Qt::AlignCenter, cut_.error.isEmpty() ? "Move A-A' cut slider to intersect conductors" : cut_.error);
@@ -292,12 +292,16 @@ protected:
             }
         }
 
-        // 3. Draw conductor cross-sections
+        // 3. Draw conductor cross-sections with collision-free legible badges
         auto mapPt = [&](double x, double z) -> QPointF {
             const double u = (x - f.xMin) / std::max(1e-6, f.xMax - f.xMin);
             const double v = (z - f.zMin) / std::max(1e-6, f.zMax - f.zMin);
             return QPointF(plot.left() + u * plot.width(), plot.bottom() - v * plot.height());
         };
+        QList<QRectF> placedLabels;
+        QFont lf = p.font();
+        lf.setPointSizeF(std::max(8.0, lf.pointSizeF() - 2.0));
+        p.setFont(lf);
         for (size_t i = 0; i < cut_.bars.size(); ++i) {
             const auto& b = cut_.bars[i];
             const QPointF p0 = mapPt(b.left, b.top);
@@ -307,9 +311,36 @@ protected:
             p.fillRect(br, cut_.barColors[i]);
             p.setPen(QPen(excited ? QColor("#ffffff") : QColor("#0e131c"), excited ? 2.2 : 1.1));
             p.drawRect(br);
-            p.setPen(QColor("#ffffff"));
-            p.drawText(br.adjusted(-12, -16, 12, 2), Qt::AlignCenter, cut_.barLabels[i]);
+            const QString lbl = cut_.barLabels[i].left(14);
+            const double lw = std::max(46.0, p.fontMetrics().horizontalAdvance(lbl) + 8.0);
+            QRectF lbox(br.center().x() - lw * 0.5, br.top() - 16.0, lw, 14.0);
+            if (lbox.top() < plot.top() + 2.0) lbox.moveTop(br.bottom() + 2.0);
+            if (lbox.left() < plot.left() + 2.0) lbox.moveLeft(plot.left() + 2.0);
+            if (lbox.right() > plot.right() - 2.0) lbox.moveRight(plot.right() - 2.0);
+            bool collides = false;
+            for (const auto& prev : placedLabels) {
+                if (prev.adjusted(-2, -1, 2, 1).intersects(lbox)) { collides = true; break; }
+            }
+            if (!collides || excited) {
+                p.fillRect(lbox, QColor(14, 19, 29, 215));
+                p.setPen(excited ? QColor("#ffe066") : QColor("#e6edf8"));
+                p.drawText(lbox, Qt::AlignCenter, lbl);
+                placedLabels.append(lbox);
+            }
         }
+
+        // 4. Vertical |E| Color-Bar Legend on right
+        const QRectF cbar(plot.right() + 10, plot.top() + 4, 12, plot.height() - 8);
+        for (int py = 0; py < static_cast<int>(cbar.height()); ++py) {
+            const double norm = 1.0 - double(py) / std::max(1.0, cbar.height() - 1.0);
+            p.fillRect(QRectF(cbar.left(), cbar.top() + py, cbar.width(), 1.5), heatColor(norm));
+        }
+        p.setPen(QColor("#3c4b68"));
+        p.drawRect(cbar);
+        p.setPen(QColor("#9aa8bf"));
+        p.drawText(QRectF(cbar.right() + 4, cbar.top() - 2, 44, 14), Qt::AlignLeft, QString("%1").arg(f.maxEMag, 0, 'f', 2));
+        p.drawText(QRectF(cbar.right() + 4, cbar.center().y() - 7, 44, 14), Qt::AlignLeft, "V/um");
+        p.drawText(QRectF(cbar.right() + 4, cbar.bottom() - 12, 44, 14), Qt::AlignLeft, "0.0");
 
         // Substrate ground plane bar at z = 0
         p.fillRect(QRectF(plot.left(), plot.bottom(), plot.width(), 8), QColor("#475b78"));
@@ -536,11 +567,25 @@ std::vector<Box3D> extrudeCellView3D(oadb::Workspace& ws,
     std::map<layout::LayerKey, LayerZ> resolved;
     for (const auto& fl : flat.layers) {
         auto it = zmap.find(fl.key);
+        if (it == zmap.end()) {
+            for (const auto& [k, v] : zmap) {
+                if (k.first == fl.key.first) { it = zmap.find(k); break; }
+            }
+        }
         if (it != zmap.end()) resolved[fl.key] = it->second;
         else {
+            QString lname = QString("L%1/%2").arg(fl.key.first).arg(fl.key.second);
+            if (tech) {
+                for (const auto& lyr : tech->layers) {
+                    if ((lyr.layer == fl.key.first && lyr.datatype == fl.key.second) || lyr.layer == fl.key.first) {
+                        lname = QString::fromStdString(lyr.name);
+                        break;
+                    }
+                }
+            }
             const double z0 = 0.5 + autoLayerOrd * 0.65;
             resolved[fl.key] = {z0, z0 + 0.35, autoLayerOrd, false, 0.08,
-                                QString("L%1/%2").arg(fl.key.first).arg(fl.key.second),
+                                lname,
                                 defaultMetalColor(autoLayerOrd, false)};
             ++autoLayerOrd;
         }
@@ -895,9 +940,27 @@ void Layout3DWidget::loadBoxes(const std::vector<Box3D>& boxes, const QString& t
 }
 
 bool Layout3DWidget::loadFromWorkspace(oadb::Workspace& ws, const std::string& lib, const std::string& cell, const std::string& view) {
-    const auto b = extrudeCellView3D(ws, lib, cell, view, nullptr);
+    const layout::Tech* techPtr = nullptr;
+    try {
+        if (const auto prop = ws.library(lib).libraryProp("tech")) {
+            const QJsonArray arr = QJsonDocument::fromJson(QByteArray::fromStdString("[" + *prop + "]")).array();
+            if (!arr.isEmpty()) {
+                const std::string tname = arr.first().toString().toStdString();
+                if (!tname.empty()) techPtr = &layout::needTechNamed(tname);
+            }
+        }
+    } catch (...) {}
+    const auto b = extrudeCellView3D(ws, lib, cell, view, techPtr);
     if (b.empty()) return false;
-    loadBoxes(b, QString::fromStdString(lib + "/" + cell + "/" + view), epsR_);
+    const QString title = QString::fromStdString(lib + "/" + cell + "/" + view);
+    {
+        QSignalBlocker sb(presetBox_);
+        const QString liveItem = QStringLiteral("Live Layout: %1").arg(title);
+        if (presetBox_->count() > 4) presetBox_->setItemText(4, liveItem);
+        else presetBox_->addItem(liveItem);
+        presetBox_->setCurrentIndex(4);
+    }
+    loadBoxes(b, title, epsR_);
     return true;
 }
 

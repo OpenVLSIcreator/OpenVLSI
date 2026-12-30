@@ -11,10 +11,24 @@
 #include <QTimer>
 
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <memory>
 
 int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
+            std::puts("OpenVLSI - Open-Source Analog, Digital & Mixed-Signal VLSI CAD Suite\n"
+                      "Usage: OpenVLSI [options] [workspace.libs]\n\n"
+                      "Options:\n"
+                      "  -h, --help         Show this help message and exit\n"
+                      "  --window-menus     Render menu bar inside the main window\n"
+                      "  --run <command>    Execute a command-window line on startup (repeatable)\n\n"
+                      "Environment:\n"
+                      "  OPENVLSI_SETTINGS  Directory for isolated INI settings (optional)");
+            return 0;
+        }
+    }
     // Every window composites through the GPU from the start. The editors' canvases are GPU widgets made as windows of their
     // own and then placed in the main window's tabs; a window that began with raster composition never shows their texture,
     // only what is painted over it (their labels), while a grab of the window, which renders the texture itself, looks right.

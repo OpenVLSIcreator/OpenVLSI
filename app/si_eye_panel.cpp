@@ -114,7 +114,7 @@ protected:
         p.setPen(QColor("#2c374e"));
         p.drawRoundedRect(r, 8, 8);
 
-        const QRectF plot = r.adjusted(46, 28, -16, -28);
+        const QRectF plot = r.adjusted(54, 28, -16, -28);
         p.fillRect(plot, QColor("#141b28"));
         p.setPen(QColor("#28344a"));
         p.drawRect(plot);
@@ -129,14 +129,43 @@ protected:
         if (total < win) return;
         const int firstStart = (total >= 5 * spp) ? (2 * spp) : 0;
 
+        // Auto-scale Y range tightly around actual waveform so both 0..1V digital and 0.7..0.9V analog swings are legible
+        double yMin = 1e30, yMax = -1e30;
+        for (double v : m_.preWaveV) { yMin = std::min(yMin, v); yMax = std::max(yMax, v); }
+        for (double v : m_.postWaveV) { yMin = std::min(yMin, v); yMax = std::max(yMax, v); }
+        if (yMax - yMin < 1e-4) { yMin = -0.15; yMax = 1.15; }
+        else {
+            const double pad = (yMax - yMin) * 0.14;
+            yMin -= pad;
+            yMax += pad;
+        }
+        const double yMid = 0.5 * (yMin + yMax);
+
+        // Subtle grid + numeric Y/X axes
+        p.setPen(QPen(QColor(48, 62, 86, 110), 1.0, Qt::DotLine));
+        for (int g = 1; g < 4; ++g) {
+            const double gx = plot.left() + plot.width() * g / 4.0;
+            const double gy = plot.top() + plot.height() * g / 4.0;
+            p.drawLine(QPointF(gx, plot.top()), QPointF(gx, plot.bottom()));
+            p.drawLine(QPointF(plot.left(), gy), QPointF(plot.right(), gy));
+        }
+        p.setPen(QColor("#9aa8bf"));
+        p.drawText(QRectF(r.left() + 4, plot.top() - 4, 46, 16), Qt::AlignRight, QString("%1V").arg(yMax, 0, 'f', 2));
+        p.drawText(QRectF(r.left() + 4, plot.center().y() - 8, 46, 16), Qt::AlignRight, QString("%1V").arg(yMid, 0, 'f', 2));
+        p.drawText(QRectF(r.left() + 4, plot.bottom() - 12, 46, 16), Qt::AlignRight, QString("%1V").arg(yMin, 0, 'f', 2));
+        p.drawText(QRectF(plot.left(), plot.bottom() + 4, 56, 16), Qt::AlignLeft, "0.0 UI");
+        p.drawText(QRectF(plot.center().x() - 40, plot.bottom() + 4, 80, 16), Qt::AlignCenter, QString("1.0 UI (%1 ps)").arg(m_.uiPs, 0, 'f', 0));
+        p.drawText(QRectF(plot.right() - 56, plot.bottom() + 4, 56, 16), Qt::AlignRight, "2.0 UI");
+
+        p.setBrush(Qt::NoBrush);
         auto drawEye = [&](const std::vector<double>& w, const QColor& col) {
             p.setPen(QPen(col, 1.3));
             for (int start = firstStart; start + win <= total; start += spp) {
                 QPainterPath path;
                 for (int i = 0; i <= win; ++i) {
                     const double x = plot.left() + (double(i) / double(win)) * plot.width();
-                    const double v = std::clamp(w[static_cast<size_t>(start + i)], -0.15, 1.15);
-                    const double y = plot.bottom() - ((v + 0.15) / 1.30) * plot.height();
+                    const double v = std::clamp(w[static_cast<size_t>(start + i)], yMin, yMax);
+                    const double y = plot.bottom() - ((v - yMin) / std::max(1e-9, yMax - yMin)) * plot.height();
                     if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
                 }
                 p.drawPath(path);
@@ -149,7 +178,7 @@ protected:
         // Draw center hexagonal eye mask at 0.5 UI and 1.5 UI
         for (double cxFrac : {0.25, 0.75}) {
             const double cx = plot.left() + cxFrac * plot.width();
-            const double cy = plot.bottom() - ((0.5 + 0.15) / 1.30) * plot.height();
+            const double cy = plot.bottom() - ((yMid - yMin) / std::max(1e-9, yMax - yMin)) * plot.height();
             const double rx = plot.width() * 0.08;
             const double ry = plot.height() * 0.095;
             QPolygonF hex;
@@ -186,17 +215,49 @@ protected:
         p.fillRect(r, QColor("#0e131d"));
         p.setPen(QColor("#2c374e"));
         p.drawRoundedRect(r, 8, 8);
-        const QRectF plot = r.adjusted(46, 28, -16, -28);
+        const QRectF plot = r.adjusted(54, 28, -16, -28);
         p.fillRect(plot, QColor("#141b28"));
-        const int n = std::min<int>(static_cast<int>(m_.preWaveV.size()), 32 * 14);
-        if (n < 8) return;
+        p.setPen(QColor("#28344a"));
+        p.drawRect(plot);
+        const int n = std::min<int>(static_cast<int>(m_.preWaveV.size()), static_cast<int>(m_.postWaveV.size()));
+        if (n < 2) return;
 
+        double yMin = 1e30, yMax = -1e30;
+        for (int i = 0; i < n; ++i) {
+            yMin = std::min({yMin, m_.preWaveV[static_cast<size_t>(i)], m_.postWaveV[static_cast<size_t>(i)]});
+            yMax = std::max({yMax, m_.preWaveV[static_cast<size_t>(i)], m_.postWaveV[static_cast<size_t>(i)]});
+        }
+        if (yMax - yMin < 1e-4) { yMin -= 0.1; yMax += 0.1; }
+        else { const double pad = (yMax - yMin) * 0.12; yMin -= pad; yMax += pad; }
+
+        p.setPen(QPen(QColor(48, 62, 86, 110), 1.0, Qt::DotLine));
+        for (int g = 1; g < 4; ++g) {
+            const double gx = plot.left() + plot.width() * g / 4.0;
+            const double gy = plot.top() + plot.height() * g / 4.0;
+            p.drawLine(QPointF(gx, plot.top()), QPointF(gx, plot.bottom()));
+            p.drawLine(QPointF(plot.left(), gy), QPointF(plot.right(), gy));
+        }
+        p.setPen(QColor("#9aa8bf"));
+        p.drawText(QRectF(r.left() + 4, plot.top() - 4, 46, 16), Qt::AlignRight, QString("%1V").arg(yMax, 0, 'f', 2));
+        p.drawText(QRectF(r.left() + 4, plot.center().y() - 8, 46, 16), Qt::AlignRight, QString("%1V").arg(0.5 * (yMin + yMax), 0, 'f', 2));
+        p.drawText(QRectF(r.left() + 4, plot.bottom() - 12, 46, 16), Qt::AlignRight, QString("%1V").arg(yMin, 0, 'f', 2));
+        const double t0 = m_.timePs.empty() ? 0.0 : m_.timePs.front();
+        const double t1 = (static_cast<size_t>(n - 1) < m_.timePs.size()) ? m_.timePs[static_cast<size_t>(n - 1)] : (t0 + double(n));
+        auto fmtT = [](double ps) {
+            return (std::abs(ps) >= 1000.0) ? QString("%1 ns").arg(ps * 1e-3, 0, 'f', 2)
+                                            : QString("%1 ps").arg(ps, 0, 'f', 0);
+        };
+        p.drawText(QRectF(plot.left(), plot.bottom() + 4, 72, 16), Qt::AlignLeft, fmtT(t0));
+        p.drawText(QRectF(plot.center().x() - 40, plot.bottom() + 4, 80, 16), Qt::AlignCenter, fmtT(0.5 * (t0 + t1)));
+        p.drawText(QRectF(plot.right() - 72, plot.bottom() + 4, 72, 16), Qt::AlignRight, fmtT(t1));
+
+        p.setBrush(Qt::NoBrush);
         auto drawTrace = [&](const std::vector<double>& w, const QColor& col, Qt::PenStyle st) {
             QPainterPath path;
             for (int i = 0; i < n; ++i) {
                 const double x = plot.left() + (double(i) / double(n - 1)) * plot.width();
-                const double v = std::clamp(w[static_cast<size_t>(i)], -0.15, 1.15);
-                const double y = plot.bottom() - ((v + 0.15) / 1.30) * plot.height();
+                const double v = std::clamp(w[static_cast<size_t>(i)], yMin, yMax);
+                const double y = plot.bottom() - ((v - yMin) / std::max(1e-9, yMax - yMin)) * plot.height();
                 if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
             }
             p.setPen(QPen(col, 1.8, st));
@@ -205,9 +266,10 @@ protected:
         drawTrace(m_.preWaveV, QColor("#40e0ff"), Qt::DashLine);
         drawTrace(m_.postWaveV, QColor("#ff9f5a"), Qt::SolidLine);
         p.setPen(QColor("#dce6f7"));
+        const QString sign = (m_.delayDeltaPs >= 0.0) ? QStringLiteral("+") : QString();
         p.drawText(QRectF(r.left() + 12, r.top() + 6, r.width() - 24, 20),
-                   QString("Pre-Layout (Dashed Cyan) vs Post-Layout PEX (Solid Orange)  |  Delay Delta = +%1 ps")
-                       .arg(m_.delayDeltaPs, 0, 'f', 1));
+                   QString("Pre-Layout (Dashed Cyan) vs Post-Layout PEX (Solid Orange)  |  Delay Delta = %1%2 ps")
+                       .arg(sign).arg(m_.delayDeltaPs, 0, 'f', 1));
     }
 
 private:
@@ -313,6 +375,17 @@ protected:
         p.fillRect(sb, QColor("#141b28"));
         p.setPen(QColor("#2c374e"));
         p.drawRect(sb);
+        // S21 axis ticks (0, -15, -30 dB and freq GHz)
+        p.setPen(QPen(QColor(48, 62, 86, 110), 1.0, Qt::DotLine));
+        p.drawLine(QPointF(sb.left(), sb.center().y()), QPointF(sb.right(), sb.center().y()));
+        p.setPen(QColor("#9aa8bf"));
+        p.drawText(QRectF(sb.left() - 36, sb.top() - 4, 32, 14), Qt::AlignRight, "0 dB");
+        p.drawText(QRectF(sb.left() - 36, sb.center().y() - 7, 32, 14), Qt::AlignRight, "-15");
+        p.drawText(QRectF(sb.left() - 36, sb.bottom() - 10, 32, 14), Qt::AlignRight, "-30");
+        const double f0 = m_.freqGhz.empty() ? 0.0 : m_.freqGhz.front();
+        const double f1 = m_.freqGhz.empty() ? 20.0 : m_.freqGhz.back();
+        p.drawText(QRectF(sb.left(), sb.bottom() + 2, 56, 14), Qt::AlignLeft, QString("%1 GHz").arg(f0, 0, 'f', 1));
+        p.drawText(QRectF(sb.right() - 60, sb.bottom() + 2, 60, 14), Qt::AlignRight, QString("%1 GHz").arg(f1, 0, 'f', 1));
         if (!m_.s21DbTrace.empty()) {
             QPainterPath s21;
             for (size_t i = 0; i < m_.s21DbTrace.size(); ++i) {
@@ -828,15 +901,16 @@ void SiEyeAnalyzerWidget::recompute() {
         m_.s11Trace = tsS11_;
         m_.s21DbTrace = tsS21Db_;
     }
+    const QString dSign = (m_.delayDeltaPs >= 0.0) ? QStringLiteral("+") : QString();
     summaryLabel_->setText(
         QString("<b>Source:</b> %1  |  <b>UI:</b> %2 ps  |  <b>Pre Eye:</b> %3 mV / %4 ps  |  <b>Post-%5 Eye:</b> %6 mV / %7 ps  |  "
-                "<b>TIE p-p:</b> %8 ps  |  <b>Delay Delta:</b> +%9 ps  |  <b>Mask Hits:</b> %10")
+                "<b>TIE p-p:</b> %8 ps  |  <b>Delay Delta:</b> %9%10 ps  |  <b>Mask Hits:</b> %11")
             .arg(dataSource_)
             .arg(m_.uiPs, 0, 'f', 1)
             .arg(m_.preEyeHeightMv, 0, 'f', 0).arg(m_.preEyeWidthPs, 0, 'f', 1)
             .arg(p_.enablePostRc ? "RC" : "C")
             .arg(m_.postEyeHeightMv, 0, 'f', 0).arg(m_.postEyeWidthPs, 0, 'f', 1)
-            .arg(m_.postTiePpPs, 0, 'f', 1).arg(m_.delayDeltaPs, 0, 'f', 1).arg(m_.postMaskHits));
+            .arg(m_.postTiePpPs, 0, 'f', 1).arg(dSign).arg(m_.delayDeltaPs, 0, 'f', 1).arg(m_.postMaskHits));
     eyeCanvas_->update();
     pexCanvas_->update();
     tdrCanvas_->update();

@@ -1240,7 +1240,15 @@ bool AdeExplorer::runPlan() {
 
 QString AdeExplorer::yield() const { return yield_->text(); }
 
-void AdeExplorer::select(const QString& history) { history_->setCurrentText(history); }
+void AdeExplorer::select(const QString& history) {
+    if (!history.isEmpty() && history_->findText(history) < 0) {
+        loading_ = true;
+        history_->addItem(history);
+        loading_ = false;
+    }
+    history_->setCurrentText(history);
+    showSummary(history);
+}
 
 void AdeExplorer::showSummary(const QString& history) {
     summary_->setRowCount(0);

@@ -173,7 +173,7 @@ void Scene::build(Session& session, const std::function<QJsonObject()>& wireNets
                                 i["name"].toString(), i["params"].toObject()));
         if (i.contains("matched")) {
             Item& it = items_.back();
-            it.geometry.texts.push_back({QPointF(it.box.center().x(), std::max(it.box.top(), it.box.bottom()) + 10), "matched with " + i["matched"].toString(), "lowerCenter", Role::Annotate});
+            it.geometry.texts.push_back({QPointF(it.box.center().x(), std::max(it.box.top(), it.box.bottom()) + 28), "matched with " + i["matched"].toString(), "lowerCenter", Role::Annotate});
             if (i.contains("not_drawable")) it.geometry.texts.push_back({it.geometry.texts.back().at + QPointF(0, kTextHeight + 5), "not drawable yet: see Check", "lowerCenter", Role::Marker});
         }
         if (const QJsonObject* mo = master(session, m.value(0), m.value(1), m.value(2)))

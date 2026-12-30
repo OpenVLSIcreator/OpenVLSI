@@ -661,6 +661,10 @@ void addTestCommands(Registry& r) {
                    if (a.contains("pass_pattern")) cfg.passPattern = s(a, "pass_pattern");
                    cfg.results = impl.results.string();
                    cfg.platform = s(impl.record, "platform");
+                   if (const int chains = impl.record["scan_chains"].toInt()) {
+                       cfg.atRest.push_back("scan_enable_0");
+                       for (int k = 0; k < chains; ++k) cfg.atRest.push_back("scan_in_" + std::to_string(k));
+                   }
                    cfg.dut = s(a, "dut");
                    cfg.timeLimitNs = period * 1e6;
                    cfg.corner = corner;

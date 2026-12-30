@@ -130,8 +130,8 @@ WaveformViewer::WaveformViewer(Session& session, const QString& run, QWidget* pa
     setCentralWidget(central);
 
     auto* traces = new QDockWidget("Traces", this);
-    list_->setMinimumHeight(32);
-    list_->setMaximumHeight(44);
+    list_->setMinimumHeight(88);
+    list_->setMaximumHeight(160);
     traces->setWidget(list_);
     traces->setFeatures(QDockWidget::NoDockWidgetFeatures);
     addDockWidget(Qt::LeftDockWidgetArea, traces);

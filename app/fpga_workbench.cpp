@@ -178,38 +178,44 @@ protected:
         p.setPen(QColor("#2c374e"));
         p.drawRoundedRect(r, 8, 8);
 
-        const int cur = st_.fsmState % 5;
+        const bool liveVcd = !st_.vcdFsmTitle.isEmpty();
+        const QStringList labels = (liveVcd && st_.liveFsmNames.size() >= 2)
+                                       ? st_.liveFsmNames
+                                       : QStringList{"IDLE", "AW_ADDR", "W_DATA", "W_LAST", "B_RESP"};
+        const int nStates = std::clamp(static_cast<int>(labels.size()), 2, 6);
+        const int cur = std::abs(st_.fsmState) % nStates;
         const double cy = r.center().y() + 8;
-        const double dx = (r.width() - 80) / 5.0;
-        std::array<QPointF, 5> centers;
-        for (int i = 0; i < 5; ++i)
+        const double dx = (r.width() - 80) / double(nStates);
+        std::vector<QPointF> centers(static_cast<size_t>(nStates));
+        for (int i = 0; i < nStates; ++i)
             centers[static_cast<size_t>(i)] = QPointF(r.left() + 40 + (i + 0.5) * dx, cy);
 
         // Transition arrows
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i + 1 < nStates; ++i) {
             const bool activeEdge = (i == cur);
             p.setPen(QPen(activeEdge ? QColor("#00e5ff") : QColor("#4d6285"), activeEdge ? 2.4 : 1.4));
             p.drawLine(centers[static_cast<size_t>(i)] + QPointF(40, 0),
                        centers[static_cast<size_t>(i + 1)] - QPointF(40, 0));
         }
-        // Return arc B_RESP -> IDLE
-        p.setPen(QPen(cur == 4 ? QColor("#00e5ff") : QColor("#4d6285"), cur == 4 ? 2.2 : 1.2, Qt::DashLine));
-        p.drawArc(QRectF(centers[0].x(), cy - 58, centers[4].x() - centers[0].x(), 54), 0, 180 * 16);
+        // Return arc last -> first
+        p.setPen(QPen(cur == nStates - 1 ? QColor("#00e5ff") : QColor("#4d6285"), cur == nStates - 1 ? 2.2 : 1.2, Qt::DashLine));
+        p.drawArc(QRectF(centers[0].x(), cy - 58, centers[static_cast<size_t>(nStates - 1)].x() - centers[0].x(), 54), 0, 180 * 16);
 
         // State bubbles
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < nStates; ++i) {
             const bool active = (i == cur);
             p.setBrush(active ? QColor("#00b4d8") : QColor("#1c2638"));
             p.setPen(QPen(active ? QColor("#ffffff") : QColor("#5d7599"), active ? 2.4 : 1.2));
             p.drawEllipse(centers[static_cast<size_t>(i)], 40, 22);
             p.setPen(active ? QColor("#0a1018") : QColor("#dce6f7"));
             p.drawText(QRectF(centers[static_cast<size_t>(i)].x() - 38, centers[static_cast<size_t>(i)].y() - 10, 76, 20),
-                       Qt::AlignCenter, kAxiFsmNames[static_cast<size_t>(i)]);
+                       Qt::AlignCenter, labels[i]);
         }
         p.setPen(QColor("#dce6f7"));
+        const QString title = liveVcd ? QStringLiteral("Live RTL VCD FSM (%1)").arg(st_.vcdFsmTitle)
+                                      : QStringLiteral("Demo FSM (AXI4 Write Burst Master — load a .vcd to inspect your RTL)");
         p.drawText(QRectF(r.left() + 12, r.top() + 8, r.width() - 24, 18),
-                   QString("Glass-Box Live Animated FSM (AXI4 Write Burst Master)  |  Active State: %1  |  Cycle %2")
-                       .arg(kAxiFsmNames[static_cast<size_t>(cur)]).arg(st_.cycle));
+                   QString("%1  |  Active State: %2  |  Cycle %3").arg(title, labels[cur]).arg(st_.cycle));
     }
 
 private:
@@ -673,6 +679,12 @@ bool FpgaWorkbenchWidget::loadVcdTrace(const QString& vcdPath, QString* errorOut
         for (int c = 0; c < tr.rows[r].size() && c < tr.signalHeaders.size(); ++c)
             pipeTable_->setItem(static_cast<int>(r), c, new QTableWidgetItem(tr.rows[r][c]));
     }
+    st_.vcdFsmTitle = QFileInfo(vcdPath).fileName();
+    st_.liveFsmNames.clear();
+    int maxStateSeen = 3;
+    for (int s : tr.fsmStates) maxStateSeen = std::max(maxStateSeen, s);
+    const int nLive = std::clamp(maxStateSeen + 1, 2, 6);
+    for (int i = 0; i < nLive; ++i) st_.liveFsmNames << QString("S%1").arg(i);
     if (!tr.fsmStates.empty()) st_.fsmState = tr.fsmStates.back();
     if (!tr.ledTrace.empty()) st_.leds = tr.ledTrace.back();
     st_.uartLog += QStringLiteral("[VCD] %1\n").arg(tr.summary);

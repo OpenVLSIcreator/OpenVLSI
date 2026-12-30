@@ -1841,9 +1841,11 @@ void addUiCommands(Session& session, Shell& shell) {
              if (!drc.isEmpty() || !lvs.isEmpty()) w->loadReports(drc, lvs);
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Physical Verification Workbench");
-             hydratePanel(w, session, *sh);
+             if (drc.isEmpty() && lvs.isEmpty()) hydratePanel(w, session, *sh);
              w->resize(700, 320);
              w->show();
+             w->raise();
+             w->activateWindow();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_power_integrity", "Opens the power-integrity / EM / thermal reliability budget panel.",
@@ -1854,9 +1856,11 @@ void addUiCommands(Session& session, Shell& shell) {
              if (!report.isEmpty()) w->loadIrReport(report);
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Power Integrity & EM");
-             hydratePanel(w, session, *sh);
+             if (report.isEmpty()) hydratePanel(w, session, *sh);
              w->resize(760, 320);
              w->show();
+             w->raise();
+             w->activateWindow();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_timing_budget", "Opens the hierarchical timing budgeting and closure panel.",
@@ -1990,6 +1994,8 @@ void addUiCommands(Session& session, Shell& shell) {
              hydratePanel(w, session, *sh);
              w->resize(600, 320);
              w->show();
+             w->raise();
+             w->activateWindow();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_script_search", "Opens the script editor and searchable API command browser.",

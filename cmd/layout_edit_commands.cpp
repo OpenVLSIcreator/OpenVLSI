@@ -292,7 +292,8 @@ void addLayoutEditCommands(Registry& r) {
 
     r.add({"layout_instance_add", "Places a master in a layout view; returns the instance's id. A placement that would make a cell contain itself is refused.",
            object({{"library", kLib}, {"cell", kCell}, {"master", param("string", "the master cell")}, {"at", param("array", "where, [x, y] in database units")}},
-                  {{"view", kView}, {"masterLibrary", param("string", "the master's library, when not this one")}, {"masterView", param("string", "the master's view")},
+                  {{"view", kView}, {"masterLibrary", param("string", "the master's library, when not this one")}, {"master_library", param("string", "alias for masterLibrary")},
+                   {"masterView", param("string", "the master's view")}, {"master_view", param("string", "alias for masterView")},
                    {"angle", param("number", "degrees counter-clockwise: 0, 90, 180 or 270")}, {"mirrorX", param("boolean", "mirrored about the x axis first")},
                    {"cols", param("integer", "array columns")}, {"rows", param("integer", "array rows")},
                    {"colStep", param("array", "column pitch, [dx, dy]")}, {"rowStep", param("array", "row pitch, [dx, dy]")}}),
@@ -301,9 +302,11 @@ void addLayoutEditCommands(Registry& r) {
                const std::string cell = str(a, "cell"), view = viewOf(a);
                needLayoutView(l, cell, view);
                oadb::LayoutInstance i;
-               i.lib = a.contains("masterLibrary") ? str(a, "masterLibrary") : "";
+               i.lib = a.contains("masterLibrary") ? str(a, "masterLibrary")
+                                                   : (a.contains("master_library") ? str(a, "master_library") : "");
                i.cell = str(a, "master");
-               i.view = a.contains("masterView") ? str(a, "masterView") : "";
+               i.view = a.contains("masterView") ? str(a, "masterView")
+                                                 : (a.contains("master_view") ? str(a, "master_view") : "");
                i.at = pointOf(a["at"]);
                i.angle = a["angle"].toDouble(0);
                if (i.angle != 0 && i.angle != 90 && i.angle != 180 && i.angle != 270) throw std::invalid_argument("an instance's angle is 0, 90, 180 or 270");
