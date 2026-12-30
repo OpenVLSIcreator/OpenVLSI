@@ -59,6 +59,7 @@
 #include "app/python_hooks.h"
 #include "app/fpga_workbench.h"
 #include "app/manual_soc_workbench.h"
+#include "app/workspace_live_context.h"
 #include "app/layout_3d_view.h"
 #include "app/physics_visualizer.h"
 #include "app/query_panel.h"
@@ -1198,10 +1199,11 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_clock_lcm", "Opens the cross-domain clock relationship view on a shared LCM time axis.",
          cmd::object({}, {{"graph", cmd::param("object", "ClockGraphModel schema v1 JSON")}, {"launch", cmd::param("string", "launch domain")}, {"capture", cmd::param("string", "capture domain")}}),
-         [sh](cmd::Context&, const QJsonObject& a) {
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new ClockLcmView();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Cross-Domain Clock LCM Axis");
+             hydratePanel(w, session, *sh);
              if (a.contains("graph")) {
                  auto* m = new ClockGraphModel();
                  QString err;
@@ -1259,10 +1261,11 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_testbench_summary", "Opens the ADE-shaped testbench summary window; optionally loads a schema v1 TestbenchConfig JSON.",
          cmd::object({}, {{"config", cmd::param("object", "TestbenchConfig JSON")}}),
-         [sh](cmd::Context&, const QJsonObject& a) {
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new TestbenchSummaryWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Testbench Summary");
+             hydratePanel(w, session, *sh);
              if (a.contains("config")) {
                  TestbenchConfig cfg;
                  QString err;
@@ -1275,17 +1278,18 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_flow_gates", "Opens the flow Gate/Checker table and step provenance browser.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new FlowGatesWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Flow Gates & Provenance");
+             hydratePanel(w, session, *sh);
              w->resize(980, 620);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"calc_meas", "Runs a shared MDL-style measurement script (param, macro, meas, if, foreach, autostop) using sim::evaluate().",
          cmd::object({{"script", cmd::param("string", "measurement script lines")}}, {}),
-         [](cmd::Context&, const QJsonObject& a) {
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              sim::Lookup lk = [](const std::string& k, const std::string& n) -> sim::Wave {
                  throw std::runtime_error("no simulation results loaded for " + k + "(" + n + ")");
              };
@@ -1294,126 +1298,138 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_corner_perf", "Opens the corner analysis and performance-measurements window.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new CornerPerfWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Corner Performance Measurements");
+             hydratePanel(w, session, *sh);
              w->resize(920, 560);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_optimizer", "Opens the circuit optimizer window (Goals & Variables with Initial/Prev/Current).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new OptimizerPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Circuit Optimizer");
+             hydratePanel(w, session, *sh);
              w->resize(880, 520);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_static_erc", "Opens the CVC-class voltage-aware transistor static ERC matrix viewer.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new StaticErcWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Static ERC Matrix");
+             hydratePanel(w, session, *sh);
              w->resize(860, 480);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_issue_browser", "Opens the unified Error / Message / Waiver Browser (DRC/LVS/ERC/STA/CDC/flow).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new IssueBrowserWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Issue & Waiver Browser");
+             hydratePanel(w, session, *sh);
              w->resize(920, 520);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_power_intent", "Opens the low-power UPF intent editor and Power State Table (PST) viewer.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PowerIntentWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Power Intent & PST");
+             hydratePanel(w, session, *sh);
              w->resize(840, 480);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_user_tables", "Opens the reusable User Tables viewer/exporter.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new UserTablesWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("User Tables");
+             hydratePanel(w, session, *sh);
              w->resize(820, 460);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_query_panel", "Opens the attribute Query Panel and Attribute Group Manager.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new QueryPanelWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Query Panel");
+             hydratePanel(w, session, *sh);
              w->resize(800, 440);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_wave_table", "Opens the tabular waveform readout window.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new WaveTableWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Waveform Table");
+             hydratePanel(w, session, *sh);
              w->resize(760, 440);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_trace_info", "Opens the Trace Info statistics and RF circle assistant.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new TraceInfoWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Trace Info");
+             hydratePanel(w, session, *sh);
              w->resize(420, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"wave_file_inspect", "Detects waveform format (VCD, FST, GHW, raw) and reads metadata headers.",
          cmd::object({{"path", cmd::param("string", "waveform file path")}}, {}),
-         [](cmd::Context&, const QJsonObject& a) {
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              const flow::WaveFileInfo info = flow::inspectWaveFile(a.value("path").toString());
              return QJsonValue(info.toJson());
          }});
     add({"ui_path_compare", "Opens the recalculated (PBA) vs normal (GBA) timing path comparison table.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PathCompareWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Path Comparison (GBA vs PBA)");
+             hydratePanel(w, session, *sh);
              w->resize(760, 420);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_path_delay_profile", "Opens the cell vs net path delay stacked profile widget.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PathDelayProfileWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Path Delay Profile");
+             hydratePanel(w, session, *sh);
              w->resize(640, 260);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_metric_histogram", "Opens the non-slack timing metric histogram widget (slew, cap, fanout, levels).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new MetricHistogramWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Metric Histogram");
+             hydratePanel(w, session, *sh);
              w->resize(560, 240);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1455,10 +1471,11 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_upf_violations", "Opens the low-power UPF violation browser and diagnostics tab (optional PowerIntentModel schema v1 JSON).",
          cmd::object({}, {{"model", cmd::param("object", "optional PowerIntentModel schema v1 JSON")}}),
-         [sh](cmd::Context&, const QJsonObject& a) {
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new UpfCheckerWindow();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Low-Power Rule Checker");
+             hydratePanel(w, session, *sh);
              if (a.contains("model")) {
                  PowerIntentModel m;
                  QString err;
@@ -1471,50 +1488,55 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_upf_analyze", "Opens the connectivity-scoped low-power analyze dialog (Level Shifter / Always On).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new UpfAnalyzeWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Low-Power Connectivity Analyze");
+             hydratePanel(w, session, *sh);
              w->resize(620, 400);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_channel_congestion", "Opens the what-if channel congestion and hierarchy push/pop explorer.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new ChannelCongestionWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("What-If Channel Congestion");
+             hydratePanel(w, session, *sh);
              w->resize(700, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_flylines", "Opens the flylines toggle panel (net connections, path analyzer, data flow, register trace, clock trunk).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new FlylinesPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Flylines");
+             hydratePanel(w, session, *sh);
              w->resize(460, 260);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_fault_overlay", "Opens the schematic DRC violation and fault overlay panel (show-named, show-block, hide buffers).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new FaultOverlayPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Schematic Fault Overlay");
+             hydratePanel(w, session, *sh);
              w->resize(580, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_pg_pattern", "Opens the PG pattern viewer and UPF intent diagram panel.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PgPatternDiagramWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("PG Pattern & UPF Intent");
+             hydratePanel(w, session, *sh);
              w->resize(760, 420);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1532,20 +1554,22 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_design_assistant", "Opens the guided task / design assistant step checklist.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new DesignAssistantWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Design Assistant");
+             hydratePanel(w, session, *sh);
              w->resize(460, 420);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_object_inspector", "Opens the object-kind-adaptive property inspector (path, instance, net).",
          cmd::object({}, {{"kind", cmd::param("string", "path, instance, or net")}}),
-         [sh](cmd::Context&, const QJsonObject& a) {
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new ObjectInspectorWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Object Property Inspector");
+             hydratePanel(w, session, *sh);
              const QString k = a.value("kind").toString("instance");
              if (k == "path") w->setObject(InspectObjectKind::Path, {});
              else if (k == "net") w->setObject(InspectObjectKind::Net, {});
@@ -1556,20 +1580,22 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_timing_driver", "Opens the Timing Analysis Driver path table window.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new TimingDriverWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Timing Analysis Driver");
+             hydratePanel(w, session, *sh);
              w->resize(880, 440);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_cdc_views", "Opens the clock domains tree and crossing analysis views.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new ClockCrossingViewsWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Clock & Crossing Views");
+             hydratePanel(w, session, *sh);
              w->resize(820, 440);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1591,10 +1617,11 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_hierarchy_browser", "Opens the hierarchy browser, name filter, and topological pin constraints table.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new HierarchyBrowserWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Hierarchy Browser");
+             hydratePanel(w, session, *sh);
              w->resize(760, 440);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1611,30 +1638,33 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_voltage_areas", "Opens the voltage areas / power domains stacking and overlap checker.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new VoltageAreasWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Voltage Areas");
+             hydratePanel(w, session, *sh);
              w->resize(680, 340);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_eco_buffer", "Opens the manual ECO buffer picker and keep-out legality checker.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new EcoBufferWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Manual ECO Buffer");
+             hydratePanel(w, session, *sh);
              w->resize(520, 260);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_lp_cells", "Opens the low-power cell kit catalog (level shifter, isolation, retention, always-on, power switch).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new LowPowerCellsWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Low-Power Cell Kit");
+             hydratePanel(w, session, *sh);
              w->resize(660, 340);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1651,90 +1681,99 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_power_diagram", "Opens the power-intent diagram widget with SVG export.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PowerDiagramWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Power-Intent Diagram");
+             hydratePanel(w, session, *sh);
              w->resize(720, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_scan_dft_view", "Opens the scan/DFT chain visualization panel.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new ScanDftViewWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Scan / DFT View");
+             hydratePanel(w, session, *sh);
              w->resize(700, 340);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_txn_analyzer", "Opens the transaction / message analyzer spreadsheet.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new TxnAnalyzerWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Transaction Analyzer");
+             hydratePanel(w, session, *sh);
              w->resize(760, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_power_debug", "Opens the power-aware debug cockpit (domains, states, UPF source).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PowerDebugWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Power-Aware Debug");
+             hydratePanel(w, session, *sh);
              w->resize(880, 480);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_lint_cockpit", "Opens the lint cockpit rule organizer.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new LintCockpitWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Lint Cockpit");
+             hydratePanel(w, session, *sh);
              w->resize(840, 420);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_equiv_managers", "Opens the equivalence debug Gate Manager (paired Golden/Revised trees).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new EquivGateManagerWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Equivalence Gate Manager");
+             hydratePanel(w, session, *sh);
              w->resize(820, 420);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_three_dic", "Opens the 3D-IC stacking, passivation keep-outs, and cross-die TSV link view.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new ThreeDicWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("3D-IC Stacking & Keep-Outs");
+             hydratePanel(w, session, *sh);
              w->resize(720, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_retiming_view", "Opens the retiming and boundary optimization summary view.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new RetimingViewWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Retiming & Boundary Opt");
+             hydratePanel(w, session, *sh);
              w->resize(700, 340);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_local_drc", "Opens the shift-left local DRC panel (dirty region, layer scope, early short check).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new LocalDrcPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Shift-Left Local DRC");
+             hydratePanel(w, session, *sh);
              w->resize(680, 320);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1751,10 +1790,11 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_rf_kit_check", "Opens the kit-driven BiCMOS / RF PDK kit validator panel.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new RfKitCheckPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("BiCMOS / RF PDK Kit Checks");
+             hydratePanel(w, session, *sh);
              w->resize(640, 300);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1771,20 +1811,22 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_rule_deck", "Opens the DRC rule-deck editor and equivalence diff checker.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new RuleDeckPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Rule Deck Editor & Diff");
+             hydratePanel(w, session, *sh);
              w->resize(680, 360);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_bus_alias", "Opens the hierarchical schematic bus alias expander panel.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new BusAliasPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Bus Alias Manager");
+             hydratePanel(w, session, *sh);
              w->resize(640, 320);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1792,87 +1834,95 @@ void addUiCommands(Session& session, Shell& shell) {
     add({"ui_phys_verify_wb", "Opens the physical verification workbench summary (DRC/LVS/extraction/MPT/antenna).",
          cmd::object({}, {{"drc_report", cmd::param("string", "Optional path to a KLayout DRC report file.")},
                           {"lvs_report", cmd::param("string", "Optional path to a KLayout LVS report file.")}}),
-         [sh](cmd::Context&, const QJsonObject& args) {
+         [sh, &session](cmd::Context&, const QJsonObject& args) {
              auto* w = new PhysVerifyWorkbench();
              const QString drc = args.value("drc_report").toString();
              const QString lvs = args.value("lvs_report").toString();
              if (!drc.isEmpty() || !lvs.isEmpty()) w->loadReports(drc, lvs);
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Physical Verification Workbench");
+             hydratePanel(w, session, *sh);
              w->resize(700, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_power_integrity", "Opens the power-integrity / EM / thermal reliability budget panel.",
          cmd::object({}, {{"report", cmd::param("string", "Optional path to a JSON or CSV IR/EM/thermal rail report.")}}),
-         [sh](cmd::Context&, const QJsonObject& args) {
+         [sh, &session](cmd::Context&, const QJsonObject& args) {
              auto* w = new PowerIntegrityPanel();
              const QString report = args.value("report").toString();
              if (!report.isEmpty()) w->loadIrReport(report);
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Power Integrity & EM");
+             hydratePanel(w, session, *sh);
              w->resize(760, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_timing_budget", "Opens the hierarchical timing budgeting and closure panel.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new TimingBudgetWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Hierarchical Timing Budgets");
+             hydratePanel(w, session, *sh);
              w->resize(700, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_script_parity", "Opens the scripting API parity extension registry.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new ScriptParityPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Scripting Extension Registry");
+             hydratePanel(w, session, *sh);
              w->resize(640, 300);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_eco_workbench", "Opens the ECO workbench comparing original vs modified netlists.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new EcoWorkbenchWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("ECO Workbench");
+             hydratePanel(w, session, *sh);
              w->resize(720, 340);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_atpg_workbench", "Opens the ATPG workbench (DRC, ATPG, Fault Sim, Diagnosis, coverage).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new AtpgWorkbenchWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("ATPG Workbench");
+             hydratePanel(w, session, *sh);
              w->resize(700, 340);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_rtl_debug_cockpit", "Opens the RTL debug cockpit (hierarchy, source, messages, schema mode).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new RtlDebugCockpitWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("RTL Debug Cockpit");
+             hydratePanel(w, session, *sh);
              w->resize(900, 520);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_si_delay", "Opens the SI and waveform-aware delay calculation panel (EWM toggle).",
          cmd::object({}, {{"spef", cmd::param("string", "Optional path to a SPEF file with coupling capacitances.")}}),
-         [sh](cmd::Context&, const QJsonObject& args) {
+         [sh, &session](cmd::Context&, const QJsonObject& args) {
              auto* w = new SiDelayPanel();
              const QString spef = args.value("spef").toString();
              if (!spef.isEmpty()) w->loadSpef(spef);
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("SI & Waveform-Aware Delay");
+             hydratePanel(w, session, *sh);
              w->resize(680, 320);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1889,82 +1939,90 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_func_safety", "Opens the functional safety and technology library verification panel.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new FuncSafetyPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Functional Safety Verification");
+             hydratePanel(w, session, *sh);
              w->resize(660, 300);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_verif_manager", "Opens the verification management cockpit (regression sessions and pass rate).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new VerifManagerWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Verification Management Cockpit");
+             hydratePanel(w, session, *sh);
              w->resize(700, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_exploration_form", "Opens the sweep exploration and Monte Carlo variation-block form.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new ExplorationFormWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Exploration & Variations");
+             hydratePanel(w, session, *sh);
              w->resize(620, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_python_hooks", "Opens the Python-first API and automation hooks registry.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PythonHooksPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Python API Hooks");
+             hydratePanel(w, session, *sh);
              w->resize(660, 300);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_analog_assist", "Opens the custom schematic analog assist panel (live ERC and schematic diff).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new AnalogAssistPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Analog Schematic Assist");
+             hydratePanel(w, session, *sh);
              w->resize(600, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_script_search", "Opens the script editor and searchable API command browser.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new ScriptSearchWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Script Editor & Command Search");
+             hydratePanel(w, session, *sh);
              w->resize(700, 400);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_vplan", "Opens the verification plan (vPlan) hierarchy and trend tracking panel.",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new VplanWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Verification Plan (vPlan)");
+             hydratePanel(w, session, *sh);
              w->resize(660, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_rf_em_codesign", "Opens the RF / high-speed / EM co-design setup panel.",
          cmd::object({}, {{"touchstone", cmd::param("string", "Optional path to a Touchstone .sNp S-parameter file.")}}),
-         [sh](cmd::Context&, const QJsonObject& args) {
+         [sh, &session](cmd::Context&, const QJsonObject& args) {
              auto* w = new RfEmCodesignWidget();
              const QString ts = args.value("touchstone").toString();
              if (!ts.isEmpty()) w->loadTouchstone(ts);
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("RF / EM Co-Design");
+             hydratePanel(w, session, *sh);
              w->resize(520, 260);
              w->show();
              return QJsonValue(w->stateJson());

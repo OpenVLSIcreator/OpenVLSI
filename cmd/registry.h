@@ -89,6 +89,7 @@ void addLayoutCommands(Registry& r);      // layout_import_gds, layout_export_gd
 void addVerifierCommands(Registry& r);    // verifier_setup_get/set, verifier_requirement_add/remove, verifier_map, verifier_check
 void addLayoutEditCommands(Registry& r);  // layout_shape_add, ..., layout_pcell_mos, layout_generate, layout_connectivity
 void addRtlCommands(Registry& r);         // rtl_design_set/get/list/remove, rtl_lint, rtl_read, rtl_write
+void addWorkflowCommands(Registry& r);    // workflow_templates, workflow_validate, workflow_run
 void addSignoffCommands(Registry& r);     // timing_analyze, timing_report, power_analyze, power_report, power_map, flow_artifacts
 // A DRC's or LVS's record (run.json) says which drawing it was of by SHA-256: of the layout as exportGds writes it whole, or as LVS is given it (its black
 // boxes as abstracts, no fill) with the netlist it is held to. This is what LVS would be given now; reference: the schematic view, or "cdl"

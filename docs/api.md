@@ -5291,6 +5291,28 @@ Writes a cell's behaviour in Verilog-A: the text of a veriloga view, made if nee
 | `source` | string | yes | the text: `include "disciplines.vams", then one module |
 | `view` | string |  | the veriloga view (default veriloga) |
 
+### `workflow_run`
+
+Executes a custom modular JSON workflow step-by-step against the active workspace with ${var} substitution, manual_only automation guards (skipping kind=='auto' steps when policy=='manual_only'), and optional JSON report export.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `reportFile` | string |  | Optional file path to write the structured JSON workflow execution report. |
+| `vars` | object |  | Optional variable overrides merged into workflow.vars. |
+| `workflow` | object | yes | Workflow spec {name, policy, vars, steps:[...]} |
+
+### `workflow_templates`
+
+Returns extensible, modular chip-design workflow blueprints (full_custom_analog_ams, manual_soc_verify_only, hybrid_mixed_signal_soc) that can be customized and executed via workflow_run.
+
+### `workflow_validate`
+
+Validates a custom modular workflow JSON specification (checking step IDs, dependencies, registered commands, and manual_only/hybrid/auto policy).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `workflow` | object | yes | Workflow spec {name, policy, vars, steps:[{id, kind, command, arguments, depends_on, on_error}]} |
+
 ### `workspace_libraries`
 
 Lists the workspace's libraries.

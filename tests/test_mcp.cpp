@@ -79,7 +79,8 @@ int main() {
                           << req(2, "tools/call", {{"name", "library_create"}, {"arguments", QJsonObject{{"library", "analog"}, {"path", "analog.oalib"}}}}).toStdString() << "\n"
                           << req(3, "tools/call", {{"name", "cell_create"}, {"arguments", QJsonObject{{"library", "analog"}, {"cell", "opamp"}}}}).toStdString() << "\n"
                           << req(4, "tools/call", {{"name", "view_create"}, {"arguments", QJsonObject{{"library", "analog"}, {"cell", "opamp"}, {"view", "schematic"}, {"type", "schematic"}}}}).toStdString() << "\n"
-                          << req(5, "tools/call", {{"name", "analog_lib_install"}, {"arguments", QJsonObject{}}}).toStdString() << "\n";
+                          << req(5, "tools/call", {{"name", "analog_lib_install"}, {"arguments", QJsonObject{}}}).toStdString() << "\n"
+                          << req(6, "tools/call", {{"name", "workflow_templates"}, {"arguments", QJsonObject{}}}).toStdString() << "\n";
         const std::string run = std::string("'") + OPENVLSI_MCP_EXE + "' --workspace '" + ws.string() + "' < '" + in.string() + "' > '" + out.string() + "'";
         const int rc = std::system(run.c_str());
         std::ifstream replies(out);
@@ -91,8 +92,8 @@ int main() {
         const auto views = w.library("analog").views("opamp");
         const auto libs = w.libraries();
         const bool hasAnalogLib = std::find(libs.begin(), libs.end(), "analogLib") != libs.end();
-        check(rc == 0 && lines == 5 && errors == 0 && views.size() == 1 && views[0].type == "schematic" && hasAnalogLib,
-              "openvlsi-mcp over stdio: 5 replies (including analog_lib_install), and both libraries are on disk");
+        check(rc == 0 && lines == 6 && errors == 0 && views.size() == 1 && views[0].type == "schematic" && hasAnalogLib,
+              "openvlsi-mcp over stdio: 6 replies (including analog_lib_install & workflow_templates), and both libraries are on disk");
         check(std::system((std::string("'") + OPENVLSI_MCP_EXE + "' 2>/dev/null").c_str()) != 0, "openvlsi-mcp without --workspace is an error");
     }
 
