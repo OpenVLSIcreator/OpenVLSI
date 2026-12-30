@@ -182,8 +182,8 @@ protected:
         for (int i = 0; i < 4; ++i) {
             const bool activeEdge = (i == cur);
             p.setPen(QPen(activeEdge ? QColor("#00e5ff") : QColor("#4d6285"), activeEdge ? 2.4 : 1.4));
-            p.drawLine(centers[static_cast<size_t>(i)] + QPointF(30, 0),
-                       centers[static_cast<size_t>(i + 1)] - QPointF(30, 0));
+            p.drawLine(centers[static_cast<size_t>(i)] + QPointF(40, 0),
+                       centers[static_cast<size_t>(i + 1)] - QPointF(40, 0));
         }
         // Return arc B_RESP -> IDLE
         p.setPen(QPen(cur == 4 ? QColor("#00e5ff") : QColor("#4d6285"), cur == 4 ? 2.2 : 1.2, Qt::DashLine));
@@ -194,9 +194,9 @@ protected:
             const bool active = (i == cur);
             p.setBrush(active ? QColor("#00b4d8") : QColor("#1c2638"));
             p.setPen(QPen(active ? QColor("#ffffff") : QColor("#5d7599"), active ? 2.4 : 1.2));
-            p.drawEllipse(centers[static_cast<size_t>(i)], 28, 22);
+            p.drawEllipse(centers[static_cast<size_t>(i)], 40, 22);
             p.setPen(active ? QColor("#0a1018") : QColor("#dce6f7"));
-            p.drawText(QRectF(centers[static_cast<size_t>(i)].x() - 32, centers[static_cast<size_t>(i)].y() - 10, 64, 20),
+            p.drawText(QRectF(centers[static_cast<size_t>(i)].x() - 38, centers[static_cast<size_t>(i)].y() - 10, 76, 20),
                        Qt::AlignCenter, kAxiFsmNames[static_cast<size_t>(i)]);
         }
         p.setPen(QColor("#dce6f7"));
@@ -410,17 +410,20 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     boardTab->addWidget(uartBox_);
     boardTab->setStretchFactor(0, 3);
     boardTab->setStretchFactor(1, 1);
-    tabs_->addTab(boardTab, "Virtual FPGA Board & UART");
+    tabs_->addTab(boardTab, "Virtual FPGA Board && UART");
 
     // Tab 1: Glass-Box FSM + 5-Stage Pipeline Trace
     auto* gbTab = new QSplitter(Qt::Vertical, tabs_);
     fsmCanvas_ = new FsmGlassBoxCanvas(st_, gbTab);
     pipeTable_ = new QTableWidget(0, 7, gbTab);
     pipeTable_->setHorizontalHeaderLabels({"Cycle", "IF", "ID", "EX", "MEM", "WB", "Glass-Box Hazard / Forward"});
-    pipeTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    pipeTable_->verticalHeader()->setVisible(false);
+    for (int col = 0; col < 6; ++col)
+        pipeTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
+    pipeTable_->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
     gbTab->addWidget(fsmCanvas_);
     gbTab->addWidget(pipeTable_);
-    tabs_->addTab(gbTab, "Glass-Box FSM & Pipeline Trace");
+    tabs_->addTab(gbTab, "Glass-Box FSM && Pipeline Trace");
 
     // Tab 2: Real FPGA Export (Arty S7-25 / Open-Source ECP5)
     auto* expTab = new QWidget(tabs_);
@@ -428,7 +431,7 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     auto* expRow = new QHBoxLayout;
     targetBox_ = new QComboBox(expTab);
     targetBox_->addItems({"Digilent Arty S7-25 (xc7s25csga324-1 / Vivado)", "Lattice ECP5 ULX3S (Open-Source Yosys + nextpnr)"});
-    auto* expBtn = new QPushButton("Export FPGA Constraints & Bitstream Script…", expTab);
+    auto* expBtn = new QPushButton("Export FPGA Constraints && Bitstream Script…", expTab);
     expRow->addWidget(new QLabel("Target Board:"));
     expRow->addWidget(targetBox_);
     expRow->addWidget(expBtn);
@@ -438,7 +441,7 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     exportStatus_->setWordWrap(true);
     expLay->addWidget(exportStatus_);
     expLay->addStretch(1);
-    tabs_->addTab(expTab, "FPGA Target & Bitstream Export");
+    tabs_->addTab(expTab, "FPGA Target && Bitstream Export");
 
     root->addWidget(tabs_, 1);
 

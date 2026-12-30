@@ -76,6 +76,23 @@ def run_verilator_lint(rtl_dir):
     return True
 
 
+def run_yosys_synth(rtl_dir):
+    yosys = shutil.which("yosys")
+    if not yosys:
+        print("  [SKIP] yosys not on PATH; skipping RTL synthesis check")
+        return True
+    files = sorted(os.path.join(rtl_dir, f) for f in os.listdir(rtl_dir) if f.endswith(".sv"))
+    script = "read_verilog -sv " + " ".join(files) + "; synth -top open_m1_top; stat"
+    r = subprocess.run([yosys, "-q", "-p", script], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"  [FAIL] yosys synth failed on open_m1_top:\n{r.stderr}\n{r.stdout}")
+        return False
+    cells = [ln.strip() for ln in r.stdout.splitlines() if "Number of cells:" in ln]
+    summary = cells[-1] if cells else "synthesized cleanly"
+    print(f"  [PASS] yosys synth -top open_m1_top ({summary})")
+    return True
+
+
 def main():
     # 1. NPU INT8 GEMM golden verification
     A = [[1, 2, 3, 4], [-1, 0, 2, -2], [3, -1, 1, 0], [0, 4, -2, 1]]
@@ -102,9 +119,10 @@ def main():
     assert y_vid == [40, 0, 0, 0], f"Video DCT mismatch: {y_vid}"
     print(f"  [PASS] Video 4-pt integer DCT DC energy compaction = {y_vid}")
 
-    # 5. Lint all clean-room RTL modules with Verilator if installed
+    # 5. Lint and synthesize all clean-room RTL modules with Verilator & Yosys if installed
     rtl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rtl")
     assert run_verilator_lint(rtl_dir)
+    assert run_yosys_synth(rtl_dir)
     print("PASS: open_m1_soc golden verification")
 
 

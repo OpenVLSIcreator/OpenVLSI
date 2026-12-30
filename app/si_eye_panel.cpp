@@ -456,8 +456,8 @@ SiEyeAnalyzerWidget::SiEyeAnalyzerWidget(QWidget* parent) : QWidget(parent) {
     smithCanvas_ = new SmithChartCanvas(m_, tabs_);
     tabs_->addTab(eyeCanvas_, "Eye Diagram (Pre vs Post-PEX)");
     tabs_->addTab(pexCanvas_, "Pre- vs Post-Layout Transient");
-    tabs_->addTab(tdrCanvas_, "TDR Impedance & Crosstalk");
-    tabs_->addTab(smithCanvas_, "Smith Chart & S21");
+    tabs_->addTab(tdrCanvas_, "TDR Impedance && Crosstalk");
+    tabs_->addTab(smithCanvas_, "Smith Chart && S21");
     root->addWidget(tabs_, 1);
 
     auto trig = [this]() { recompute(); };

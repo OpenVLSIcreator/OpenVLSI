@@ -740,7 +740,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     fieldTab->addWidget(capTable_);
     fieldTab->setStretchFactor(0, 3);
     fieldTab->setStretchFactor(1, 2);
-    tabs_->addTab(fieldTab, "A-A' E-Field & MoM Parasitics");
+    tabs_->addTab(fieldTab, "A-A' E-Field && MoM Parasitics");
 
     // Tab 2: 2.5D / 3D Packaging & HBM Interposer
     auto* pkgTab = new QWidget(tabs_);
@@ -762,7 +762,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     pkgLay->addLayout(pkgBar);
     pkgCanvas_ = new Packaging3DCanvas(pkgMode_, pkgCutOpen_, pkgExplode_, pkgTab);
     pkgLay->addWidget(pkgCanvas_, 1);
-    tabs_->addTab(pkgTab, "2.5D / 3D HBM & Interposer");
+    tabs_->addTab(pkgTab, "2.5D / 3D HBM && Interposer");
 
     // Tab 3: Full-Wave 3D EM Export (Gmsh + AWS Palace)
     auto* emTab = new QWidget(tabs_);

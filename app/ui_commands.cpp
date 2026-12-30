@@ -1987,9 +1987,14 @@ void addUiCommands(Session& session, Shell& shell) {
              {"npuDim", cmd::param("integer", "PPACT NPU systolic array dimension N (4..64).")},
              {"gpuCores", cmd::param("integer", "PPACT GPU shader core count (1..16).")},
              {"clockGhz", cmd::param("number", "PPACT clock frequency [GHz].")},
-             {"memBwGbs", cmd::param("number", "PPACT unified memory bandwidth [GB/s].")}
+             {"memBwGbs", cmd::param("number", "PPACT unified memory bandwidth [GB/s].")},
+             {"visible", cmd::param("boolean", "Show (default true) or hide the visualizer window.")}
          }),
          [sh, physVis](cmd::Context&, const QJsonObject& args) {
+             if (args.contains("visible") && !args.value("visible").toBool(true)) {
+                 if (*physVis) physVis->data()->hide();
+                 return QJsonValue(QJsonObject{{"open", false}});
+             }
              if (!*physVis) {
                  auto* w = new PhysicsVisualizerWidget(sh);
                  w->setWindowFlag(Qt::Window, true);
@@ -2054,9 +2059,14 @@ void addUiCommands(Session& session, Shell& shell) {
              {"tab", cmd::param("integer", "Active tab: 0=3D Stackup, 1=A-A' E-Field, 2=2.5D/3D HBM, 3=Palace EM Export.")},
              {"explode", cmd::param("number", "Z explode factor (0.0..1.0).")},
              {"cutPos", cmd::param("number", "Cross-section A-A' cut position (0.0..1.0).")},
-             {"pkgMode", cmd::param("integer", "3D-IC packaging mode: 0=BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV, 3=3D Hybrid Bond.")}
+             {"pkgMode", cmd::param("integer", "3D-IC packaging mode: 0=BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV, 3=3D Hybrid Bond.")},
+             {"visible", cmd::param("boolean", "Show (default true) or hide the visualizer window.")}
          }),
          [sh, layout3d](cmd::Context& c, const QJsonObject& args) {
+             if (args.contains("visible") && !args.value("visible").toBool(true)) {
+                 if (*layout3d) layout3d->data()->hide();
+                 return QJsonValue(QJsonObject{{"open", false}});
+             }
              if (!*layout3d) {
                  auto* w = new Layout3DWidget(sh);
                  w->setWindowFlag(Qt::Window, true);
@@ -2102,9 +2112,14 @@ void addUiCommands(Session& session, Shell& shell) {
              {"pexCapFf", cmd::param("number", "Post-layout PEX extra capacitance [fF].")},
              {"pexResOhm", cmd::param("number", "Post-layout PEX extra resistance [Ohm].")},
              {"crosstalkPct", cmd::param("number", "Coupled-line aggressor crosstalk [%].")},
-             {"enablePostRc", cmd::param("boolean", "true=Post-RC PEX, false=Post-C only.")}
+             {"enablePostRc", cmd::param("boolean", "true=Post-RC PEX, false=Post-C only.")},
+             {"visible", cmd::param("boolean", "Show (default true) or hide the analyzer window.")}
          }),
          [sh, siEye](cmd::Context&, const QJsonObject& args) {
+             if (args.contains("visible") && !args.value("visible").toBool(true)) {
+                 if (*siEye) siEye->data()->hide();
+                 return QJsonValue(QJsonObject{{"open", false}});
+             }
              if (!*siEye) {
                  auto* w = new SiEyeAnalyzerWidget(sh);
                  w->setWindowFlag(Qt::Window, true);
@@ -2149,9 +2164,14 @@ void addUiCommands(Session& session, Shell& shell) {
              {"switches", cmd::param("integer", "4-bit switch state (0..15).")},
              {"buttons", cmd::param("integer", "4-bit pushbutton state (0..15).")},
              {"demoProgram", cmd::param("integer", "0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile.")},
-             {"stepCycles", cmd::param("integer", "Number of clock cycles to step.")}
+             {"stepCycles", cmd::param("integer", "Number of clock cycles to step.")},
+             {"visible", cmd::param("boolean", "Show (default true) or hide the workbench window.")}
          }),
          [sh, fpgaWb](cmd::Context&, const QJsonObject& args) {
+             if (args.contains("visible") && !args.value("visible").toBool(true)) {
+                 if (*fpgaWb) fpgaWb->data()->hide();
+                 return QJsonValue(QJsonObject{{"open", false}});
+             }
              if (!*fpgaWb) {
                  auto* w = new FpgaWorkbenchWidget(sh);
                  w->setWindowFlag(Qt::Window, true);

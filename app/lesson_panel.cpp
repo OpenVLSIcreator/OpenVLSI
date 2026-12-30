@@ -47,6 +47,10 @@ protected:
     }
 };
 
+QString noMnemonic(QString s) {
+    return s.replace('&', "&&");
+}
+
 // **bold**, `code` and [[word]] or [[word|as written]], as the labels show them
 QString html(const QString& marked) {
     QString t = marked.toHtmlEscaped();
@@ -81,7 +85,7 @@ QString inWords(const QJsonArray& places) {
 LessonPanel::LessonPanel(Session& session, QWidget* window) : QWidget(window), session_(session), lessons_(session), window_(window), follow_(new QTimer(this)) {
     setObjectName("lessons");
     setAttribute(Qt::WA_StyledBackground);
-    setMinimumWidth(300);
+    setMinimumWidth(360);
     setAccessibleName("Learn");
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
@@ -136,6 +140,7 @@ QLabel* LessonPanel::text(const QString& marked, QWidget* parent, const char* ro
     auto* l = new QLabel(html(marked), parent);
     l->setTextFormat(Qt::RichText);
     l->setWordWrap(true);
+    l->setMinimumWidth(0);
     l->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
     l->setFocusPolicy(marked.contains("[[") || marked.contains("(https://") ? Qt::StrongFocus : Qt::ClickFocus);
     l->setOpenExternalLinks(false);
@@ -153,7 +158,7 @@ QLabel* LessonPanel::text(const QString& marked, QWidget* parent, const char* ro
 }
 
 QPushButton* LessonPanel::link(const QString& text, const char* api, QWidget* parent, std::function<void()> press) {
-    auto* b = new QPushButton(text, parent);
+    auto* b = new QPushButton(noMnemonic(text), parent);
     b->setObjectName("linkButton");
     b->setProperty("api", api);
     b->setCursor(Qt::PointingHandCursor);
@@ -194,20 +199,22 @@ QWidget* LessonPanel::listPage() {
     filterRow->setSpacing(4);
     const std::pair<QString, QString> tracks[] = {
         {"", "All"},
-        {"foundations", "Foundations"},
+        {"foundations", "Core"},
         {"soc_capstone", "M1 SoC"},
-        {"treespice_grad", "TreeSPICE Grad"}
+        {"treespice_grad", "Grad"}
     };
     for (const auto& [tid, label] : tracks) {
         auto* b = new QPushButton(label, page);
         b->setProperty("api", "lesson_list");
         b->setCheckable(true);
         b->setChecked(trackFilter_ == tid);
+        b->setMinimumWidth(0);
+        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         connect(b, &QPushButton::clicked, this, [this, tid = tid] {
             trackFilter_ = tid;
             render();
         });
-        filterRow->addWidget(b);
+        filterRow->addWidget(b, 1);
     }
     column->addLayout(filterRow);
 
@@ -228,7 +235,9 @@ QWidget* LessonPanel::listPage() {
         auto* open = link(name, "lesson_start", page, [this, id] { act("lesson_start", {{"lesson", id}}); });
         open->setProperty("focusKey", "lesson:" + id);
         open->setAccessibleDescription(l["about"].toString());
-        column->addWidget(open, 0, Qt::AlignLeft);
+        open->setToolTip(name);
+        open->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        column->addWidget(open);
         QStringList meta;
         if (track == "soc_capstone") meta << "M1-Class SoC";
         else if (track == "treespice_grad") meta << "TreeSPICE Grad";
@@ -278,18 +287,19 @@ QWidget* LessonPanel::stepsPage(const QJsonObject& state) {
     for (int k = 0; k < steps.size(); ++k) {
         const QString name = steps[k].toString(), mark = k < at ? "✓\u2002" : QString("%1\u2002").arg(k + 1);
         if (k != shown) {
-            auto* row = new QPushButton(mark + name, page);
+            auto* row = new QPushButton(noMnemonic(mark + name), page);
             row->setObjectName("lessonStep");
             row->setProperty("api", "lesson_step");
             row->setProperty("focusKey", QString("step:%1").arg(k));
             row->setAccessibleName(QString("Step %1, %2%3").arg(k + 1).arg(name, k < at ? ", done" : ""));
             row->setToolTip(name);
+            row->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
             connect(row, &QPushButton::clicked, this, [this, k] { act("lesson_step", {{"step", k}}); });
             column->addWidget(row);
             continue;
         }
         column->addSpacing(8);
-        QLabel* head = text("**" + mark + name.toHtmlEscaped() + "**", page);
+        QLabel* head = text("**" + mark + name + "**", page);
         head->setProperty("role", "step");
         column->addWidget(head);
         column->addSpacing(2);
@@ -342,7 +352,9 @@ QWidget* LessonPanel::stepsPage(const QJsonObject& state) {
                     quizPicked_ = ci;
                     render();
                 });
-                column->addWidget(cb, 0, Qt::AlignLeft);
+                cb->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+                cb->setToolTip(choices[ci].toString());
+                column->addWidget(cb);
             }
             if (quizPicked_ >= 0) {
                 const bool ok = (quizPicked_ == ans);
@@ -388,12 +400,12 @@ QWidget* LessonPanel::stepsPage(const QJsonObject& state) {
         for (int k = 0; k + 1 < all.size(); ++k)
             if (all[k].toObject()["lesson"] == state["lesson"]) {
                 const QJsonObject next = all[k + 1].toObject();
-                auto* b = new QPushButton("Next: " + next["title"].toString(), page);
-                b->setProperty("api", "lesson_start");
+                auto* b = link("Next: " + next["title"].toString(), "lesson_start", page, [this, next] { act("lesson_start", {{"lesson", next["lesson"]}}); });
                 b->setProperty("focusKey", "next");
-                connect(b, &QPushButton::clicked, this, [this, next] { act("lesson_start", {{"lesson", next["lesson"]}}); });
+                b->setToolTip(next["title"].toString());
+                b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
                 column->addSpacing(6);
-                column->addWidget(b, 0, Qt::AlignLeft);
+                column->addWidget(b);
             }
         column->addSpacing(10);
     }

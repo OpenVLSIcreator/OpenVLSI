@@ -862,7 +862,7 @@ PhysicsVisualizerWidget::PhysicsVisualizerWidget(QWidget* parent) : QWidget(pare
     root->setSpacing(8);
 
     // Top control bar for device parameters
-    auto* ctrlBox = new QGroupBox(QStringLiteral("Device Architecture & Bias"), this);
+    auto* ctrlBox = new QGroupBox(QStringLiteral("Device Architecture && Bias"), this);
     auto* grid = new QGridLayout(ctrlBox);
     archBox_ = new QComboBox(ctrlBox);
     archBox_->addItems({
@@ -905,8 +905,8 @@ PhysicsVisualizerWidget::PhysicsVisualizerWidget(QWidget* parent) : QWidget(pare
     bandCanvas_  = new BandDiagramCanvas(dev_, metrics_, tabs_);
     ivCanvas_    = new IvCvCanvas(dev_, metrics_, tabs_);
     tabs_->addTab(crossCanvas_, QStringLiteral("Device Cross-Section"));
-    tabs_->addTab(bandCanvas_,  QStringLiteral("Energy Bands & DIBL"));
-    tabs_->addTab(ivCanvas_,    QStringLiteral("I-V, gm/Id & C-V"));
+    tabs_->addTab(bandCanvas_,  QStringLiteral("Energy Bands && DIBL"));
+    tabs_->addTab(ivCanvas_,    QStringLiteral("I-V, gm/Id && C-V"));
 
     // Tab 4: 8-step CMOS Fabrication Process Flow
     auto* procTab = new QWidget(tabs_);

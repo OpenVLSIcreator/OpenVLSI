@@ -192,6 +192,7 @@ Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, O
 | `stepCycles` | integer |  | Number of clock cycles to step. |
 | `switches` | integer |  | 4-bit switch state (0..15). |
 | `tab` | integer |  | Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export. |
+| `visible` | boolean |  | Show (default true) or hide the workbench window. |
 
 ### `ui_func_safety`
 
@@ -268,6 +269,7 @@ Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasi
 | `preset` | integer |  | Preset structure: 0=M1-M3 Crossing, 1=Spiral Inductor, 2=MOM Cap, 3=Diff Microstrip. |
 | `tab` | integer |  | Active tab: 0=3D Stackup, 1=A-A' E-Field, 2=2.5D/3D HBM, 3=Palace EM Export. |
 | `view` | string |  | Optional layout view name (default: layout). |
+| `visible` | boolean |  | Show (default true) or hide the visualizer window. |
 
 ### `ui_layout_chrome`
 
@@ -383,6 +385,7 @@ Opens and configures the interactive Semiconductor Device, Process & SoC PPACT P
 | `vbs` | number |  | Body-source voltage [V]. |
 | `vds` | number |  | Drain-source voltage [V]. |
 | `vgs` | number |  | Gate-source voltage [V]. |
+| `visible` | boolean |  | Show (default true) or hide the visualizer window. |
 
 ### `ui_pixel`
 
@@ -528,6 +531,7 @@ Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Imp
 | `pexCapFf` | number |  | Post-layout PEX extra capacitance [fF]. |
 | `pexResOhm` | number |  | Post-layout PEX extra resistance [Ohm]. |
 | `tab` | integer |  | Active tab: 0=Eye Diagram, 1=Pre vs Post PEX, 2=TDR & Crosstalk, 3=Smith Chart. |
+| `visible` | boolean |  | Show (default true) or hide the analyzer window. |
 
 ### `ui_sim_launcher`
 
