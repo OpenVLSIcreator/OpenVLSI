@@ -70,22 +70,26 @@ function initPhysicsLab() {
     const L = L_nm * 1e-9;
     const tox = tox_nm * 1e-9;
     const cox = (EPS_0 * EPS_OX) / tox;
-    const mu0 = 0.045 * Math.pow(300 / tempK, 1.5); // m^2/V-s
+    const mu0 = 0.035 * Math.pow(300 / tempK, 1.5); // m^2/V-s (350 cm^2/V-s)
     const vt = (K_B * tempK) / Q_E;
     const nIdeality = 1.32;
-    const lambda = 0.04 + 12e-9 / L;
-    const vdsatCap = 0.65 * (L / 130e-9) + 0.12;
-    const vovEff = nIdeality * vt * Math.log(1 + Math.exp((vgs - vth) / (nIdeality * vt)));
+    const lambda = 0.05 + 10e-9 / L;
+    const theta = 1.1; // vertical-field mobility degradation (1/V)
+    const vovRaw = (vgs - vth) / (nIdeality * vt);
+    // Smooth log-exp overdrive (valid across subthreshold, moderate, and strong inversion)
+    const logTerm = vovRaw > 30 ? vovRaw : Math.log(1 + Math.exp(vovRaw));
+    const vovEff = nIdeality * vt * logTerm;
+    const vdsatCap = 0.55 * (L / 130e-9) + 0.12;
     const vdsSat = Math.min(vovEff, vdsatCap);
-    const k = mu0 * cox * (W / L);
+    const muEff = mu0 / (1 + theta * Math.max(0, vovEff));
+    const k = muEff * cox * (W / L);
     let id;
     if (vds <= vdsSat) {
       id = k * (vovEff * vds - 0.5 * vds * vds) * (1 + lambda * vds);
     } else {
       id = k * (vovEff * vdsSat - 0.5 * vdsSat * vdsSat) * (1 + lambda * vds);
     }
-    const subFloor = 1e-12 * (W / L) * Math.exp((vgs - vth) / (nIdeality * vt)) * (1 - Math.exp(-vds / vt));
-    return Math.max(id, subFloor, 1e-14);
+    return Math.max(id, 1e-14);
   };
 
   const render = () => {
