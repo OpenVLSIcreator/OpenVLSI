@@ -1,0 +1,86 @@
+{
+  "treespice": "build/acutesim_engine/treespice",
+  "ngspice": "ngspice-47 (KLU)",
+  "benchmarks": {
+    "opamp_ac": {
+      "treespice": {
+        "rc": 0,
+        "s": 0.0133,
+        "aol_db": 96.0225,
+        "ugbw_hz": 54509200.0
+      },
+      "ngspice": {
+        "rc": 0,
+        "s": 0.0318,
+        "aol_db": 96.0225,
+        "ugbw_hz": 54463574.8
+      }
+    },
+    "opamp_tran": {
+      "treespice": {
+        "rc": 0,
+        "s": 0.0083,
+        "t_rise_s": 1.27659e-08,
+        "v_final_v": 1.1
+      },
+      "ngspice": {
+        "rc": 0,
+        "s": 0.0126,
+        "t_rise_s": 1.2767e-08,
+        "v_final_v": 1.1
+      }
+    },
+    "ring_osc_15": {
+      "treespice": {
+        "rc": 0,
+        "s": 0.6399,
+        "period_ns": 0.5718
+      },
+      "ngspice": {
+        "rc": 0,
+        "s": 0.0421,
+        "period_ns": 0.5821
+      }
+    },
+    "rc_mesh_64x64_tran": {
+      "nodes": 4096,
+      "treespice": {
+        "rc": 0,
+        "s": 0.2155,
+        "vcorner_v": 1.70822
+      },
+      "ngspice": {
+        "rc": 0,
+        "s": 1.8077,
+        "vcorner_v": 1.70822
+      },
+      "speedup_ts_over_ng": 8.39
+    },
+    "rc_mesh_128x128_tran": {
+      "nodes": 16384,
+      "treespice": {
+        "rc": 0,
+        "s": 0.9105,
+        "vcorner_v": 1.6893
+      },
+      "ngspice": {
+        "rc": 0,
+        "s": 25.8838,
+        "vcorner_v": 1.6893
+      },
+      "speedup_ts_over_ng": 28.43
+    },
+    "rf_harmonic_balance": {
+      "treespice": {
+        "rc": 0,
+        "s": 0.4865,
+        "supported": true
+      },
+      "ngspice": {
+        "rc": 1,
+        "s": 0.0119,
+        "supported": false
+      }
+    }
+  }
+}

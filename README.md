@@ -20,6 +20,15 @@ Integrated Yosys, OpenROAD, OpenSTA, OpenRCX, KLayout, Icarus Verilog, and Veril
 |---|---|---|
 | ![Digital RTL-to-GDSII flow view](docs/images/digital_flow.png) | ![Icarus Verilog 4-state simulation waveforms](docs/images/digital_waveforms.png) | ![Verilator RTL coverage report](docs/images/digital_coverage.png) |
 
+### Tiny Tapeout SkyWater 130nm Reference Design
+Full `1x1` Tiny Tapeout tile (`161.0 x 111.52 um`, `sky130hd`, zero `met5`) for a 4-tap programmable signed 8-bit folded FIR filter + 1st-order sigma-delta PDM DAC (`tt_um_openvlsi_mac_dsp`), with reproducible side-by-side comparisons against standalone Verilator/Icarus/ORFS CLIs and `TreeSPICE` vs `ngspice-47 (KLU)` benchmarks. See [examples/tt_um_openvlsi_dsp/README.md](examples/tt_um_openvlsi_dsp/README.md).
+
+Verified SkyWater 130nm `1x1` results: 1,203 active cells (`62.71%` util), `+9.742 ns` crosstalk setup slack (`97.47 MHz` `Fmax`), `0` FEOL+BEOL DRC violations, `465/465` LVS device match, `0` ERC violations, `4/4` formal proofs, `114/114` RTL-vs-routed formal equivalence, and `19/19` `tinytapeout-sky130` shuttle checklist items `met` (`SHA256SUMS` 15/15 OK).
+
+| Routed SkyWater 130nm `1x1` Tile (`161.0 x 111.52 um`) | Tiny Tapeout Sky130 Shuttle Checklist (`Ready to hand in`) |
+|---|---|
+| ![Routed SkyWater 130nm 1x1 Tiny Tapeout tile](docs/images/tt_sky130_layout.png) | ![Tiny Tapeout SkyWater 130 checklist passing](docs/images/tt_sky130_ship_it.png) |
+
 ### Mixed-Signal & Manual Mode
 Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automated PnR for hand placement, routing, guard-ring insertion, and live DRC/ratsnest inspection. Includes a reusable JSON workflow engine (`workflow_templates`, `workflow_validate`, `workflow_run`) that enforces `manual_only` guards and exports structured run reports, plus hierarchical GDSII assembly.
 

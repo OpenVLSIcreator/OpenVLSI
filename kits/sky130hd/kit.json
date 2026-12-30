@@ -32,7 +32,8 @@
       {"name": "met4", "gds": "71/20", "color": "#dcd146"},
       {"name": "via4", "gds": "71/44", "color": "#ffffcc"},
       {"name": "met5", "gds": "72/20", "color": "#ffb060"},
-      {"name": "prBoundary", "gds": "235/4", "color": "#9900e6", "about": "a cell's outline"}
+      {"name": "prBoundary", "gds": "235/4", "color": "#9900e6", "about": "a cell's outline"},
+      {"name": "stdcell_outline", "gds": "236/0", "color": "#808080", "about": "SkyWater sky130_fd_sc_hd cell outline marker"}
     ],
     "metals": [
       {"layer": "li1", "min_width_um": 0.17, "min_space_um": 0.17, "min_area_um2": 0.0561, "height_um": 0.9361, "thickness_um": 0.1},

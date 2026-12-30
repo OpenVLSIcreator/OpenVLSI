@@ -1,0 +1,264 @@
+{
+    "broken": [
+    ],
+    "draft": false,
+    "layout_sha256": "9136227c3a5f820b18c18f6f02f719f0f3012a9aa8688d71c856a7a8546e1872",
+    "lines": [
+        {
+            "found": "by your word: Targeting next Tiny Tapeout SkyWater 130 shuttle (TTSKY27a, 1x1 tile 161.0 x 111.52 um).",
+            "id": "run",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "Tiny Tapeout: its runs and their days",
+                "url": "https://tinytapeout.com/chips/"
+            },
+            "state": "met",
+            "title": "Which run is open, and until which day?"
+        },
+        {
+            "found": "tt_um_openvlsi_mac_dsp",
+            "id": "name",
+            "note": "With your GitHub name in it, it is yours alone.",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "ttsky-verilog-template: info.yaml",
+                "url": "https://github.com/TinyTapeout/ttsky-verilog-template/blob/main/info.yaml"
+            },
+            "state": "met",
+            "title": "One top cell, tt_um_ and a name no one else has"
+        },
+        {
+            "found": "exactly 1x1, 161 x 111.52 um",
+            "id": "size",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "tt-support-tools: what its check looks at",
+                "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/precheck.py"
+            },
+            "state": "met",
+            "title": "Exactly the tiles taken, from the origin"
+        },
+        {
+            "found": "all 8",
+            "id": "ports",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "ttihp-verilog-template: src/project.v",
+                "url": "https://github.com/TinyTapeout/ttihp-verilog-template/blob/main/src/project.v"
+            },
+            "state": "met",
+            "title": "The shuttle's ports, all of them"
+        },
+        {
+            "found": "by your word: Generated as an exact 161.0 x 111.52 um 1x1 sky130hd tile without met5; drop src/, info.yaml, and docs/info.md into ttsky-verilog-template for shuttle frame integration.",
+            "id": "frame",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "tt-support-tools: what its check looks at",
+                "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/precheck.py"
+            },
+            "state": "met",
+            "title": "Pins and supplies where the shuttle's frame has them"
+        },
+        {
+            "found": "clean: the flow's own check",
+            "id": "drc",
+            "note": "The shuttle checks with Magic and with KLayout, front and back end apart: the deck here is one of several.",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "tt-support-tools: what its check looks at",
+                "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/precheck.py"
+            },
+            "state": "met",
+            "title": "Design rules"
+        },
+        {
+            "found": "matched, 465 devices, 1754 nets: the flow's own",
+            "id": "lvs",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work",
+                "url": ""
+            },
+            "state": "met",
+            "title": "Layout matches schematic (LVS)"
+        },
+        {
+            "found": "none",
+            "id": "erc",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work",
+                "url": ""
+            },
+            "state": "met",
+            "title": "No electrical finding (ERC)"
+        },
+        {
+            "found": "no net, by the router's check",
+            "id": "antenna",
+            "required": false,
+            "source": {
+                "read": "2026-12-26",
+                "title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work",
+                "url": ""
+            },
+            "state": "met",
+            "title": "Antenna rules"
+        },
+        {
+            "found": "38 layers, all of them known",
+            "id": "layers",
+            "note": "The top metal is the shuttle's own power grid.",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "tt-support-tools: the layers it takes and refuses",
+                "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/tech_data.py"
+            },
+            "state": "met",
+            "title": "No layer the shuttle does not take"
+        },
+        {
+            "found": "setup slack 9.742 ns, hold 0.454 ns at worst, at typ",
+            "id": "timing",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work",
+                "url": ""
+            },
+            "state": "met",
+            "title": "Timing met at every corner"
+        },
+        {
+            "found": "by your word: Local OpenVLSI DRC/LVS/ERC/timing/layer checks clean; ready for GitHub Actions precheck inside ttsky-verilog-template.",
+            "id": "precheck",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "tt-support-tools: what its check looks at",
+                "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/precheck.py"
+            },
+            "state": "met",
+            "title": "The shuttle's own check is green on your repository"
+        },
+        {
+            "found": "OpenVLSI 4-Tap Programmable FIR + Sigma-Delta DAC",
+            "id": "title",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "ttsky-verilog-template: info.yaml",
+                "url": "https://github.com/TinyTapeout/ttsky-verilog-template/blob/main/info.yaml"
+            },
+            "state": "met",
+            "title": "Its title"
+        },
+        {
+            "found": "OpenVLSIcreator",
+            "id": "authors",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "ttsky-verilog-template: info.yaml",
+                "url": "https://github.com/TinyTapeout/ttsky-verilog-template/blob/main/info.yaml"
+            },
+            "state": "met",
+            "title": "Who made it"
+        },
+        {
+            "found": "4-tap programmable signed 8-bit folded FIR filter with saturating MAC and 1st-order sigma…",
+            "id": "description",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "ttsky-verilog-template: info.yaml",
+                "url": "https://github.com/TinyTapeout/ttsky-verilog-template/blob/main/info.yaml"
+            },
+            "state": "met",
+            "title": "What it does, in one line"
+        },
+        {
+            "found": "Verilog",
+            "id": "language",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "Tiny Tapeout: questions and answers",
+                "url": "https://tinytapeout.com/faq/"
+            },
+            "state": "met",
+            "title": "The language it is written in"
+        },
+        {
+            "found": "Four signed 8-bit filter taps reset to [+64,+64,+64,+64] (moving average) and update at r…",
+            "id": "how_it_works",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "Tiny Tapeout: questions and answers",
+                "url": "https://tinytapeout.com/faq/"
+            },
+            "state": "met",
+            "title": "How it works"
+        },
+        {
+            "found": "Assert rst_n=0 for 3 cycles, release rst_n=1, drive signed samples on ui_in with uio_in[3…",
+            "id": "how_to_test",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "Tiny Tapeout: questions and answers",
+                "url": "https://tinytapeout.com/faq/"
+            },
+            "state": "met",
+            "title": "How to test it"
+        },
+        {
+            "found": "24 said",
+            "id": "pins",
+            "note": "Those not used stay blank.",
+            "required": true,
+            "source": {
+                "read": "2026-12-26",
+                "title": "ttsky-verilog-template: info.yaml",
+                "url": "https://github.com/TinyTapeout/ttsky-verilog-template/blob/main/info.yaml"
+            },
+            "state": "met",
+            "title": "What the pins are for: ui[0] to ui[7], uo[0] to uo[7], uio[0] to uio[7]"
+        }
+    ],
+    "made": "2026-12-30",
+    "missing": [
+    ],
+    "pins": [
+        "clk",
+        "ena",
+        "rst_n",
+        "ui_in",
+        "uio_in",
+        "uio_oe",
+        "uio_out",
+        "uo_out",
+        "scan_enable_0",
+        "scan_in_0",
+        "scan_out_0",
+        "VDD",
+        "VSS"
+    ],
+    "process": "sky130hd",
+    "ready": true,
+    "run": "tt_um_openvlsi_mac_dsp/run.1",
+    "shuttle": "tinytapeout-sky130",
+    "title": "Tiny Tapeout on SkyWater 130",
+    "top": "tt_um_openvlsi_mac_dsp"
+}
