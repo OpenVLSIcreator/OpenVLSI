@@ -68,10 +68,14 @@ public:
 
     void lesson(const QJsonObject& json) {
         const kit::Reader l(json, "", problems_);
-        known(l, {"title", "about", "minutes", "order", "library", "process", "design", "needs", "names", "drawings", "words", "setup", "steps"});
+        known(l, {"title", "about", "minutes", "order", "track", "level", "model_tier", "prereqs", "library", "process", "design", "needs", "names", "drawings", "words", "setup", "steps"});
         said(l, "title"), said(l, "about");
         l.required("minutes", 1);
         l.number("order", 0);
+        l.text("track");
+        l.text("level");
+        l.text("model_tier");
+        l.texts("prereqs");
         for (const char* key : {"library", "design"}) {
             static const QRegularExpression good("^[A-Za-z][A-Za-z0-9_]*$");
             if ((key == std::string("library") || l.has(key)) && !good.match(QString::fromStdString(l.requiredText(key))).hasMatch()) l.problem(key, "is a name of letters, digits and _, and starts with a letter");
@@ -100,8 +104,36 @@ public:
         if (!l.has("steps")) l.problem("steps", "is missing");
         else if (steps.empty() && json.value("steps").isArray()) l.problem("steps", "has none");
         for (const auto& s : steps) {
-            known(s, {"title", "do", "why", "look", "view", "show", "done", "run"});
+            known(s, {"title", "do", "why", "look", "industry", "math", "hints", "quiz", "golden", "view", "show", "done", "run"});
             for (const char* key : {"title", "do", "why", "look"}) said(s, key);
+            if (s.has("industry")) said(s, "industry");
+            if (s.has("math")) said(s, "math");
+            if (s.has("hints")) {
+                const auto hs = s.texts("hints");
+                for (const auto& h : hs) {
+                    const QString qh = QString::fromStdString(h);
+                    for (auto it = marked().globalMatch(qh); it.hasNext();)
+                        if (const QString w = it.next().captured(1); !words_.contains(w))
+                            s.problem("hints", "marks [[" + w.toStdString() + "]], which no words explain (words here, or words.json)");
+                }
+            }
+            if (s.has("quiz")) {
+                const kit::Reader q = s.object("quiz");
+                known(q, {"question", "choices", "answer", "explain"});
+                said(q, "question");
+                const auto ch = q.texts("choices");
+                if (ch.size() < 2) q.problem("choices", "needs at least 2 choices");
+                q.required("answer", 0);
+                said(q, "explain");
+            }
+            if (s.has("golden")) {
+                const kit::Reader g = s.object("golden");
+                known(g, {"formula", "expected", "tolerance_pct", "unit"});
+                g.requiredText("formula");
+                g.required("expected", 0);
+                g.number("tolerance_pct", 5.0);
+                g.text("unit");
+            }
             if (s.has("view")) view(s, "view");
             const auto show = s.rows("show");
             if (show.empty()) s.problem("show", "is missing: where in the window the step is done");
@@ -365,7 +397,10 @@ QJsonArray Lessons::list() const {
     const QJsonObject kept = object(object(QJsonDocument::fromJson(QSettings().value(kKept).toByteArray()).object()).value(session_.workspaceFile()));
     for (const Lesson& l : all()) {
         const int count = l.json.value("steps").toArray().size(), step = kept.value(l.id).toInt(-1);
-        out.append(QJsonObject{{"lesson", l.id}, {"title", l.json.value("title").toString(l.id)}, {"about", l.json.value("about").toString()}, {"minutes", l.json.value("minutes")}, {"where", l.where}, {"file", l.file},
+        out.append(QJsonObject{{"lesson", l.id}, {"title", l.json.value("title").toString(l.id)}, {"about", l.json.value("about").toString()}, {"minutes", l.json.value("minutes")},
+                               {"track", l.json.value("track").toString("foundations")}, {"level", l.json.value("level").toString("undergrad")},
+                               {"model_tier", l.json.value("model_tier").toString()}, {"prereqs", l.json.value("prereqs").toArray()},
+                               {"where", l.where}, {"file", l.file},
                                {"steps", count}, {"step", std::max(step, 0)}, {"begun", step >= 0}, {"done", count > 0 && step >= count}, {"problems", QJsonArray::fromStringList(l.problems)}});
     }
     return out;
@@ -797,9 +832,41 @@ QJsonObject Lessons::state() const {
     for (int j = 0; j < k; ++j) before << uses(j);
     QJsonObject fresh;
     for (const QString& w : uses(k)) if (!before.contains(w)) fresh.insert(w, all.value(w));
-    out["now"] = QJsonObject{{"index", k}, {"title", s.value("title")}, {"do", filled(s.value("do"))}, {"why", s.value("why")}, {"look", s.value("look")}, {"words", fresh}, {"ticked", k < step_}, {"ahead", k > step_}};
+    QJsonObject nowObj{{"index", k}, {"title", s.value("title")}, {"do", filled(s.value("do"))}, {"why", s.value("why")}, {"look", s.value("look")}, {"words", fresh}, {"ticked", k < step_}, {"ahead", k > step_}};
+    if (s.contains("industry")) nowObj["industry"] = s.value("industry");
+    if (s.contains("math")) nowObj["math"] = s.value("math");
+    if (s.contains("hints")) nowObj["hints"] = s.value("hints");
+    if (s.contains("quiz")) nowObj["quiz"] = s.value("quiz");
+    if (s.contains("golden")) nowObj["golden"] = s.value("golden");
+    out["track"] = now_.json.value("track").toString("foundations");
+    out["level"] = now_.json.value("level").toString("undergrad");
+    if (now_.json.contains("model_tier")) out["model_tier"] = now_.json.value("model_tier");
+    out["now"] = nowObj;
     if (k == step_) out["not_yet"] = not_;
     return out;
+}
+
+QJsonObject Lessons::exportProgress() const {
+    const QJsonObject allKept = QJsonDocument::fromJson(QSettings().value(kKept).toByteArray()).object();
+    const QJsonObject here = object(allKept.value(session_.workspaceFile()));
+    return QJsonObject{{"version", 1}, {"workspace", session_.workspaceFile()}, {"progress", here}};
+}
+
+QJsonObject Lessons::importProgress(const QJsonObject& snapshot) {
+    const QJsonObject prog = object(snapshot.value("progress"));
+    QJsonObject allKept = QJsonDocument::fromJson(QSettings().value(kKept).toByteArray()).object();
+    QJsonObject here = object(allKept.value(session_.workspaceFile()));
+    int imported = 0;
+    for (auto it = prog.begin(); it != prog.end(); ++it) {
+        if (it.value().isDouble()) {
+            here.insert(it.key(), it.value().toInt());
+            ++imported;
+        }
+    }
+    allKept.insert(session_.workspaceFile(), here);
+    QSettings().setValue(kKept, QJsonDocument(allKept).toJson(QJsonDocument::Compact));
+    emit changed();
+    return QJsonObject{{"imported", imported}, {"progress", here}};
 }
 
 }  // namespace app

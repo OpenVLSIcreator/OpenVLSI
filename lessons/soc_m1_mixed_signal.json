@@ -1,0 +1,109 @@
+{
+  "title": "M1-class SoC mixed-signal: PLL filter & SAR DAC",
+  "about": "Design two essential mixed-signal building blocks of an SoC by hand: a 2nd-order [[PLL]] charge-pump loop filter and a binary-weighted [[SAR ADC]] capacitive DAC stage.",
+  "minutes": 20,
+  "order": 11,
+  "track": "soc_capstone",
+  "level": "capstone",
+  "model_tier": "Analog / Mixed-Signal + TreeSPICE",
+  "library": "lesson_soc_m1_ms",
+  "setup": [{"command": "analog_lib_install"}],
+
+  "drawings": {
+    "pll_lf_parts": {
+      "instances": [
+        {"name": "R1", "master": "analogLib/res/symbol", "at": [0, 100], "orient": "R0", "params": {"r": "4k"}},
+        {"name": "C1", "master": "analogLib/cap/symbol", "at": [0, -200], "orient": "R0", "params": {"c": "20p"}},
+        {"name": "C2", "master": "analogLib/cap/symbol", "at": [400, 0], "orient": "R0", "params": {"c": "2p"}}
+      ]
+    },
+    "pll_lf_wires": {
+      "wires": [
+        {"points": [[-300, 200], [0, 200], [400, 200]]},
+        {"points": [[0, 0], [0, -100]]},
+        {"points": [[400, 200], [400, 100]]},
+        {"points": [[0, -300], [0, -400], [400, -400], [400, -100]]}
+      ],
+      "pins": [
+        {"name": "vctrl", "direction": "inputOutput", "at": [-300, 200]},
+        {"name": "vss", "direction": "inputOutput", "at": [0, -400]}
+      ]
+    },
+    "sar_cdac_parts": {
+      "instances": [
+        {"name": "C_MSB", "master": "analogLib/cap/symbol", "at": [-200, 100], "orient": "R0", "params": {"c": "200f"}},
+        {"name": "C_LSB", "master": "analogLib/cap/symbol", "at": [200, 100], "orient": "R0", "params": {"c": "100f"}},
+        {"name": "C_TERM", "master": "analogLib/cap/symbol", "at": [500, 100], "orient": "R0", "params": {"c": "100f"}}
+      ]
+    },
+    "sar_cdac_wires": {
+      "wires": [
+        {"points": [[-200, 200], [200, 200], [500, 200], [700, 200]]},
+        {"points": [[-200, 0], [-200, -200]]},
+        {"points": [[200, 0], [200, -200]]},
+        {"points": [[500, 0], [500, -200]]}
+      ],
+      "pins": [
+        {"name": "vtop", "direction": "output", "at": [700, 200]},
+        {"name": "b1", "direction": "input", "at": [-200, -200]},
+        {"name": "b0", "direction": "input", "at": [200, -200]},
+        {"name": "vss", "direction": "inputOutput", "at": [500, -200]}
+      ]
+    }
+  },
+
+  "steps": [
+    {
+      "title": "Build the 2nd-order PLL charge-pump loop filter",
+      "do": "Create cell `pll_loop_filter` in `{library}`, place `R1 = 4k` in series with `C1 = 20p` to `vss`, and shunt `C2 = 2p` from `vctrl` to `vss` with pins `vctrl` and `vss`.",
+      "why": "Every SoC [[PLL]] needs a stabilizing zero (`R1*C1`) for phase margin (~60 deg) and a ripple-suppressing pole (`C2 ~ C1/10`) to keep VCO control-voltage spurs low.",
+      "look": "A 3-component loop filter passing `schematic_check` with zero errors.",
+      "industry": "Cadence Virtuoso Schematic + SpectreRF `.pss`/`.pnoise` phase-noise verification; Synopsys PrimeSim RF.",
+      "math": "Stabilizing zero: f_z = 1 / (2*pi*R1*C1) = 1.99 MHz. High-freq ripple pole: f_p = (C1+C2)/(2*pi*R1*C1*C2) = 21.9 MHz.",
+      "golden": {"formula": "f_z = 1 / (2 * pi * 4k * 20p)", "expected": 1.989, "tolerance_pct": 1.5, "unit": "MHz"},
+      "quiz": {
+        "question": "Why is the small shunt capacitor C2 (typically C1/10) placed in parallel with R1+C1 in a charge-pump PLL?",
+        "choices": [
+          "To attenuate periodic charge-pump current ripple on Vctrl and reduce reference spurs",
+          "To convert the PLL into an open-loop oscillator",
+          "To short the VCO control voltage directly to VDD"
+        ],
+        "answer": 0,
+        "explain": "Without C2, every charge-pump current pulse causes an instantaneous I_cp * R1 voltage jump on Vctrl, modulating the VCO and creating large reference spurs."
+      },
+      "show": [{"kind": "menu", "text": "File"}, {"kind": "menu_item", "text": "New Cell…"}],
+      "done": [
+        {"circuit": {"view": "pll_loop_filter/schematic", "pins": ["vctrl", "vss"], "devices": [
+          {"cell": "res", "joins": {"PLUS": "vctrl", "MINUS": "mid"}, "swap": ["PLUS", "MINUS"], "params": {"r": ["3.5k", "4.5k"]}},
+          {"cell": "cap", "joins": {"PLUS": "mid", "MINUS": "vss"}, "swap": ["PLUS", "MINUS"], "params": {"c": ["18p", "22p"]}},
+          {"cell": "cap", "joins": {"PLUS": "vctrl", "MINUS": "vss"}, "swap": ["PLUS", "MINUS"], "params": {"c": ["1.5p", "2.5p"]}}
+        ]}, "say": "wire R1 (4k) + C1 (20p) in series and C2 (2p) in shunt on pll_loop_filter/schematic."},
+        {"read": "schematic_check", "arguments": {"library": "{library}", "cell": "pll_loop_filter", "view": "schematic"}, "at": ["errors"], "there": false, "say": "fix schematic errors in pll_loop_filter."}
+      ],
+      "run": [
+        {"draw": "pll_loop_filter/schematic", "parts": ["pll_lf_parts", "pll_lf_wires"]}
+      ]
+    },
+    {
+      "title": "Build a binary-weighted SAR ADC capacitive DAC",
+      "do": "Create cell `sar_cdac_2b` in `{library}` with three capacitors sharing top plate `vtop`: `C_MSB = 200f` (bottom `b1`), `C_LSB = 100f` (bottom `b0`), and `C_TERM = 100f` (bottom `vss`).",
+      "why": "A [[SAR ADC]] uses binary-weighted MOM/MIM capacitor arrays (`2C, C, C`) for ultra-low-power charge-redistribution quantization — zero static DC current.",
+      "look": "All three top plates share `vtop`, giving exact voltage steps `0, 1/4, 2/4, 3/4 * Vref`.",
+      "industry": "Laid out with common-centroid MOM capacitor arrays (OpenVLSI `momFringeCapCell` / Virtuoso Layout-XL PCells) to hold DNL/INL < 0.5 LSB.",
+      "math": "V_top = V_ref * (2*b1 + 1*b0) / (2 + 1 + 1) = V_ref * (2*b1 + b0) / 4.",
+      "golden": {"formula": "V_top / V_ref when b1=1, b0=0", "expected": 0.5, "tolerance_pct": 0.5, "unit": "V/V"},
+      "show": [{"kind": "menu", "text": "File"}, {"kind": "menu_item", "text": "New Cell…"}],
+      "done": [
+        {"circuit": {"view": "sar_cdac_2b/schematic", "pins": ["vtop", "b1", "b0", "vss"], "devices": [
+          {"cell": "cap", "joins": {"PLUS": "vtop", "MINUS": "b1"}, "swap": ["PLUS", "MINUS"], "params": {"c": ["190f", "210f"]}},
+          {"cell": "cap", "joins": {"PLUS": "vtop", "MINUS": "b0"}, "swap": ["PLUS", "MINUS"], "params": {"c": ["95f", "105f"]}},
+          {"cell": "cap", "joins": {"PLUS": "vtop", "MINUS": "vss"}, "swap": ["PLUS", "MINUS"], "params": {"c": ["95f", "105f"]}}
+        ]}, "say": "wire C_MSB (200f), C_LSB (100f), and C_TERM (100f) sharing vtop on sar_cdac_2b/schematic."},
+        {"read": "schematic_check", "arguments": {"library": "{library}", "cell": "sar_cdac_2b", "view": "schematic"}, "at": ["errors"], "there": false, "say": "fix schematic errors in sar_cdac_2b."}
+      ],
+      "run": [
+        {"draw": "sar_cdac_2b/schematic", "parts": ["sar_cdac_parts", "sar_cdac_wires"]}
+      ]
+    }
+  ]
+}

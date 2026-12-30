@@ -1,0 +1,103 @@
+{
+  "title": "Tcl & Python automation + industry crosswalk",
+  "about": "Build and verify a 15.9 MHz RC low-pass filter using OpenVLSI's typed command API (Tcl/Python), and see how every action maps to Cadence SKILL and Synopsys Tcl.",
+  "minutes": 15,
+  "order": 6,
+  "track": "foundations",
+  "level": "undergrad",
+  "model_tier": "Teaching Ideal + TreeSPICE",
+  "library": "lesson_tcl_python",
+  "setup": [{"command": "analog_lib_install"}],
+
+  "drawings": {
+    "rc_parts": {
+      "instances": [
+        {"name": "R1", "master": "analogLib/res/symbol", "at": [0, 200], "orient": "R90", "params": {"r": "1k"}},
+        {"name": "C1", "master": "analogLib/cap/symbol", "at": [400, 0], "orient": "R0", "params": {"c": "10p"}}
+      ]
+    },
+    "rc_wired": {
+      "wires": [
+        {"points": [[-300, 200], [-100, 200]]},
+        {"points": [[100, 200], [400, 200], [400, 100]]},
+        {"points": [[400, 200], [600, 200]]},
+        {"points": [[400, -100], [400, -300]]}
+      ],
+      "pins": [
+        {"name": "in", "direction": "input", "at": [-300, 200]},
+        {"name": "out", "direction": "output", "at": [600, 200]},
+        {"name": "vss", "direction": "inputOutput", "at": [400, -300]}
+      ]
+    }
+  },
+
+  "steps": [
+    {
+      "title": "Create a cell programmatically (Tcl / Python / UI)",
+      "do": "Create a schematic cell named `rc_lpf` in `{library}` — either from the Library tree or by typing `cell_create library {library} cell rc_lpf type schematic` in the Tcl Console (or `ov.cell_create(library='{library}', cell='rc_lpf', type='schematic')` in Python).",
+      "why": "Every click in OpenVLSI calls a typed command through the same registry used by Tcl, Python, and MCP automation, so interactive experiments become reproducible regression scripts.",
+      "look": "An empty `rc_lpf schematic` tab opens.",
+      "industry": "Cadence Virtuoso SKILL: `dbOpenCellViewByType(\"{library}\" \"rc_lpf\" \"schematic\" \"schematic\" \"w\")`. Synopsys Custom Compiler Tcl: `dm::createCellView`.",
+      "hints": [
+        "Open Window > Tcl Console or Python Console, or right-click {library} > New Schematic…",
+        "The cell name must be exactly `rc_lpf` with a `schematic` view."
+      ],
+      "show": [{"kind": "menu", "text": "File"}, {"kind": "menu_item", "text": "New Cell…"}],
+      "done": [
+        {"read": "view_list", "arguments": {"library": "{library}", "cell": "rc_lpf"}, "at": [{"view": "schematic"}], "there": true, "say": "create schematic cell rc_lpf in {library}."}
+      ],
+      "run": [
+        {"command": "cell_create", "arguments": {"library": "{library}", "cell": "rc_lpf", "type": "schematic"}, "try": true},
+        {"command": "view_create", "arguments": {"library": "{library}", "cell": "rc_lpf", "view": "schematic", "type": "schematic"}, "try": true},
+        {"command": "editor_open", "arguments": {"library": "{library}", "cell": "rc_lpf", "view": "schematic"}}
+      ]
+    },
+    {
+      "title": "Place & wire R = 1 kOhm, C = 10 pF",
+      "do": "Place `analogLib/res` (`r = 1k`) between pins `in` and `out`, and `analogLib/cap` (`c = 10p`) between `out` and `vss`, then run **Check > Check**.",
+      "why": "Parameterized schematic generation in Python/Tcl lets you stamp entire filter banks, resistor ladders, or DAC arrays without manual wiring errors.",
+      "look": "A clean 1-pole RC low-pass filter with pins `in`, `out`, `vss` and zero schematic ERC errors.",
+      "industry": "Cadence SKILL: `dbCreateInst` + `schCreateWire` + `schCheck`. Synopsys PrimeSim/Custom Compiler: `sch::createInst` + `sch::check`.",
+      "math": "3 dB cutoff frequency: f_c = 1 / (2 * pi * R * C) = 1 / (2 * pi * 1e3 * 10e-12) = 15.915 MHz.",
+      "golden": {"formula": "f_-3dB = 1 / (2 * pi * 1k * 10p)", "expected": 15.915, "tolerance_pct": 1.0, "unit": "MHz"},
+      "quiz": {
+        "question": "If you double the capacitor C from 10 pF to 20 pF while keeping R = 1 kOhm, what happens to the -3 dB cutoff frequency?",
+        "choices": [
+          "It halves to ~7.96 MHz",
+          "It doubles to ~31.8 MHz",
+          "It stays unchanged at 15.9 MHz"
+        ],
+        "answer": 0,
+        "explain": "Because f_c = 1 / (2*pi*R*C), doubling C doubles the RC time constant tau and halves the bandwidth."
+      },
+      "view": "rc_lpf/schematic",
+      "show": [{"kind": "menu", "text": "File"}],
+      "done": [
+        {"circuit": {"view": "rc_lpf/schematic", "pins": ["in", "out", "vss"], "devices": [
+          {"cell": "res", "joins": {"PLUS": "in", "MINUS": "out"}, "swap": ["PLUS", "MINUS"], "params": {"r": ["900", "1.1k"]}},
+          {"cell": "cap", "joins": {"PLUS": "out", "MINUS": "vss"}, "swap": ["PLUS", "MINUS"], "params": {"c": ["9p", "11p"]}}
+        ]}, "say": "wire R1 (1k) from in to out and C1 (10p) from out to vss with pins in, out, vss."},
+        {"read": "schematic_check", "arguments": {"library": "{library}", "cell": "rc_lpf", "view": "schematic"}, "at": ["errors"], "there": false, "say": "fix any open pins or floating wires reported by schematic_check."}
+      ],
+      "run": [
+        {"draw": "rc_lpf/schematic", "parts": ["rc_parts", "rc_wired"]}
+      ]
+    },
+    {
+      "title": "Generate a hierarchical symbol via API",
+      "do": "Run `symbol_generate` (or **Create > Symbol from Schematic**) to package `rc_lpf` as a reusable hierarchical block.",
+      "why": "Every SoC block — from an RC filter to a PLL or NPU macro — exposes a clean pin interface via its symbol/LEF abstract so higher-level sheets stay readable.",
+      "look": "Cell `rc_lpf` gains a `symbol` view with three pins (`in`, `out`, `vss`).",
+      "industry": "Cadence Virtuoso: `schViewToView` (Create > Cellview > From Cellview). OpenVLSI: `symbol_generate`.",
+      "view": "rc_lpf/schematic",
+      "show": [{"kind": "menu", "text": "File"}],
+      "done": [
+        {"read": "view_get", "arguments": {"library": "{library}", "cell": "rc_lpf", "view": "symbol"}, "at": ["pins", 2], "there": true, "say": "generate the 3-pin symbol view for rc_lpf."}
+      ],
+      "run": [
+        {"command": "view_delete", "arguments": {"library": "{library}", "cell": "rc_lpf", "view": "symbol"}, "try": true},
+        {"command": "symbol_generate", "arguments": {"library": "{library}", "cell": "rc_lpf"}}
+      ]
+    }
+  ]
+}

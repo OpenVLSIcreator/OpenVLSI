@@ -285,7 +285,11 @@ int main(int argc, char** argv) {
             if (!problems.isEmpty()) check(false, l.toObject()["lesson"].toString() + ": " + problems.join(" | "));
             built << l.toObject()["lesson"].toString();
         }
-        check(built == QStringList{"inverter", "layout", "counter", "amplifier"}, "the lessons that come with the app, in order, with nothing wrong in them: " + built.join(", "));
+        check(built == QStringList{"inverter", "layout", "counter", "amplifier",
+                                   "physics_mosfet", "scripting_tcl_python",
+                                   "soc_m1_architecture", "soc_m1_mixed_signal",
+                                   "treespice_grad_mna_lu", "treespice_grad_rf_scale"},
+              "the lessons that come with the app, in order, with nothing wrong in them: " + built.join(", "));
         if (flow) {
             whole(w, "counter");
         } else {
@@ -294,9 +298,20 @@ int main(int argc, char** argv) {
             const QJsonObject lacks = w("lesson_start", {{"lesson", "inverter"}}).toObject();
             check(lacks["needs"].toArray().size() == 1 && lacks["needs"].toArray()[0].toObject()["how"].toString().contains("IHP-Open-PDK") && w("workspace_libraries").toArray().isEmpty(), "said before the lesson makes anything, with how to get it");
             check(w.refused("lesson_do").contains("cannot begin yet"), "and nothing is done until it is there");
+            w("lesson_stop");
+            // Run all PDK-free OpenVLSI Academy lessons end-to-end (Physics Visualizer, Tcl/Python, M1 SoC, Graduate TreeSPICE)
+            for (const char* id : {"physics_mosfet", "scripting_tcl_python", "soc_m1_architecture",
+                                   "soc_m1_mixed_signal", "treespice_grad_mna_lu", "treespice_grad_rf_scale"}) {
+                whole(w, id);
+            }
+            const QJsonObject exported = w("lesson_progress_export").toObject();
+            const QJsonObject imported = w("lesson_progress_import", {{"snapshot", exported}}).toObject();
+            check(exported["progress"].toObject().size() >= 6 && imported["imported"].toInt() >= 6,
+                  "Academy progress export/import preserves completed lessons");
             if (!devices) {
                 std::printf("  SKIP: no SG13G2 PDK in datasets/: the lessons that draw with it are not done\n");
             } else {
+                w("lesson_start", {{"lesson", "inverter"}});
                 w("pdk_install", install);
                 check(until(10, [&] { return !w("lesson_state").toObject().contains("needs"); }), "once it is, the lesson begins by itself");
                 w("lesson_stop");

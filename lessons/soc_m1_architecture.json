@@ -1,0 +1,72 @@
+{
+  "title": "M1-class SoC: architecture & PPACT budgeting",
+  "about": "Architect a clean-room Apple M1-class heterogeneous SoC (CPU + INT8 NPU + Tiled GPU + Audio + Video + Unified Memory) using the interactive [[PPACT]] radar explorer.",
+  "minutes": 15,
+  "order": 10,
+  "track": "soc_capstone",
+  "level": "capstone",
+  "model_tier": "SoC Architecture PPACT",
+  "library": "lesson_soc_m1_arch",
+
+  "steps": [
+    {
+      "title": "Baseline heterogeneous SoC on 130 nm open PDK",
+      "do": "Open **Help > Physics Visualizer…**, switch to the **SoC PPACT Explorer** tab, and configure an open-PDK `130 nm SG13G2` SoC with `4 CPU cores`, `16x16 NPU` [[systolic array]], `4 GPU cores`, `0.4 GHz`, and `32 GB/s` unified memory.",
+      "why": "Before writing a single line of RTL, chip architects budget Power, Performance, Area, Cost, and Memory Traffic ([[PPACT]]) to pick node, array sizes, and clock targets.",
+      "look": "The 5-axis PPACT radar plots Power, Perf, Area, Cost, and Traffic scores alongside estimated die area and Murphy yield cost.",
+      "industry": "Equivalent to early-stage architectural exploration in Synopsys Platform Architect / Cadence Helium Virtual & Hybrid Studio.",
+      "math": "NPU peak INT8 throughput = 2 * N^2 * f_clk (2 ops/MAC). Yield Y = ((1 - exp(-A*D0)) / (A*D0))^2 (Murphy model).",
+      "hints": [
+        "Open Help > Physics Visualizer… and click the SoC PPACT Explorer tab (5th tab)."
+      ],
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["open"], "is": true, "say": "open the Physics Visualizer."},
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 4, "say": "switch to the SoC PPACT Explorer tab (tab 4)."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"tab": 4, "nodeIndex": 0, "cpuCores": 4, "npuDim": 16, "gpuCores": 4, "clockGhz": 0.4, "memBwGbs": 32.0}}
+      ]
+    },
+    {
+      "title": "Expose the Memory Wall on a scaled 3 nm AI/GPU SoC",
+      "do": "Scale to **3 nm GAA**, `8 CPU cores`, `32x32 NPU`, `8 GPU cores`, `2.5 GHz`, while keeping memory bandwidth low at `24 GB/s`.",
+      "why": "Scaling compute without unified memory bandwidth hits the classic Roofline Memory Wall: the NPU and tiled GPU stall waiting for weights and framebuffers.",
+      "look": "Memory Traffic exceeds 100% and **Status** flags **Memory-Bound**.",
+      "industry": "Why Apple M1/M2/M3 SoCs use wide on-package LPDDR unified memory buses (68-400+ GB/s) and large SLC/tile buffers.",
+      "math": "Operational Intensity I = FLOPs / Byte. Attainable Perf = min(Peak_TOPS, I * BW_GBs).",
+      "quiz": {
+        "question": "What happens when you double NPU MAC count on a Memory-Bound SoC without increasing memory bandwidth or on-chip SRAM reuse?",
+        "choices": [
+          "Real throughput barely improves while area and leakage power increase",
+          "Throughput doubles and power drops by half",
+          "Clock frequency automatically doubles"
+        ],
+        "answer": 0,
+        "explain": "On the Roofline memory-bound slope, sustained performance is capped by BW * arithmetic intensity; adding idle MACs only increases area and leakage."
+      },
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["ppact", "bottleneck"], "holds": "Memory-Bound", "say": "configure high compute with low unified memory BW so the status reports Memory-Bound."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"tab": 4, "nodeIndex": 3, "cpuCores": 8, "npuDim": 32, "gpuCores": 8, "clockGhz": 2.5, "memBwGbs": 24.0}}
+      ]
+    },
+    {
+      "title": "Balance the SoC with unified high-bandwidth memory",
+      "do": "Raise **Unified Mem BW** to `256 GB/s` and tune clock to `2.0 GHz` (matching a wide LPDDR5X unified memory fabric within a 20 W mobile thermal envelope) and observe the PPACT radar rebalance.",
+      "why": "Apple M-series silicon couples CPU, NPU, GPU, Audio, and Video engines to a single coherent unified memory pool so frames and tensors never copy across PCIe.",
+      "look": "Traffic utilization drops below 85%, power stays under 20 W, and **Status** becomes **Balanced Heterogeneous SoC**.",
+      "industry": "Unified Memory Architecture (UMA) + coherent NoC fabric (ARM CMN / Arteris FlexNoC / Synopsys DesignWare AXI).",
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["ppact", "trafficUtilPct"], "most": 85.0, "say": "increase unified memory bandwidth until traffic utilization is <= 85%."},
+        {"read": "physics_visualizer_state", "at": ["ppact", "bottleneck"], "holds": "Balanced", "say": "rebalance the SoC so Status reports Balanced Heterogeneous SoC."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"tab": 4, "nodeIndex": 3, "cpuCores": 8, "npuDim": 32, "gpuCores": 8, "clockGhz": 2.0, "memBwGbs": 256.0}}
+      ]
+    }
+  ]
+}

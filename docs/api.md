@@ -334,6 +334,29 @@ Opens the physical verification workbench summary (DRC/LVS/extraction/MPT/antenn
 | `drc_report` | string |  | Optional path to a KLayout DRC report file. |
 | `lvs_report` | string |  | Optional path to a KLayout LVS report file. |
 
+### `ui_physics_visualizer`
+
+Opens and configures the interactive Semiconductor Device, Process & SoC PPACT Physics Visualizer.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `arch` | integer |  | Device architecture: 0=Planar, 1=FinFET, 2=GAA, 3=CFET, 4=PN Diode. |
+| `clockGhz` | number |  | PPACT clock frequency [GHz]. |
+| `cpuCores` | integer |  | PPACT CPU core count (1..16). |
+| `gpuCores` | integer |  | PPACT GPU shader core count (1..16). |
+| `lgNm` | number |  | Gate length [nm]. |
+| `memBwGbs` | number |  | PPACT unified memory bandwidth [GB/s]. |
+| `naLog10` | number |  | log10(channel doping N_A [cm^-3]). |
+| `nodeIndex` | integer |  | PPACT process node: 0=130nm, 1=28nm, 2=7nm, 3=3nm GAA. |
+| `npuDim` | integer |  | PPACT NPU systolic array dimension N (4..64). |
+| `processStep` | integer |  | CMOS fab process step (0..7). |
+| `tab` | integer |  | Active tab: 0=Cross-Section, 1=Bands/DIBL, 2=I-V/C-V, 3=Fab Stackup, 4=SoC PPACT. |
+| `tempK` | number |  | Temperature [K]. |
+| `toxNm` | number |  | Equivalent oxide thickness [nm]. |
+| `vbs` | number |  | Body-source voltage [V]. |
+| `vds` | number |  | Drain-source voltage [V]. |
+| `vgs` | number |  | Gate-source voltage [V]. |
+
 ### `ui_pixel`
 
 The colour on screen at a global point of the window, as #rrggbb: what was really drawn. offscreen platforms have no GPU canvas to read.
@@ -741,6 +764,18 @@ Outlines the place in the window where the current step is done, and follows int
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `on` | boolean |  | false: the outline goes (default true) |
+
+### `lesson_progress_export`
+
+Exports portable Academy lesson progress JSON for the current workspace.
+
+### `lesson_progress_import`
+
+Imports a previously exported Academy lesson progress JSON snapshot.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `snapshot` | object | yes | Progress snapshot returned by lesson_progress_export |
 
 ### `lesson_show`
 
@@ -4711,6 +4746,10 @@ A recorded signal's value at a time, as hex, and its changes up to a limit.
 
 ## Other
 
+### `analog_lib_install`
+
+Creates or updates the built-in analogLib library (ideal resistors, capacitors, inductors, voltage/current sources) without requiring an external PDK.
+
 ### `analysis_card`
 
 The SPICE card an analysis {type, field: "value", ...} will run as, or what is wrong with it.
@@ -4873,6 +4912,10 @@ A time source's value against time with these parameters (the standard ones for 
 | `cell` | string | yes | vsin, vpulse, vpwl, vexp, vam, vfm, vbit or their current twins |
 | `params` | object |  | name: "value" |
 | `stop` | string |  | up to this time (default: a span that shows the wave) |
+
+### `physics_visualizer_state`
+
+Reads the current state and live physics metrics of the Physics Visualizer without changing window focus.
 
 ### `power_analyze`
 

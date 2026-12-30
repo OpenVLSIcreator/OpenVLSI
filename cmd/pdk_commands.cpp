@@ -1575,6 +1575,11 @@ void addPdkCommands(Registry& r) {
                else if (t.models.empty()) out["note"] = "the kit names no models (devices.models): its devices can be drawn and compared, not simulated";
                return QJsonValue(out);
            }});
+    r.add({"analog_lib_install", "Creates or updates the built-in analogLib library (ideal resistors, capacitors, inductors, voltage/current sources) without requiring an external PDK.",
+           object({}, {}),
+           [](Context& c, const QJsonObject&) {
+               return QJsonValue(withAnalogLib(c));
+           }});
     r.add({"pdk_install", "Creates the libraries analogLib (ideal sources and passives) and a PDK's device library (sg13g2 for "
                           "IHP SG13G2: lv/hv MOS, MIM cap, poly resistors; asap7 / asap5 for the FinFET and nanowire PDKs: "
                           "nmos/pmos x slvt/lvt/rvt/sram), each cell a symbol with its spice template, defaults and model files; "

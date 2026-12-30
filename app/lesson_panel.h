@@ -47,6 +47,9 @@ private:
     bool pointing_ = false;
     QString where_;              // "Show me" in words
     QStringList opened_;         // words asked about in this step
+    QString trackFilter_;        // "" = all, or "foundations" / "soc_capstone" / "treespice_grad"
+    int hintsShown_ = 0;         // progressive hint count revealed for the current step
+    int quizPicked_ = -1;        // selected quiz choice index for the current step
     int page_ = -2;              // the step shown last, to start its page at the top
 };
 

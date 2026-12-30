@@ -642,6 +642,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         {"Trace Info & RF Circles…", "ui_trace_info"},
         {"Wave Table…", "ui_wave_table"},
         {"RF / EM Co-Design…", "ui_rf_em_codesign"},
+        {"Physics Visualizer…", "ui_physics_visualizer"},
         {"Analog Schematic Assist…", "ui_analog_assist"},
         {"BiCMOS / RF Kit Checks…", "ui_rf_kit_check"},
     });
@@ -742,6 +743,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     }
     helpMenu_ = new QMenu("&Help", this);
     helpMenu_->addAction("Learn", this, [this] { session_.call("lesson_show"); });
+    helpMenu_->addAction("Physics Visualizer…", this, [this] { session_.call("ui_physics_visualizer"); });
     helpMenu_->addAction("User Guide", this, [this] { session_.call("ui_help", {{"topic", "guide"}}); });
     helpMenu_->addAction("Command Reference", this, [this] { session_.call("ui_help", {{"topic", "api"}}); });
     helpMenu_->addAction("About OpenVLSI", this, [this] { session_.call("ui_help", {{"topic", "about"}}); });
@@ -777,7 +779,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                        {"Install Kit Devices…", "kit_install"}, {"New Process Kit…", "kit_create"}, {"Edit Process Kit…", "kit_view"}, {"Check Process Kit…", "kit_check"},
                        {"Close Tab", "ui_tab_close"}, {"Quit", "ui_quit"}, {"Command Palette", "api_list"}, {"Command Window", "ui_console"}, {"Jobs", "ui_jobs"}, {"Tcl Console", "console_open"}, {"Python Console", "console_open"}, {"Run DRC…", "verify_drc"},
                        {"Run LVS…", "verify_lvs"}, {"Ship It…", "ship_view"}, {"Netlist as Verilog…", "netlist_verilog"}, {"Characterize Cell…", "lib_characterize"}, {"Characterize Variation…", "lib_variation"}, {"EDA Tools…", "ui_help"}, {"Keyboard Shortcuts…", "ui_shortcuts"},
-                       {"Learn", "lesson_show"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Design", "ui_stage"},
+                       {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Design", "ui_stage"},
                        {"RTL", "ui_stage"}, {"Simulate", "ui_stage"}, {"Implement", "ui_stage"}, {"Verify", "ui_stage"}, {"Test", "ui_stage"}, {"Library Manager", "ui_library_manager"},
                        {"Match the system", "ui_theme"}, {"Light", "ui_theme"}, {"Dark", "ui_theme"}});
     // A document in a tab of its own (the guide, the command reference, ...): one tab a title, shown again when asked again

@@ -176,12 +176,48 @@ QWidget* LessonPanel::listPage() {
     auto* column = new QVBoxLayout(page);
     column->setContentsMargins(14, 4, 14, 14);
     column->setSpacing(2);
-    column->addWidget(text("Each lesson is done in the app itself, in a library of its own. It sees what you have done, and helps where you are stuck.", page, "muted"));
+    column->addWidget(text("**OpenVLSI Academy** — hands-on VLSI, Apple M1-class SoC capstone, device physics, and graduate TreeSPICE solver internals.", page, "muted"));
+    column->addSpacing(6);
+
+    // Quick-launch Physics Visualizer + Track filter row
+    auto* toolsRow = new QHBoxLayout;
+    toolsRow->setSpacing(6);
+    auto* pvBtn = new QPushButton("Physics Visualizer…", page);
+    pvBtn->setProperty("api", "ui_physics_visualizer");
+    connect(pvBtn, &QPushButton::clicked, this, [this] { act("ui_physics_visualizer"); });
+    toolsRow->addWidget(pvBtn);
+    toolsRow->addStretch(1);
+    column->addLayout(toolsRow);
+    column->addSpacing(6);
+
+    auto* filterRow = new QHBoxLayout;
+    filterRow->setSpacing(4);
+    const std::pair<QString, QString> tracks[] = {
+        {"", "All"},
+        {"foundations", "Foundations"},
+        {"soc_capstone", "M1 SoC"},
+        {"treespice_grad", "TreeSPICE Grad"}
+    };
+    for (const auto& [tid, label] : tracks) {
+        auto* b = new QPushButton(label, page);
+        b->setProperty("api", "lesson_list");
+        b->setCheckable(true);
+        b->setChecked(trackFilter_ == tid);
+        connect(b, &QPushButton::clicked, this, [this, tid = tid] {
+            trackFilter_ = tid;
+            render();
+        });
+        filterRow->addWidget(b);
+    }
+    column->addLayout(filterRow);
+
     for (const auto& v : lessons_.list()) {
         const QJsonObject l = v.toObject();
+        const QString track = l["track"].toString("foundations");
+        if (!trackFilter_.isEmpty() && track != trackFilter_) continue;
         const QString id = l["lesson"].toString(), name = l["title"].toString();
         const bool begun = l["begun"].toBool(), done = l["done"].toBool();
-        column->addSpacing(12);
+        column->addSpacing(10);
         QStringList problems;
         for (const auto& p : l["problems"].toArray()) problems << p.toString();
         if (!problems.isEmpty()) {
@@ -193,6 +229,13 @@ QWidget* LessonPanel::listPage() {
         open->setProperty("focusKey", "lesson:" + id);
         open->setAccessibleDescription(l["about"].toString());
         column->addWidget(open, 0, Qt::AlignLeft);
+        QStringList meta;
+        if (track == "soc_capstone") meta << "M1-Class SoC";
+        else if (track == "treespice_grad") meta << "TreeSPICE Grad";
+        else meta << "Foundations";
+        if (const QString lvl = l["level"].toString(); !lvl.isEmpty()) meta << lvl;
+        if (const QString tier = l["model_tier"].toString(); !tier.isEmpty()) meta << tier;
+        column->addWidget(text("`" + meta.join(" · ") + "`", page, "muted"));
         column->addWidget(text(l["about"].toString(), page));
         column->addWidget(text(done ? QString("✓ Done") : begun ? QString("Step %1 of %2").arg(l["step"].toInt() + 1).arg(l["steps"].toInt()) : QString("%1 steps, about %2 minutes").arg(l["steps"].toInt()).arg(l["minutes"].toInt()), page, "muted"));
     }
@@ -258,6 +301,52 @@ QWidget* LessonPanel::stepsPage(const QJsonObject& state) {
         };
         part("Why", now["why"].toString());
         part("Look for", now["look"].toString());
+        if (const QString ind = now["industry"].toString(); !ind.isEmpty())
+            part("Industry Equivalent (Cadence / Synopsys / Siemens)", ind);
+        if (const QString math = now["math"].toString(); !math.isEmpty())
+            part("Math & Solver Internals", math);
+        if (now.contains("golden")) {
+            const QJsonObject g = now["golden"].toObject();
+            part("Golden Analytical Model",
+                 QString("`%1`  →  expected **%2 %3** (±%4%)")
+                     .arg(g["formula"].toString())
+                     .arg(g["expected"].toDouble())
+                     .arg(g["unit"].toString())
+                     .arg(g["tolerance_pct"].toDouble(5.0)));
+        }
+        if (const QJsonArray hints = now["hints"].toArray(); !hints.isEmpty()) {
+            column->addSpacing(6);
+            const int shownHints = std::min(hintsShown_, int(hints.size()));
+            for (int hi = 0; hi < shownHints; ++hi)
+                column->addWidget(text(QString("**Hint %1:** ").arg(hi + 1) + hints[hi].toString(), page));
+            if (shownHints < hints.size()) {
+                auto* hb = link(QString("Reveal hint (%1/%2)").arg(shownHints + 1).arg(hints.size()), "lesson_step", page, [this] {
+                    ++hintsShown_;
+                    render();
+                });
+                column->addWidget(hb, 0, Qt::AlignLeft);
+            }
+        }
+        if (now.contains("quiz")) {
+            const QJsonObject q = now["quiz"].toObject();
+            column->addSpacing(6);
+            column->addWidget(text("Check Your Understanding", page, "muted"));
+            column->addWidget(text(q["question"].toString(), page));
+            const QJsonArray choices = q["choices"].toArray();
+            const int ans = q["answer"].toInt(-1);
+            for (int ci = 0; ci < choices.size(); ++ci) {
+                QString prefix = (quizPicked_ == ci) ? (ci == ans ? "✓ " : "✗ ") : "• ";
+                auto* cb = link(prefix + choices[ci].toString(), "lesson_step", page, [this, ci] {
+                    quizPicked_ = ci;
+                    render();
+                });
+                column->addWidget(cb, 0, Qt::AlignLeft);
+            }
+            if (quizPicked_ >= 0) {
+                const bool ok = (quizPicked_ == ans);
+                column->addWidget(text((ok ? "**Correct.** " : "**Not quite.** ") + q["explain"].toString(), page, ok ? "muted" : "error"));
+            }
+        }
         QJsonObject words = now["words"].toObject();
         for (const QString& w : opened_) words.insert(w, lessons_.words().value(w));
         if (!words.isEmpty()) {
@@ -320,7 +409,11 @@ void LessonPanel::render() {
     const QJsonObject state = lessons_.state();
     const bool running = !state["lesson"].isNull();
     const int step = running ? state["now"].toObject()["index"].toInt(-1) : -2, at = running ? state["step"].toInt() : -2;
-    if (step != page_ || !running) opened_.clear();
+    if (step != page_ || !running) {
+        opened_.clear();
+        hintsShown_ = 0;
+        quizPicked_ = -1;
+    }
     if (pointing_ && (!running || state["done"].toBool() || at != follow_->property("step").toInt())) point(false);
     title_->setText(running ? state["title"].toString() : "Learn");
     const int count = state["steps"].toArray().size();
@@ -448,6 +541,11 @@ void LessonPanel::addCommands() {
     add("lesson_words", "The words the lessons explain, each with what it means.", cmd::object({}), [this](const QJsonObject&) { return QJsonValue(lessons_.words()); });
     add("lesson_file_check", "Everything wrong with a lesson's file, each with its place (steps[2].done[0].read ...). An empty list: it can be used.", cmd::object({{"file", cmd::param("string", "the file: an absolute path")}}),
         [this](const QJsonObject& a) { return QJsonValue(QJsonArray::fromStringList(lessons_.read(a["file"].toString()).problems)); });
+    add("lesson_progress_export", "Exports portable Academy lesson progress JSON for the current workspace.", cmd::object({}),
+        [this](const QJsonObject&) { return QJsonValue(lessons_.exportProgress()); });
+    add("lesson_progress_import", "Imports a previously exported Academy lesson progress JSON snapshot.",
+        cmd::object({{"snapshot", cmd::param("object", "Progress snapshot returned by lesson_progress_export")}}),
+        [this](const QJsonObject& a) { return QJsonValue(lessons_.importProgress(a["snapshot"].toObject())); }, false);
 }
 
 }  // namespace app

@@ -40,6 +40,8 @@ public:
     QJsonObject state() const;
     QJsonArray places() const;                 // where the step is done, ui_locate's words, in order
     bool openStepsView();                      // the view the step is done in, brought to the front; false: it has none yet
+    QJsonObject exportProgress() const;        // portable progress snapshot for this workspace
+    QJsonObject importProgress(const QJsonObject& snapshot);  // restores portable progress snapshot
 
 signals:
     void changed();                            // the state is another

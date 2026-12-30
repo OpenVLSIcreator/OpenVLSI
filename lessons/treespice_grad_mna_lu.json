@@ -1,0 +1,97 @@
+{
+  "title": "Graduate TreeSPICE I: MNA, contraction LU & homotopy",
+  "about": "Graduate deep-dive into [[MNA]] stamping, elimination trees, panel-blocked [[Schur complement]] LU on Apple Silicon, and Newton-Raphson homotopy mapped directly to TreeSPICE C++ source.",
+  "minutes": 25,
+  "order": 20,
+  "track": "treespice_grad",
+  "level": "graduate",
+  "model_tier": "Solver C++ Internals",
+  "library": "lesson_grad_mna",
+  "setup": [{"command": "analog_lib_install"}],
+
+  "drawings": {
+    "ladder_parts": {
+      "instances": [
+        {"name": "R1", "master": "analogLib/res/symbol", "at": [-200, 200], "orient": "R90", "params": {"r": "1k"}},
+        {"name": "R2", "master": "analogLib/res/symbol", "at": [200, 200], "orient": "R90", "params": {"r": "1k"}},
+        {"name": "R3", "master": "analogLib/res/symbol", "at": [0, 0], "orient": "R0", "params": {"r": "2k"}}
+      ]
+    },
+    "ladder_wires": {
+      "wires": [
+        {"points": [[-400, 200], [-300, 200]]},
+        {"points": [[-100, 200], [0, 200], [100, 200]]},
+        {"points": [[0, 200], [0, 100]]},
+        {"points": [[300, 200], [400, 200]]},
+        {"points": [[0, -100], [0, -200]]}
+      ],
+      "pins": [
+        {"name": "n1", "direction": "input", "at": [-400, 200]},
+        {"name": "n3", "direction": "output", "at": [400, 200]},
+        {"name": "vss", "direction": "inputOutput", "at": [0, -200]}
+      ]
+    }
+  },
+
+  "steps": [
+    {
+      "title": "Build a 3-node T-network and derive its MNA matrix",
+      "do": "Create cell `mna_tnet` in `{library}` with `R1 = 1k` (`n1` to center `n2`), `R2 = 1k` (`n2` to `n3`), and shunt `R3 = 2k` (`n2` to `vss`).",
+      "why": "TreeSPICE stamps every conductance `g = 1/R` into sparse CSR matrix `G` using the 4-entry symmetric stencil `[+g, -g; -g, +g]` in `physics/stamps.h`, then appends voltage-source KVL rows for branch currents.",
+      "look": "Node `n2` has diagonal conductance `G(2,2) = 1/1k + 1/1k + 1/2k = 2.5 mS` and off-diagonals `-1 mS` to `n1` and `n3`.",
+      "industry": "Identical MNA formulation used in Cadence Spectre, Synopsys HSPICE/PrimeSim, and ngspice/KLU.",
+      "math": "G * v + d(q(v))/dt = b(t). Source: acutesim_engine/physics/stamps.h (stampResistor, stampCapacitor, stampMosfet) & math/contraction_solver.cpp.",
+      "golden": {"formula": "Diagonal G(n2,n2) = 1/R1 + 1/R2 + 1/R3", "expected": 2.5, "tolerance_pct": 0.1, "unit": "mS"},
+      "quiz": {
+        "question": "Why does TreeSPICE's contraction_solver.cpp run MC64 maximum-product matching before AMD / nested-dissection ordering?",
+        "choices": [
+          "To permute large off-diagonal entries (e.g. VCVS/ideal voltage source KVL rows) onto the diagonal so frontal pivoting stays numerically stable",
+          "To convert floating-point numbers into INT8 quantization",
+          "To remove all capacitors from transient analysis"
+        ],
+        "answer": 0,
+        "explain": "Voltage sources and controlled sources place 0 on the MNA diagonal and 1 or large gain off-diagonal; MC64 matching pairs equations with variables to maximize the diagonal product before symbolic ordering."
+      },
+      "show": [{"kind": "menu", "text": "File"}, {"kind": "menu_item", "text": "New Cell…"}],
+      "done": [
+        {"circuit": {"view": "mna_tnet/schematic", "pins": ["n1", "n3", "vss"], "devices": [
+          {"cell": "res", "joins": {"PLUS": "n1", "MINUS": "n2"}, "swap": ["PLUS", "MINUS"], "params": {"r": ["900", "1.1k"]}},
+          {"cell": "res", "joins": {"PLUS": "n2", "MINUS": "n3"}, "swap": ["PLUS", "MINUS"], "params": {"r": ["900", "1.1k"]}},
+          {"cell": "res", "joins": {"PLUS": "n2", "MINUS": "vss"}, "swap": ["PLUS", "MINUS"], "params": {"r": ["1.8k", "2.2k"]}}
+        ]}, "say": "build the 3-resistor T-network (1k, 1k, shunt 2k) in mna_tnet/schematic."},
+        {"read": "schematic_check", "arguments": {"library": "{library}", "cell": "mna_tnet", "view": "schematic"}, "at": ["errors"], "there": false, "say": "resolve schematic errors in mna_tnet."}
+      ],
+      "run": [
+        {"draw": "mna_tnet/schematic", "parts": ["ladder_parts", "ladder_wires"]}
+      ]
+    },
+    {
+      "title": "Elimination trees, Schur complements & Newton homotopy",
+      "do": "Generate the `symbol` for `mna_tnet` — notice how eliminating internal node `n2` leaves an exact 2-port [[Schur complement]] `S = G_BB - G_BI * G_II^(-1) * G_IB` connecting `n1` and `n3`.",
+      "why": "Hierarchical contraction (`math/contraction_solver.cpp` + `netlist/hier_partition.h`) recursively eliminates internal subcircuit nodes into dense frontal Schur complements, factoring large fronts with panel-blocked NEON/SME2 FP64 kernels (cutting 1M-node grid solves from 1.91s to 0.60s on Apple Silicon).",
+      "look": "The 3-pin symbol hides internal node `n2`, mirroring Schur-complement macro-reduction.",
+      "industry": "Same multifrontal/hierarchical elimination paradigm as Spectre XPS, FineSim, and SuiteSparse KLU/UMFPACK.",
+      "math": "Schur complement: G_eff(n1,n3) = -(1mS * 1mS) / 2.5mS = -0.4 mS (R_th = 2.5 kOhm). Nonlinear DC: Newton-Raphson with pnjlim + GMIN/source/pseudo-transient homotopy in solvers/circuitsim_solver.cpp & solvers/convergence_engine.h.",
+      "golden": {"formula": "Transfer conductance |Y13| after eliminating n2", "expected": 0.4, "tolerance_pct": 0.1, "unit": "mS"},
+      "quiz": {
+        "question": "Why does TreeSPICE default to native FP64 NEON/SME2 blocked elimination on Apple M4 Pro rather than Ozaki INT8-to-FP64 emulation?",
+        "choices": [
+          "On M4 Pro CPU, 16 INT8 residue GEMMs cost more cycles than native FP64 SIMD, whereas INT8 emulation only wins on tensor-core GPUs with high INT8:FP64 throughput ratios",
+          "FP64 cannot represent negative numbers",
+          "INT8 emulation is impossible for dense matrices"
+        ],
+        "answer": 0,
+        "explain": "TreeSPICE's math/emulated_f64.h implements Ozaki INT8 emulation, but hardware benchmarking showed native FP64 NEON/SME2 beats 16-slice INT8 emulation on M4 Pro CPU; INT8 wins when INT8/FP64 hardware throughput ratio exceeds ~16x (e.g. Blackwell / tensor cores)."
+      },
+      "view": "mna_tnet/schematic",
+      "show": [{"kind": "menu", "text": "File"}],
+      "done": [
+        {"read": "view_get", "arguments": {"library": "{library}", "cell": "mna_tnet", "view": "symbol"}, "at": ["pins", 2], "there": true, "say": "generate the 3-pin symbol for mna_tnet."}
+      ],
+      "run": [
+        {"command": "view_delete", "arguments": {"library": "{library}", "cell": "mna_tnet", "view": "symbol"}, "try": true},
+        {"command": "symbol_generate", "arguments": {"library": "{library}", "cell": "mna_tnet"}}
+      ]
+    }
+  ]
+}

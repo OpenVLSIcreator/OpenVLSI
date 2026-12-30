@@ -31,5 +31,17 @@
   "current mirror": "two transistors with one gate voltage: the current that is sent through the first flows in the second too",
   "bias": "the steady voltages and currents a circuit rests at, before any signal comes",
   "gain": "how many times larger the output's change is than the input's",
-  "dB": "decibels, a gain counted in factors: 20 dB is 10 times, 26 dB is 20 times, 40 dB is 100 times"
+  "dB": "decibels, a gain counted in factors: 20 dB is 10 times, 26 dB is 20 times, 40 dB is 100 times",
+  "DIBL": "drain-induced barrier lowering: in short-channel MOSFETs, drain voltage lowers the source-to-channel energy barrier, reducing Vth and increasing leakage",
+  "subthreshold swing": "millivolts of gate voltage needed to change subthreshold drain current by 10x; fundamental Boltzmann limit is 60 mV/dec at 300 K",
+  "pinch-off": "when Vds reaches Vgs - Vth, the inversion channel shrinks to zero at the drain end and current saturates",
+  "GAA": "Gate-All-Around nanosheet transistor: the gate wraps all four sides of stacked silicon channels, giving the smallest electrostatic scaling length",
+  "PPACT": "Power, Performance, Area, Cost, and Traffic: the five coupled trade-offs governing heterogeneous SoC architecture",
+  "systolic array": "a 2D grid of multiply-accumulate (MAC) processing elements that stream weights and activations rhythmically to maximize AI data reuse",
+  "PLL": "phase-locked loop: a mixed-signal feedback system that multiplies a clean crystal reference into a high-frequency on-chip clock",
+  "SAR ADC": "successive-approximation register analog-to-digital converter using a binary-weighted capacitor DAC and comparator",
+  "MNA": "Modified Nodal Analysis: the matrix formulation assembling KCL node equations and branch current equations into Gx + d(q(x))/dt = b(t)",
+  "Schur complement": "the dense update matrix produced when eliminating interior variables of a frontal node in a contraction tree",
+  "Harmonic Balance": "a frequency-domain steady-state solver for nonlinear RF circuits that solves KCL directly on Fourier harmonic coefficients",
+  "OSDI": "Open Source Device Interface: the standard C ABI compiled from Verilog-A by OpenVAF so compact models (BSIM4, PSP103, HICUM2) plug into SPICE simulators"
 }

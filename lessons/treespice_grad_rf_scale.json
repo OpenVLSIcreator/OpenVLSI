@@ -1,0 +1,65 @@
+{
+  "title": "Graduate TreeSPICE II: stiff DAE, RF HB & 1B-transistor scaling",
+  "about": "Master stiff DAE integrators (BDF2/Gear2 & Padé EI), matrix-free [[Harmonic Balance]] AD-JFNK, Shared-Pole PDN, BLR compression, [[OSDI]], and the 4 walls of billion-transistor simulation.",
+  "minutes": 25,
+  "order": 21,
+  "track": "treespice_grad",
+  "level": "graduate",
+  "model_tier": "Solver C++ Internals",
+  "library": "lesson_grad_rf_scale",
+
+  "steps": [
+    {
+      "title": "Inspect stiff DAE & exponential integrators vs MOSFET C-V",
+      "do": "Open **Help > Physics Visualizer…** on the **I-V, gm/Id & C-V** tab (`tab = 2`) to inspect nonlinear gate charge/capacitance `C_gg(V_gs)` that drives stiff circuit DAEs.",
+      "why": "Charge conservation requires integrating `d(q(v))/dt` (never `C(v)*dv/dt`) with A/L-stable methods. TreeSPICE combines Trapezoidal, variable-step Gear2/BDF2 (`math/integration_method.h`, `solvers/lte_controller.h`), and Padé(4,4) Exponential Integration (`math/ei_integrator.cpp`) for 1e4x-stiffness RC/PDN systems.",
+      "look": "The C-V plot shows nonlinear capacitance variation across accumulation, depletion, and inversion — the exact source of charge-injection nonlinearity in SPICE transient solves.",
+      "industry": "Same charge-oriented Ward-Dutton / OSDI stamping used in Spectre, HSPICE, and Xyce.",
+      "math": "BDF2: (3/2*q_n - 2*q_{n-1} + 1/2*q_{n-2})/h + i(v_n) = b_n. Source: acutesim_engine/math/integration_method.h, math/ei_integrator.cpp, osdi/osdi_device.cpp.",
+      "quiz": {
+        "question": "Why does Gear2 / BDF2 suppress the numerical ringing that Trapezoidal integration can exhibit on stiff RC/inductive nodes?",
+        "choices": [
+          "Gear2 is L-stable (amplification factor -> 0 as Re(h*lambda) -> -inf), whereas Trapezoidal has |R(-inf)| = 1",
+          "Gear2 ignores all capacitors in the circuit",
+          "Trapezoidal is only first-order accurate"
+        ],
+        "answer": 0,
+        "explain": "Both Trapezoidal and BDF2 are 2nd-order A-stable, but Trapezoidal has R(z) -> -1 as z -> -inf (causing +/- oscillation), whereas BDF2 is L-stable with R(-inf) = 0."
+      },
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["open"], "is": true, "say": "open the Physics Visualizer."},
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 2, "say": "switch to the I-V, gm/Id & C-V tab (tab 2)."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"arch": 0, "tab": 2, "vgs": 0.9, "vds": 0.8}}
+      ]
+    },
+    {
+      "title": "RF Harmonic Balance AD-JFNK, SPX PDN & 1B-transistor limits",
+      "do": "Switch the Physics Visualizer to the **SoC PPACT Explorer** tab (`tab = 4`) at `3 nm GAA` to see full-chip scale where flat sparse LU breaks down and hybrid Krylov + MOR + hierarchical partitioning take over.",
+      "why": "At 100M-1B transistors, 2D/3D power grids have treewidth O(sqrt(N)), pushing direct LU to O(N^1.5) memory. TreeSPICE breaks this wall with: (1) Matrix-free AD-JFNK [[Harmonic Balance]] (`math/jfnk_hb.cpp`, `math/dual_vec.h`), (2) Mixed-precision GMRES-IR (`math/gmres_ir.cpp`), (3) Shared-Pole Exponential PDN + Woodbury ECO (`math/spx_solver.cpp`), (4) Block Low-Rank H-matrix compression (`math/blr_block.cpp`), and (5) Hierarchical quotient partitioning (`netlist/hier_partition.h`).",
+      "look": "Compare die scale against the 4 systems walls of consumer-hardware billion-transistor simulation: PCIe streaming, BSIM warp divergence, mixed-mode rollback sync, and waveform I/O compression.",
+      "industry": "Directly mirrors Cadence SpectreRF/APS/XPS, Synopsys PrimeSim XA/Continuum, and RedHawk-SC dynamic IR drop.",
+      "math": "AD-JFNK mat-vec: J*p = Im(F(x + eps*p)) via forward-mode Dual<double> (zero finite-difference cancellation). SPX PDN: dimensionless basis a_m / (s + a_m) in math/spx_solver.cpp.",
+      "quiz": {
+        "question": "Why does TreeSPICE's JFNK Harmonic Balance use forward-mode dual numbers (math/dual_vec.h) instead of finite differences (F(x+h*p)-F(x))/h?",
+        "choices": [
+          "Dual numbers compute exact Jacobian-vector products J*p to machine precision without step-size tuning or subtractive cancellation",
+          "Dual numbers eliminate the need for FFT/DFT transforms",
+          "Finite differences cannot be computed in C++"
+        ],
+        "answer": 0,
+        "explain": "Finite-difference directional derivatives suffer from truncation error (large h) vs cancellation error (small h), stalling GMRES on sharp diode/MOSFET exponential junctions; dual numbers give exact J*p."
+      },
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 4, "say": "open the SoC PPACT Explorer tab (tab 4)."},
+        {"read": "physics_visualizer_state", "at": ["ppact", "perfTops"], "least": 1.0, "say": "configure a multi-TOPS heterogeneous SoC in the PPACT Explorer."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"tab": 4, "nodeIndex": 3, "cpuCores": 8, "npuDim": 32, "gpuCores": 8, "clockGhz": 2.5, "memBwGbs": 256.0}}
+      ]
+    }
+  ]
+}

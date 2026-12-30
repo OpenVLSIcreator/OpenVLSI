@@ -57,6 +57,7 @@
 #include "app/property_panel.h"
 #include "app/protocol_decoder.h"
 #include "app/python_hooks.h"
+#include "app/physics_visualizer.h"
 #include "app/query_panel.h"
 #include "app/retiming_view.h"
 #include "app/rf_em_codesign.h"
@@ -1963,6 +1964,81 @@ void addUiCommands(Session& session, Shell& shell) {
              w->resize(520, 260);
              w->show();
              return QJsonValue(w->stateJson());
+         }});
+    auto physVis = std::make_shared<QPointer<PhysicsVisualizerWidget>>();
+    add({"ui_physics_visualizer",
+         "Opens and configures the interactive Semiconductor Device, Process & SoC PPACT Physics Visualizer.",
+         cmd::object({}, {
+             {"arch", cmd::param("integer", "Device architecture: 0=Planar, 1=FinFET, 2=GAA, 3=CFET, 4=PN Diode.")},
+             {"tab", cmd::param("integer", "Active tab: 0=Cross-Section, 1=Bands/DIBL, 2=I-V/C-V, 3=Fab Stackup, 4=SoC PPACT.")},
+             {"vgs", cmd::param("number", "Gate-source voltage [V].")},
+             {"vds", cmd::param("number", "Drain-source voltage [V].")},
+             {"vbs", cmd::param("number", "Body-source voltage [V].")},
+             {"lgNm", cmd::param("number", "Gate length [nm].")},
+             {"toxNm", cmd::param("number", "Equivalent oxide thickness [nm].")},
+             {"naLog10", cmd::param("number", "log10(channel doping N_A [cm^-3]).")},
+             {"tempK", cmd::param("number", "Temperature [K].")},
+             {"processStep", cmd::param("integer", "CMOS fab process step (0..7).")},
+             {"nodeIndex", cmd::param("integer", "PPACT process node: 0=130nm, 1=28nm, 2=7nm, 3=3nm GAA.")},
+             {"cpuCores", cmd::param("integer", "PPACT CPU core count (1..16).")},
+             {"npuDim", cmd::param("integer", "PPACT NPU systolic array dimension N (4..64).")},
+             {"gpuCores", cmd::param("integer", "PPACT GPU shader core count (1..16).")},
+             {"clockGhz", cmd::param("number", "PPACT clock frequency [GHz].")},
+             {"memBwGbs", cmd::param("number", "PPACT unified memory bandwidth [GB/s].")}
+         }),
+         [sh, physVis](cmd::Context&, const QJsonObject& args) {
+             if (!*physVis) {
+                 auto* w = new PhysicsVisualizerWidget(sh);
+                 w->setWindowFlag(Qt::Window, true);
+                 w->setAttribute(Qt::WA_DeleteOnClose);
+                 w->setWindowTitle("Semiconductor Device & Process Physics Visualizer");
+                 w->resize(880, 600);
+                 *physVis = w;
+             }
+             PhysicsVisualizerWidget* w = physVis->data();
+             if (args.contains("arch")) w->setDeviceArch(static_cast<DeviceArch>(args.value("arch").toInt()));
+             if (args.contains("lgNm") || args.contains("toxNm") || args.contains("naLog10") || args.contains("tempK")) {
+                 auto d = w->deviceParams();
+                 w->setGeometry(args.value("lgNm").toDouble(d.lgNm),
+                                args.value("toxNm").toDouble(d.toxNm),
+                                args.value("naLog10").toDouble(d.naLog10),
+                                args.value("tempK").toDouble(d.tempK));
+             }
+             if (args.contains("vgs") || args.contains("vds") || args.contains("vbs")) {
+                 auto d = w->deviceParams();
+                 w->setBias(args.value("vgs").toDouble(d.vgs),
+                            args.value("vds").toDouble(d.vds),
+                            args.value("vbs").toDouble(d.vbs));
+             }
+             if (args.contains("processStep")) w->setProcessStep(args.value("processStep").toInt());
+             if (args.contains("nodeIndex") || args.contains("cpuCores") || args.contains("npuDim") ||
+                 args.contains("gpuCores") || args.contains("clockGhz") || args.contains("memBwGbs")) {
+                 PpactParams pp;
+                 const QJsonObject cur = w->stateJson();
+                 pp.nodeIndex = args.value("nodeIndex").toInt(0);
+                 pp.cpuCores = args.value("cpuCores").toInt(4);
+                 pp.npuDim = args.value("npuDim").toInt(16);
+                 pp.gpuCores = args.value("gpuCores").toInt(4);
+                 pp.clockGhz = args.value("clockGhz").toDouble(1.0);
+                 pp.memBwGbs = args.value("memBwGbs").toDouble(64.0);
+                 (void)cur;
+                 w->setPpact(pp);
+             }
+             if (args.contains("tab")) w->setTab(args.value("tab").toInt());
+             w->show();
+             w->raise();
+             QJsonObject st = w->stateJson();
+             st["open"] = true;
+             return QJsonValue(st);
+         }});
+    add({"physics_visualizer_state",
+         "Reads the current state and live physics metrics of the Physics Visualizer without changing window focus.",
+         cmd::object({}, {}),
+         [physVis](cmd::Context&, const QJsonObject&) {
+             if (!*physVis) return QJsonValue(QJsonObject{{"open", false}});
+             QJsonObject st = physVis->data()->stateJson();
+             st["open"] = physVis->data()->isVisible();
+             return QJsonValue(st);
          }});
 }
 

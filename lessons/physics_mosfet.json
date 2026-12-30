@@ -1,0 +1,105 @@
+{
+  "title": "Device physics, FinFET/GAA & fab stackup",
+  "about": "Explore MOSFET cutoff, linear, pinch-off saturation, short-channel [[DIBL]] in Planar vs [[GAA]] nanosheets, energy bands, and the 8-step CMOS fab flow in the live Physics Visualizer.",
+  "minutes": 15,
+  "order": 5,
+  "track": "foundations",
+  "level": "undergrad",
+  "model_tier": "Teaching Analytical TCAD",
+  "library": "lesson_physics_mosfet",
+
+  "steps": [
+    {
+      "title": "Open the Physics Visualizer in linear regime",
+      "do": "Open **Help > Physics Visualizer…**, select **Planar Bulk MOSFET** (`Lg = 130 nm`, `tox = 2.5 nm`), and set `Vgs = 1.0 V`, `Vds = 0.05 V`.",
+      "why": "When `Vgs > Vth` and `Vds` is small, a continuous inversion channel connects source to drain and the transistor behaves like a voltage-controlled resistor.",
+      "look": "The cross-section shows a uniform cyan inversion channel and the status bar reports **Region: Linear / Triode**.",
+      "industry": "Analogous to Synopsys Sentaurus Device (SDevice) TCAD cross-section & Silvaco Atlas operating-point inspection.",
+      "math": "Linear drain current: Id = mu * Cox * (W/L) * ((Vgs - Vth) * Vds - 0.5 * Vds^2).",
+      "hints": [
+        "Use Help > Physics Visualizer… from the top menu bar.",
+        "Keep Vgs well above Vth (~0.4 V) and lower Vds to 0.05 V so Vds < Vdsat."
+      ],
+      "quiz": {
+        "question": "Why does a MOSFET act like a linear resistor at very small Vds when Vgs > Vth?",
+        "choices": [
+          "The channel charge Qinv is nearly uniform from source to drain",
+          "The gate oxide breaks down and shorts source to drain",
+          "The depletion region disappears completely"
+        ],
+        "answer": 0,
+        "explain": "For small Vds << (Vgs - Vth), the channel potential varies little along y, so carrier density is nearly uniform and Id scales linearly with Vds."
+      },
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["open"], "is": true, "say": "open the Physics Visualizer first (Help > Physics Visualizer…)."},
+        {"read": "physics_visualizer_state", "at": ["region"], "is": "Linear / Triode", "say": "set Vgs = 1.0 V and Vds = 0.05 V to enter the Linear / Triode region."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"arch": 0, "tab": 0, "lgNm": 130.0, "toxNm": 2.5, "vgs": 1.0, "vds": 0.05}}
+      ]
+    },
+    {
+      "title": "Trigger channel pinch-off in saturation",
+      "do": "Keep `Vgs = 1.0 V` and raise `Vds` to `1.0 V` (past `Vdsat`). Watch the cyan inversion channel pinch off near the drain.",
+      "why": "Once `Vds >= Vdsat`, the gate-to-channel voltage at the drain drops below `Vth`, creating [[pinch-off]]. Carriers are swept across the drain depletion region at a nearly constant saturation current.",
+      "look": "The cross-section tapers to a pinch-off neck near the drain, the white dot on the I-V tab moves onto the flat saturation plateau, and **Region** becomes **Saturation**.",
+      "industry": "Same saturation bias verification performed in Cadence Virtuoso ADE Operating Point (`region = 2`) and Spectre `.op`.",
+      "math": "Saturation: Vdsat = (Vgs - Vth) / (1 + (Vgs - Vth)/(Ecrit * L)), gm/Id peaks in weak inversion (~1 / (n * Vt)).",
+      "golden": {"formula": "Thermal voltage Vt = kT/q at 300 K", "expected": 25.85, "tolerance_pct": 1.0, "unit": "mV"},
+      "hints": [
+        "Increase the Vds spinbox in the Physics Visualizer to 1.0 V while keeping Vgs at 1.0 V."
+      ],
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["vds"], "least": 0.8, "say": "raise Vds to at least 0.8 V to enter saturation."},
+        {"read": "physics_visualizer_state", "at": ["region"], "holds": "Saturat", "say": "region should be Saturation or Velocity Saturated."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"arch": 0, "tab": 0, "lgNm": 130.0, "toxNm": 2.5, "vgs": 1.0, "vds": 1.0}}
+      ]
+    },
+    {
+      "title": "Compare 14 nm Planar vs GAA Nanosheet DIBL",
+      "do": "Switch the architecture to **GAA Nanosheet** (`Lg = 10 nm`, `tox = 1.0 nm`) and open the **Energy Bands & DIBL** tab.",
+      "why": "Below 20 nm, a planar single-side gate loses electrostatic control to the drain (high [[DIBL]] and degraded [[subthreshold swing]]). Wrapping the gate on all four sides in [[GAA]] cuts the natural scaling length `lambda` in half.",
+      "look": "The lateral conduction band `Ec(y)` maintains a sharp barrier with low DIBL (< 60 mV/V) and `SS` approaches the 60 mV/dec Boltzmann limit.",
+      "industry": "Foundry 3 nm/2 nm GAA nanosheet modeling (BSIM-CMG OSDI in TreeSPICE, Cadence Spectre, Synopsys HSPICE).",
+      "math": "Natural length: lambda_GAA = sqrt((eps_Si / (4 * eps_ox)) * t_ns * t_ox) vs lambda_planar = sqrt((eps_Si / eps_ox) * x_j * t_ox).",
+      "quiz": {
+        "question": "Why did advanced nodes (3 nm, 2 nm) transition from FinFET to GAA Nanosheets?",
+        "choices": [
+          "All-around 4-side gate electrostatics shrink natural length lambda, suppressing DIBL and subthreshold leakage",
+          "Nanosheets eliminate the need for metal interconnect layers",
+          "Nanosheets remove the 60 mV/dec Boltzmann limit at 300 K"
+        ],
+        "answer": 0,
+        "explain": "GAA improves electrostatic control (smaller lambda -> lower DIBL and SS closer to 60 mV/dec) and allows variable sheet width, though diffusive thermal injection still obeys 60 mV/dec at 300 K."
+      },
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["archIndex"], "is": 2, "say": "select GAA Nanosheet in the Physics Visualizer."},
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 1, "say": "open the Energy Bands & DIBL tab (tab 1)."},
+        {"read": "physics_visualizer_state", "at": ["diblMvV"], "most": 100.0, "say": "verify GAA DIBL stays below 100 mV/V."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"arch": 2, "tab": 1, "lgNm": 10.0, "toxNm": 1.0, "vgs": 0.7, "vds": 0.8}}
+      ]
+    },
+    {
+      "title": "Walk the CMOS fabrication stackup to BEOL M1-M3",
+      "do": "Open the **Fab Process Stackup** tab and advance the Fab Step slider to step **7 (BEOL Copper Damascene)** (`processStep = 6`).",
+      "why": "Every rectangle you draw in layout corresponds to real lithography, etch, implant, and dual-damascene copper deposition steps in the fab.",
+      "look": "The cross-section builds from STI and twin wells through HKMG, spacers, S/D implants, Tungsten contacts, up to M1-M3 copper interconnect.",
+      "industry": "Maps to Synopsys Sentaurus Process (SProcess) and foundry DRM cross-section diagrams.",
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
+      "done": [
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 3, "say": "open the Fab Process Stackup tab (tab 3)."},
+        {"read": "physics_visualizer_state", "at": ["processStep"], "least": 6, "say": "advance the fab process slider to at least step 7 (BEOL Copper Damascene)."}
+      ],
+      "run": [
+        {"command": "ui_physics_visualizer", "arguments": {"tab": 3, "processStep": 6}}
+      ]
+    }
+  ]
+}
