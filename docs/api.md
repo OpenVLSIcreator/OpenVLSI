@@ -290,6 +290,10 @@ Opens the layout canvas chrome status banner, L/M/R legend, and read-only tool s
 |---|---|---|---|
 | `read_only` | boolean |  | hide edit icons when true |
 
+### `ui_layout_reset`
+
+Resets the main window splitters and side/bottom panels to their default layout.
+
 ### `ui_library_manager`
 
 Opens the Library Manager.
@@ -358,6 +362,14 @@ Opens the object-kind-adaptive property inspector (path, instance, net).
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `kind` | string |  | path, instance, or net |
+
+### `ui_onboarding`
+
+Focuses the Start tab's onboarding and starter projects view; optionally resets or dismisses the first-run welcome banner.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `show_banner` | boolean |  | true to show the welcome banner, false to dismiss it |
 
 ### `ui_optimizer`
 
@@ -585,6 +597,15 @@ Opens the simulator launcher form (optional config_path or config JSON).
 |---|---|---|---|
 | `config` | object |  | optional SimLauncherConfig schema v1 JSON |
 | `config_path` | string |  | optional launcher JSON config path |
+
+### `ui_split_view`
+
+Moves an open tab into the side-by-side split pane (or back to the primary pane, or unsplits all tabs) so Schematic, Layout, and Waveforms can be viewed together.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `side` | string |  | target split pane: right, left, or unsplit (default right) |
+| `tab` | string |  | tab title (substring match) or 0-based index; default active tab |
 
 ### `ui_stage`
 
@@ -3645,6 +3666,8 @@ Places a master in a layout view; returns the instance's id. A placement that wo
 | `master` | string | yes | the master cell |
 | `masterLibrary` | string |  | the master's library, when not this one |
 | `masterView` | string |  | the master's view |
+| `master_library` | string |  | alias for masterLibrary |
+| `master_view` | string |  | alias for masterView |
 | `mirrorX` | boolean |  | mirrored about the x axis first |
 | `rowStep` | array |  | row pitch, [dx, dy] |
 | `rows` | integer |  | array rows |
@@ -4474,7 +4497,8 @@ Makes the manufacturing test of a run built with scan chains (flow_run's scan): 
 |---|---|---|---|
 | `backtracks` | integer |  | how long to search for one fault before it goes to the SAT solver (default 200) |
 | `check` | boolean |  | run them on the netlist in Icarus (default true) |
-| `clock` | string |  | the clock input (default the run's) |
+| `clock` | string |  | the primary clock input (default the run's) |
+| `clocks` | array |  | all clock inputs for multi-clock scan designs (default: clock, or the run's clocks) |
 | `faults` | string |  | stuck (default): nets held at 0 or 1. transition: nets slow to rise or to fall, by two clocks a period apart after the scan (launch on capture), the inputs held. bridge: two nets that run beside each other in the layout shorted together, each pulled to 0 or to 1 by the other |
 | `pairs` | integer |  | bridge: at most this many pairs, those with the most coupling first (default 1000) |
 | `period_ns` | number |  | transition: from launch to capture (default the run's clock period) |
@@ -4538,12 +4562,14 @@ The formal runs on disk, per design: each one's run, kind, state and outcome.
 
 ### `formal_prove`
 
-Proves the assert statements in a design's RTL for every input and for ever, or breaks them with a waveform, and finds a way to each cover statement (Jasper's job). They are read with FORMAL defined. Each property comes back proven, fails, vacuous (its condition never happens), covered, unreachable, or undecided in the time given.
+Proves the assert statements in a design's RTL for every input and for ever, or breaks them with a waveform, and finds a way to each cover statement (Jasper's job). Supports single-clock and multi-clock/mixed-edge/latch domains (via clk2fflogic). They are read with FORMAL defined. Each property comes back proven, fails, vacuous (its condition never happens), covered, unreachable, or undecided in the time given.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
-| `clock` | string |  | the clock input (default: one of a usual name) |
+| `clock` | string |  | the primary clock input (default: auto-detected) |
+| `clocks` | array |  | all clock inputs for multi-clock designs (default: auto-detected from clocked registers) |
 | `design` | string |  | a digital design (rtl_design_set): its sources and top |
+| `multiclock` | boolean |  | force multi-clock global-event verification (default: auto-detected) |
 | `properties` | array |  | only these, by name (default all) |
 | `reset` | string |  | the reset input, !name when active low (default: one of a usual name); "" none: any starting state |
 | `timeout_s` | integer |  | per property (default 60) |
@@ -4906,6 +4932,22 @@ Opens a script console as a tab: Tcl (every command as `name -param value`, resu
 |---|---|---|---|
 | `language` | string | yes | tcl or python |
 
+### `cross_probe`
+
+Highlights a net or device simultaneously across Schematic, Layout, and Waveforms (live 3-way cross-probing). Without open=true, updates already-open views in place (ideal for side-by-side split view).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `cell` | string | yes | cell name |
+| `instance` | string |  | device/instance name to highlight across schematic and layout |
+| `layout_view` | string |  | layout view name (default layout) |
+| `library` | string | yes | library name |
+| `net` | string |  | net name to highlight across schematic, layout, and waveforms |
+| `open` | boolean |  | open schematic/layout views if not already open (default false) |
+| `probe` | boolean |  | add trace to open waveform viewer if net is not yet plotted (default false) |
+| `schematic_view` | string |  | schematic view name (default schematic) |
+| `zoom` | boolean |  | zoom layout viewer to the highlighted net/device (default true) |
+
 ### `device_form`
 
 An instance's form, filled in: {title, cell, fields: [{name, title, unit, kind, value, default, standard, min, max, step, choices, about, expression, fixed}]}. The width of a finger (wf) and the total effective width are worked out, not stored; instance_set_params takes wf and keeps it as the total.
@@ -4957,6 +4999,10 @@ Sets parameters of several instances, each its own, as one undo step ("" removes
 ### `manual_soc_state`
 
 Reads the current Manual Full-Custom SoC Workbench flow policy, per-stage manual/auto locks, and workspace block count.
+
+### `onboarding_status`
+
+Returns live onboarding readiness for the current workspace: TreeSPICE availability, built-in kits and shuttles, detected external digital flow tools, workspace libraries, and starter templates.
 
 ### `op_places`
 
@@ -5236,6 +5282,19 @@ Synthesizes low-pass and high-pass L-section matching networks for (rs, rl, freq
 | `freq_hz` | number | yes | frequency (Hz) |
 | `rl` | number | yes | load resistance (ohm) |
 | `rs` | number | yes | source resistance (ohm) |
+
+### `starter_list`
+
+Lists built-in one-click starter projects for analog simulation, SkyWater 130nm layout/3D EM, and Tiny Tapeout digital RTL.
+
+### `starter_open`
+
+Creates (or reuses) a built-in starter project in the current workspace and returns what was created, ERC/simulation results, and suggested next steps.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `simulate` | boolean |  | for analog starters: run TreeSPICE simulation right away (default true) |
+| `starter` | string | yes | starter project id (starter_list) |
 
 ### `timing_analyze`
 

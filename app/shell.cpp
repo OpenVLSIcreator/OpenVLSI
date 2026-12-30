@@ -811,7 +811,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         viewMenu_->addAction(k == 1 ? QString("RTL") : name.left(1).toUpper() + name.mid(1), QKeySequence(QString("Ctrl+%1").arg(k + 1)), this, [this, k] { showStage(k); });
     }
     helpMenu_ = new QMenu("&Help", this);
-    helpMenu_->addAction("Welcome & Starter Projects", this, [this] { session_.call("ui_onboarding", {{"show_banner", true}}); });
+    helpMenu_->addAction("Welcome and Starter Projects", this, [this] { session_.call("ui_onboarding", {{"show_banner", true}}); });
     helpMenu_->addAction("Learn", this, [this] { session_.call("lesson_show"); });
     helpMenu_->addAction("Physics Visualizer…", this, [this] { session_.call("ui_physics_visualizer"); });
     helpMenu_->addAction("2.5D / 3D Layout Visualizer…", this, [this] { session_.call("ui_layout_3d"); });
@@ -950,7 +950,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                        {"Install Kit Devices…", "kit_install"}, {"New Process Kit…", "kit_create"}, {"Edit Process Kit…", "kit_view"}, {"Check Process Kit…", "kit_check"},
                        {"Close Tab", "ui_tab_close"}, {"Quit", "ui_quit"}, {"Command Palette", "api_list"}, {"Command Window", "ui_console"}, {"Jobs", "ui_jobs"}, {"Tcl Console", "console_open"}, {"Python Console", "console_open"}, {"Run DRC…", "verify_drc"},
                        {"Run LVS…", "verify_lvs"}, {"Ship It…", "ship_view"}, {"Netlist as Verilog…", "netlist_verilog"}, {"Characterize Cell…", "lib_characterize"}, {"Characterize Variation…", "lib_variation"}, {"EDA Tools…", "ui_help"}, {"Keyboard Shortcuts…", "ui_shortcuts"},
-                       {"Welcome & Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Move Tab to Other Split", "ui_split_view"}, {"Unsplit", "ui_split_view"}, {"Reset Layout", "ui_layout_reset"}, {"Design", "ui_stage"},
+                       {"Welcome and Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Next Tab", "ui_tab_select"}, {"Previous Tab", "ui_tab_select"}, {"Move Tab to Other Split", "ui_split_view"}, {"Unsplit", "ui_split_view"}, {"Reset Layout", "ui_layout_reset"}, {"Design", "ui_stage"},
                        {"RTL", "ui_stage"}, {"Simulate", "ui_stage"}, {"Implement", "ui_stage"}, {"Verify", "ui_stage"}, {"Test", "ui_stage"}, {"Library Manager", "ui_library_manager"},
                        {"Match the system", "ui_theme"}, {"Light", "ui_theme"}, {"Dark", "ui_theme"}});
     // A document in a tab of its own (the guide, the command reference, ...): one tab a title, shown again when asked again

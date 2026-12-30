@@ -211,7 +211,7 @@ WaveformViewer::WaveformViewer(Session& session, const QString& run, QWidget* pa
         crossProbing_ = true;
         const cmd::Result r = session_.call("cross_probe", {{"library", d[0]}, {"cell", d[1]}, {"schematic_view", d.size() > 2 ? d[2] : QString("schematic")}, {"net", m.captured(2)}, {"open", false}});
         crossProbing_ = false;
-        status_->setText(r.ok ? "Cross-probed " + m.captured(2) + " in " + d[0] + "/" + d[1] : "✗ " + r.error);
+        status_->setText(r.ok ? "Selected " + m.captured(2) + " in " + design_ + " (cross-probed)" : "✗ " + r.error);
     });
     redraw(true);
     resize(1100, 700);
