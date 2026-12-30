@@ -371,6 +371,16 @@ A test starts the app with `OPENVLSI_SETTINGS=<folder>`: what the app remembers 
 
 `--backend os` needs Accessibility permission for your terminal: System Settings > Privacy & Security > Accessibility. `ui_locate` and `ui_input` are there for your own tests.
 
+## Manual Full-Custom SoC Mode and JSON Workflows
+
+Open **Manual Full-Custom SoC Workbench** (`ui_manual_soc_workbench`) with `policy="manual_only"` to lock out automated PnR while placing macros, drawing buses and guard rings, adding I/O pins, and running live DRC/ratsnest checks by hand. `commit=True` writes hierarchical `oadb::LayoutInstance` references for matching cell layouts in the workspace.
+
+For repeatable custom pipelines across analog, digital, and mixed-signal designs, use the JSON workflow engine:
+
+- `workflow_templates`: returns built-in blueprints (`full_custom_analog_ams`, `manual_soc_verify_only`, `hybrid_mixed_signal_soc`).
+- `workflow_validate`: validates step DAG dependencies, registered command names, and policy values.
+- `workflow_run`: executes steps in order with `${var}` substitution, skips `kind: "auto"` steps under `policy: "manual_only"`, and optionally writes a JSON report via `reportFile`.
+
 ## What it does not do yet
 
 See "What runs today, tool by tool" in [rebuild.md](rebuild.md): it lists, against each Cadence tool, what runs and what is missing.

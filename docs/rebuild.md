@@ -29,8 +29,7 @@ should be as usable as Virtuoso + ADE Explorer + Spectre for the same circuit.
   Exchange formats are imports and exports, never a tool's private state.
 - **TreeSPICE is the simulator for everything; the open tools stay.** Every simulation (analog, mixed-signal,
   post-layout, arrays) runs on TreeSPICE.
-  - Yosys, OpenROAD, KLayout, Netgen, OpenRCX and OpenSTA are the implementation and sign-off backends, used as
-    they are, not reworked.
+  - Yosys, OpenROAD (with OpenSTA and OpenRCX), KLayout, Verilator, and Icarus Verilog are the implementation and sign-off backends.
   - OpenVLSI is the frontend that ties them together: one database, one command layer, Cadence-style tools over
     them.
 - **Fail closed.** An unsupported option, a missing report or a parse problem is an explicit error, never a silent
@@ -52,7 +51,7 @@ should be as usable as Virtuoso + ADE Explorer + Spectre for the same circuit.
 │        └── import/export: SPICE/CDL, Verilog, GDS/OASIS, LEF/DEF, Liberty        │
 ├───────────────────────────────┬──────────────────────────────────────────────────┤
 │  Simulation: TreeSPICE        │  Flow tools (worker processes): Yosys, OpenROAD, │
-│  (in a worker process; gRPC)  │  KLayout, Netgen, OpenRCX, OpenSTA               │
+│  (in a worker process; gRPC)  │  KLayout, Verilator, Icarus Verilog              │
 └───────────────────────────────┴──────────────────────────────────────────────────┘
 ```
 
@@ -85,7 +84,7 @@ should be as usable as Virtuoso + ADE Explorer + Spectre for the same circuit.
 | Spectre X / FX | Multithreaded solve; FastSPICE memory (S3 quotient arrays) | ours | M2 |
 | PDKs | IHP SG13G2 (M1); FinFET and GAA: ASAP7, ASAP5 (devices M2, layout and LVS M3, digital flow M5) | the PDKs' BSIM-CMG cards; ORFS's asap7 platform | M1–M5 |
 | Virtuoso Layout L/XL/GXL | Layout editor: connectivity-driven, Pcells, pins, guard rings; MPT later | oadb, KLayout | M3 |
-| Pegasus DRC/LVS/ERC | Sign-off views | KLayout, Netgen | M3 |
+| Pegasus DRC/LVS/ERC | Sign-off views | KLayout | M3 |
 | Quantus | Extraction to a post-layout netlist / SPEF | OpenRCX, KLayout | M3 |
 | ADE Verifier | Requirements traced to Assembler results | ours | M4 |
 | Genus | Synthesis views (physical-aware later, MCMM) | Yosys, OpenROAD | M5 |
@@ -475,8 +474,9 @@ client) until the web phase.
   dependencies never collide with another's or with the system's.
 - **TreeSPICE is the simulation tool for everything:** analog, RF, mixed-signal, post-layout and large-array
   simulation. Simulation work in TreeSPICE is not limited to what M1 needs.
-- **The other tools are not reworked.** OpenROAD, Yosys, KLayout, Netgen, OpenRCX and OpenSTA stay the backends for
-  synthesis, place and route, extraction, timing and physical verification. OpenVLSI is a convenient frontend that
+- **The other tools stay external backends.** OpenROAD (with OpenSTA and OpenRCX), Yosys, KLayout, Verilator, and
+  Icarus Verilog stay the backends for synthesis, place and route, extraction, timing, simulation, and physical
+  verification. OpenVLSI is a frontend that
   ties everything together.
 
 2026-10-25:

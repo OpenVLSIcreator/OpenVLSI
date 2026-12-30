@@ -38,9 +38,9 @@ Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automa
 |---|---|
 | ![Device physics cross-section with live .op overlay](docs/images/physics_cross_section.png) | ![MOSFET I-V, transfer, and C-V curves](docs/images/physics_iv_cv.png) |
 
-| Signal Integrity Eye Diagram | Pre vs. Post-PEX `.raw` Transient |
-|---|---|
-| ![2-UI eye diagram with extracted PEX cap](docs/images/si_eye_diagram.png) | ![Pre-layout vs post-layout PEX transient](docs/images/si_pre_post_pex.png) |
+| Signal Integrity Eye Diagram | Pre vs. Post-PEX `.raw` Transient | Virtual FPGA Workbench |
+|---|---|---|
+| ![2-UI eye diagram with extracted PEX cap](docs/images/si_eye_diagram.png) | ![Pre-layout vs post-layout PEX transient](docs/images/si_pre_post_pex.png) | ![Virtual Arty S7-25 FPGA board and Pmod OLED](docs/images/fpga_workbench.png) |
 
 ## Architecture
 
