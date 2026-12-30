@@ -1,0 +1,61 @@
+{
+  "title": "Tiny Tapeout on SkyWater 130",
+  "about": "Tiles of a chip shared by many, on SkyWater 130. No run was open on 2026-12-26: the next, TTSKY27a, is planned for May 2027, by an estimate of theirs.",
+  "processes": ["sky130hd"],
+  "sources": {
+    "runs": {"title": "Tiny Tapeout: its runs and their days", "url": "https://tinytapeout.com/chips/", "read": "2026-12-26"},
+    "tiles": {"title": "tt-support-tools: tech/sky130A/tile_sizes.yaml", "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/tech/sky130A/tile_sizes.yaml", "read": "2026-12-26"},
+    "precheck": {"title": "tt-support-tools: what its check looks at", "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/precheck.py", "read": "2026-12-26"},
+    "layers": {"title": "tt-support-tools: the layers it takes and refuses", "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/tech_data.py", "read": "2026-12-26"},
+    "info": {"title": "ttsky-verilog-template: info.yaml", "url": "https://github.com/TinyTapeout/ttsky-verilog-template/blob/main/info.yaml", "read": "2026-12-26"},
+    "ports": {"title": "ttihp-verilog-template: src/project.v", "url": "https://github.com/TinyTapeout/ttihp-verilog-template/blob/main/src/project.v", "read": "2026-12-26"},
+    "faq": {"title": "Tiny Tapeout: questions and answers", "url": "https://tinytapeout.com/faq/", "read": "2026-12-26"},
+    "own": {"title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work", "url": "", "read": "2026-12-26"}
+  },
+  "sizes": [
+    {"name": "1x1", "width_um": 161.0, "height_um": 111.52},
+    {"name": "1x2", "width_um": 161.0, "height_um": 225.76},
+    {"name": "2x2", "width_um": 334.88, "height_um": 225.76},
+    {"name": "3x2", "width_um": 508.76, "height_um": 225.76},
+    {"name": "4x2", "width_um": 682.64, "height_um": 225.76},
+    {"name": "6x2", "width_um": 1030.4, "height_um": 225.76},
+    {"name": "8x2", "width_um": 1378.16, "height_um": 225.76}
+  ],
+  "sizes_source": "tiles",
+  "facts": [
+    {"name": "language", "title": "Language", "type": "text", "otherwise": "Verilog", "about": "What the design is written in: Verilog, SystemVerilog, Amaranth, VHDL"},
+    {"name": "discord", "title": "Discord name", "type": "text", "about": "For the shuttle's own channel; may be left out"}
+  ],
+  "requirements": [
+    {"id": "run", "check": "ask", "title": "Which run is open, and until which day?", "where": "https://tinytapeout.com/chips/", "source": "runs"},
+    {"id": "name", "check": "top_name", "title": "One top cell, tt_um_ and a name no one else has", "pattern": "^tt_um_[A-Za-z0-9_]+$", "example": "tt_um_yourname_counter", "cell_names": "^[A-Za-z0-9_$-]+$", "note": "With your GitHub name in it, it is yours alone.", "source": "info"},
+    {"id": "size", "check": "size", "title": "Exactly the tiles taken, from the origin", "fits": "exactly", "boundary": "235/4", "source": "precheck"},
+    {"id": "ports", "check": "ports", "title": "The shuttle's ports, all of them", "names": ["ui_in", "uo_out", "uio_in", "uio_out", "uio_oe", "ena", "clk", "rst_n"], "source": "ports"},
+    {"id": "frame", "check": "ask", "title": "Pins and supplies where the shuttle's frame has them", "where": "Built in the shuttle's own template, https://github.com/TinyTapeout/ttsky-verilog-template, which places them; a layout made here does not know the frame", "source": "precheck"},
+    {"id": "drc", "check": "drc", "title": "Design rules", "density": false, "recommended": false, "note": "The shuttle checks with Magic and with KLayout, front and back end apart: the deck here is one of several.", "source": "precheck"},
+    {"id": "lvs", "check": "lvs", "title": "Layout matches schematic (LVS)", "source": "own"},
+    {"id": "erc", "check": "erc", "title": "No electrical finding (ERC)", "source": "own"},
+    {"id": "antenna", "check": "antenna", "title": "Antenna rules", "rules": "^Ant", "required": false, "source": "own"},
+    {"id": "layers", "check": "layers", "title": "No layer the shuttle does not take", "forbidden": ["72/20", "72/16", "72/5"], "note": "The top metal is the shuttle's own power grid.", "source": "layers"},
+    {"id": "timing", "check": "timing", "title": "Timing met at every corner", "source": "own"},
+    {"id": "precheck", "check": "ask", "title": "The shuttle's own check is green on your repository", "where": "The actions of the repository made from https://github.com/TinyTapeout/ttsky-verilog-template", "source": "precheck"},
+    {"id": "title", "check": "fact", "title": "Its title", "fact": "title", "source": "info"},
+    {"id": "authors", "check": "fact", "title": "Who made it", "fact": "authors", "source": "info"},
+    {"id": "description", "check": "fact", "title": "What it does, in one line", "fact": "description", "source": "info"},
+    {"id": "language", "check": "fact", "title": "The language it is written in", "fact": "language", "source": "faq"},
+    {"id": "how_it_works", "check": "fact", "title": "How it works", "fact": "how_it_works", "source": "faq"},
+    {"id": "how_to_test", "check": "fact", "title": "How to test it", "fact": "how_to_test", "source": "faq"},
+    {"id": "pins", "check": "fact", "fact": "pins", "title": "What the pins are for: ui[0] to ui[7], uo[0] to uo[7], uio[0] to uio[7]", "note": "Those not used stay blank.", "source": "info"}
+  ],
+  "package": [
+    {"write": "gds", "to": "gds/{top}.gds"},
+    {"write": "lef", "to": "lef/{top}.lef"},
+    {"write": "cdl", "to": "netlist/{top}.cdl"},
+    {"write": "verilog", "to": "netlist/{top}.v", "optional": true},
+    {"write": "sources", "to": "src", "optional": true},
+    {"write": "reports", "to": "reports"},
+    {"write": "yaml", "to": "info.yaml", "content": {"project": {"title": "{title}", "author": "{authors}", "discord": "{discord}", "description": "{description}", "language": "{language}", "clock_hz": "{clock_hz}", "tiles": "{slot}", "top_module": "{top}", "source_files": "{source_files}"}, "pinout": {"ui[0]": "{pin:ui[0]}", "ui[1]": "{pin:ui[1]}", "ui[2]": "{pin:ui[2]}", "ui[3]": "{pin:ui[3]}", "ui[4]": "{pin:ui[4]}", "ui[5]": "{pin:ui[5]}", "ui[6]": "{pin:ui[6]}", "ui[7]": "{pin:ui[7]}", "uo[0]": "{pin:uo[0]}", "uo[1]": "{pin:uo[1]}", "uo[2]": "{pin:uo[2]}", "uo[3]": "{pin:uo[3]}", "uo[4]": "{pin:uo[4]}", "uo[5]": "{pin:uo[5]}", "uo[6]": "{pin:uo[6]}", "uo[7]": "{pin:uo[7]}", "uio[0]": "{pin:uio[0]}", "uio[1]": "{pin:uio[1]}", "uio[2]": "{pin:uio[2]}", "uio[3]": "{pin:uio[3]}", "uio[4]": "{pin:uio[4]}", "uio[5]": "{pin:uio[5]}", "uio[6]": "{pin:uio[6]}", "uio[7]": "{pin:uio[7]}"}, "yaml_version": 6}},
+    {"write": "text", "to": "docs/info.md", "content": ["## How it works", "", "{how_it_works}", "", "## How to test", "", "{how_to_test}", "", "## External hardware", "", "{external_hardware}"]}
+  ],
+  "hand_in": ["Make a repository from https://github.com/TinyTapeout/ttsky-verilog-template, put src, info.yaml and docs/info.md of this folder in it, and let its actions build and check it.", "Hand it in on https://app.tinytapeout.com before the run closes. Tiles are paid for there."]
+}

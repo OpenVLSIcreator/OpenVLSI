@@ -1,0 +1,202 @@
+{
+  "name": "ihp-sg13g2",
+  "title": "IHP SG13G2",
+  "about": "IHP's open 130 nm BiCMOS process: digital cells, IO, SRAM and analog devices. The most complete kit here.",
+  "layout": {
+    "process": "sg13g2",
+    "unit_um": 0.001,
+    "grid_um": 0.005,
+    "pin_datatype": 2,
+    "cell_boundary": "prBoundary",
+    "label_datatype": 25,
+    "layers": [
+      {"name": "NWell", "gds": "31/0", "color": "#268c6b"},
+      {"name": "Activ", "gds": "1/0", "color": "#00ff00"},
+      {"name": "pSD", "gds": "14/0", "color": "#ccb899"},
+      {"name": "GatPoly", "gds": "5/0", "color": "#bf4026"},
+      {"name": "MIM", "gds": "36/0", "color": "#268c6b"},
+      {"name": "Vmim", "gds": "129/0", "color": "#ffe6bf"},
+      {"name": "nSD", "gds": "7/0", "color": "#99ccb8"},
+      {"name": "SalBlock", "gds": "28/0", "color": "#8066cc"},
+      {"name": "RES", "gds": "24/0", "color": "#e6b800"},
+      {"name": "PolyRes", "gds": "128/0", "color": "#e67a00"},
+      {"name": "EXTBlock", "gds": "111/0", "color": "#5c7a99"},
+      {"name": "Cont", "gds": "6/0", "color": "#00ffff"},
+      {"name": "Metal1", "gds": "8/0", "color": "#39bfff"},
+      {"name": "Metal1.pin", "gds": "8/2", "color": "#39bfff"},
+      {"name": "Metal1.text", "gds": "8/25", "color": "#39bfff"},
+      {"name": "Via1", "gds": "19/0", "color": "#ccccff"},
+      {"name": "Metal2", "gds": "10/0", "color": "#ccccd9"},
+      {"name": "Metal2.pin", "gds": "10/2", "color": "#ccccd9"},
+      {"name": "Metal2.text", "gds": "10/25", "color": "#ccccd9"},
+      {"name": "Via2", "gds": "29/0", "color": "#ff3736"},
+      {"name": "Metal3", "gds": "30/0", "color": "#d80000"},
+      {"name": "Metal3.pin", "gds": "30/2", "color": "#d80000"},
+      {"name": "Metal3.text", "gds": "30/25", "color": "#d80000"},
+      {"name": "Via3", "gds": "49/0", "color": "#9ba940"},
+      {"name": "Metal4", "gds": "50/0", "color": "#93e837"},
+      {"name": "Metal4.pin", "gds": "50/2", "color": "#93e837"},
+      {"name": "Metal4.text", "gds": "50/25", "color": "#93e837"},
+      {"name": "Via4", "gds": "66/0", "color": "#deac5e"},
+      {"name": "Metal5", "gds": "67/0", "color": "#dcd146"},
+      {"name": "Metal5.pin", "gds": "67/2", "color": "#dcd146"},
+      {"name": "Metal5.text", "gds": "67/25", "color": "#dcd146"},
+      {"name": "Metal1.filler", "gds": "8/22", "color": "#39bfff"},
+      {"name": "Metal2.filler", "gds": "10/22", "color": "#ccccd9"},
+      {"name": "Metal3.filler", "gds": "30/22", "color": "#d80000"},
+      {"name": "Metal4.filler", "gds": "50/22", "color": "#93e837"},
+      {"name": "Metal5.filler", "gds": "67/22", "color": "#dcd146"},
+      {"name": "TopVia1", "gds": "125/0", "color": "#ffe6bf"},
+      {"name": "TopMetal1", "gds": "126/0", "color": "#ffe6bf"},
+      {"name": "TopMetal1.pin", "gds": "126/2", "color": "#ffe6bf"},
+      {"name": "TopMetal1.filler", "gds": "126/22", "color": "#ffe6bf"},
+      {"name": "TopMetal1.text", "gds": "126/25", "color": "#ffe6bf"},
+      {"name": "TopVia2", "gds": "133/0", "color": "#ff8000"},
+      {"name": "TopMetal2", "gds": "134/0", "color": "#ff8000"},
+      {"name": "TopMetal2.pin", "gds": "134/2", "color": "#ff8000"},
+      {"name": "TopMetal2.filler", "gds": "134/22", "color": "#ff8000"},
+      {"name": "TopMetal2.text", "gds": "134/25", "color": "#ff8000"},
+      {"name": "prBoundary", "gds": "189/4", "color": "#9900e6"}
+    ],
+    "metals": [
+      {"layer": "Metal1", "min_width_um": 0.16, "min_space_um": 0.18, "min_area_um2": 0.09, "wide_over_um": 0.3, "wide_space_um": 0.22},
+      {"layer": "Metal2", "min_width_um": 0.2, "min_space_um": 0.21, "min_area_um2": 0.144, "wide_over_um": 0.3, "wide_space_um": 0.25},
+      {"layer": "Metal3", "min_width_um": 0.2, "min_space_um": 0.21, "min_area_um2": 0.144, "wide_over_um": 0.3, "wide_space_um": 0.25},
+      {"layer": "Metal4", "min_width_um": 0.2, "min_space_um": 0.21, "min_area_um2": 0.144, "wide_over_um": 0.3, "wide_space_um": 0.25},
+      {"layer": "Metal5", "min_width_um": 0.2, "min_space_um": 0.21, "min_area_um2": 0.144, "wide_over_um": 0.3, "wide_space_um": 0.25},
+      {"layer": "TopMetal1", "min_width_um": 1.64, "min_space_um": 1.64},
+      {"layer": "TopMetal2", "min_width_um": 2, "min_space_um": 2}
+    ],
+    "vias": [
+      {"layer": "Via1", "from": "Metal1", "to": "Metal2", "cut_um": 0.19, "space_um": 0.22, "array_space_um": 0.29, "from_enclosure_um": 0.01, "from_endcap_um": 0.05, "to_enclosure_um": 0.005, "to_endcap_um": 0.05},
+      {"layer": "Via2", "from": "Metal2", "to": "Metal3", "cut_um": 0.19, "space_um": 0.22, "array_space_um": 0.29, "from_enclosure_um": 0.005, "from_endcap_um": 0.05, "to_enclosure_um": 0.005, "to_endcap_um": 0.05},
+      {"layer": "Via3", "from": "Metal3", "to": "Metal4", "cut_um": 0.19, "space_um": 0.22, "array_space_um": 0.29, "from_enclosure_um": 0.005, "from_endcap_um": 0.05, "to_enclosure_um": 0.005, "to_endcap_um": 0.05},
+      {"layer": "Via4", "from": "Metal4", "to": "Metal5", "cut_um": 0.19, "space_um": 0.22, "array_space_um": 0.29, "from_enclosure_um": 0.005, "from_endcap_um": 0.05, "to_enclosure_um": 0.005, "to_endcap_um": 0.05},
+      {"layer": "TopVia1", "from": "Metal5", "to": "TopMetal1", "cut_um": 0.42, "space_um": 0.42, "array_space_um": 0, "from_enclosure_um": 0.1, "from_endcap_um": 0.1, "to_enclosure_um": 0.42, "to_endcap_um": 0.42},
+      {"layer": "TopVia2", "from": "TopMetal1", "to": "TopMetal2", "cut_um": 0.9, "space_um": 1.06, "from_enclosure_um": 0.5, "from_endcap_um": 0.5, "to_enclosure_um": 0.5, "to_endcap_um": 0.5}
+    ]
+  },
+  "devices": {
+    "planar": {
+      "active": "Activ", "gate": "GatPoly", "contact": "Cont", "well": "NWell",
+      "contact_um": 0.16, "contact_space_um": 0.18, "active_space_um": 0.21, "active_over_contact_um": 0.07, "contact_to_gate_um": 0.11, "gate_beyond_active_um": 0.18,
+      "gate_over_contact_um": 0.07, "gate_contact_to_active_um": 0.14, "gate_to_active_um": 0.07, "gate_space_um": 0.18, "gate_area_um2": 0.09, "metal_over_contact_um": 0.05
+    },
+    "ties": {
+      "substrate": {"height_um": 0.41, "covers": [{"layer": "pSD", "um": 0.18}], "ring_from_cover_um": 0.49},
+      "well": {"height_um": 0.41, "covers": [{"layer": "NWell", "um": 0.31, "fills": true}]}
+    },
+    "cells": [
+      {"name": "sg13_lv_nmos", "make": "transistor", "polarity": "n", "min_w_um": 0.15, "min_l_um": 0.13, "max_l_um": 10, "lvs": "M[@name] [|D] [|G] [|S] [|B] sg13_lv_nmos w=[@w] l=[@l] ng=[@ng] m=[@m]", "extracted": "as=[@as]p ad=[@ad]p ps=[@ps]u pd=[@pd]u"},
+      {"name": "sg13_lv_pmos", "make": "transistor", "polarity": "p", "min_w_um": 0.15, "min_l_um": 0.13, "max_l_um": 10, "covers": [{"layer": "pSD", "x_um": 0.18, "y_um": 0.3}, {"layer": "NWell", "um": 0.31}], "lvs": "M[@name] [|D] [|G] [|S] [|B] sg13_lv_pmos w=[@w] l=[@l] ng=[@ng] m=[@m]", "extracted": "as=[@as]p ad=[@ad]p ps=[@ps]u pd=[@pd]u"},
+      {"name": "rsil", "make": "resistor", "about": "silicided poly", "min_w_um": 0.5, "min_l_um": 0.5, "contact_gap_um": 0.12, "body": [{"layer": "PolyRes", "um": 0}, {"layer": "RES", "um": 0}], "covers": [{"layer": "EXTBlock", "um": 0.18}], "lvs": "R[@name] [|PLUS] [|MINUS] rsil w=[@w] l=[@l] m=[@m] b=0 ps=0"},
+      {"name": "rppd", "make": "resistor", "about": "p-doped poly, salicide blocked", "min_w_um": 0.5, "min_l_um": 0.5, "contact_gap_um": 0.2, "body": [{"layer": "PolyRes", "um": 0}, {"layer": "SalBlock", "x_um": 0.2, "y_um": 0}], "covers": [{"layer": "EXTBlock", "um": 0.18}, {"layer": "pSD", "um": 0.18}], "lvs": "R[@name] [|PLUS] [|MINUS] rppd w=[@w] l=[@l] m=[@m] b=0 ps=0"},
+      {"name": "rhigh", "make": "resistor", "about": "poly of both implants, salicide blocked", "min_w_um": 0.5, "min_l_um": 0.5, "contact_gap_um": 0.2, "body": [{"layer": "PolyRes", "um": 0}, {"layer": "SalBlock", "x_um": 0.2, "y_um": 0}], "covers": [{"layer": "EXTBlock", "um": 0.18}, {"layer": "pSD", "um": 0.18}, {"layer": "nSD", "um": 0.18}], "lvs": "R[@name] [|PLUS] [|MINUS] rhigh w=[@w] l=[@l] m=[@m] b=0 ps=0"},
+      {"name": "cap_cmim", "make": "capacitor", "about": "metal, insulator, metal", "min_w_um": 1.64, "min_l_um": 1.64, "max_area_um2": 5625, "plate": "MIM", "cut": "Vmim", "top": "TopMetal1", "bottom": "Metal5", "cut_um": 0.42, "cut_space_um": 0.42, "plate_over_cut_um": 0.42, "bottom_over_plate_um": 0.6, "lvs": "C[@name] [|PLUS] [|MINUS] cap_cmim w=[@w] l=[@l] m=1"}
+    ],
+    "limits": [
+      {"name": "sg13_hv_nmos", "min_w_um": 0.3, "min_l_um": 0.45, "max_l_um": 10},
+      {"name": "sg13_hv_pmos", "min_w_um": 0.3, "min_l_um": 0.4, "max_l_um": 10}
+    ],
+    "placement": {"ring_gap_um": 0.36, "apart_um": 1.0, "rows_apart_um": 1.5, "tie_every_um": 18.0, "blocks_apart_um": 2.0, "pin_um": [0.26, 0.35]}
+  },
+  "cells": [
+    {"name": "stdcell", "library": "sg13g2_stdcell", "about": "standard cells", "cdl": "cdl/sg13g2_stdcell.cdl", "gds": ["gds/sg13g2_stdcell.gds"], "keeps": ["ad", "as", "pd", "ps"], "leaves_out": ["dantenna", "dpantenna"], "as_is": ["ntap1", "ptap1"], "global_nets": ["sub!"]},
+    {"name": "io", "library": "sg13g2_io", "about": "pads, and the bond pad a ring sets on each", "cdl": "cdl/sg13g2_io.cdl", "gds": ["gds/sg13g2_io.gds", "gds/bondpad_70x70.gds"], "lef": ["lef/sg13g2_io.lef"], "verilog": ["verilog/sg13g2_io.v"], "black_box": true, "keeps": ["ad", "as", "pd", "ps"], "leaves_out": ["dantenna", "dpantenna"], "as_is": ["ntap1", "ptap1"], "global_nets": ["sub!"]},
+    {"name": "sram", "library": "sg13g2_sram", "about": "memories", "cdl": "cdl/RM_IHPSG13*.cdl", "gds": ["gds/RM_IHPSG13*.gds"], "lef": ["lef/RM_IHPSG13*.lef"], "liberty": ["lib/RM_IHPSG13*_typ_1p20V_25C.lib"], "verilog": ["verilog/RM_IHPSG13*.v", "~/eda/ihp-verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v"], "stand_in": "memory_model.v", "black_box": true, "keeps": ["ad", "as", "pd", "ps", "nrd", "nrs"], "leaves_out": ["dantenna", "dpantenna"], "as_is": ["ntap1", "ptap1"], "global_nets": ["sub!"]}
+  ],
+  "chip": {
+    "pads": {
+      "library": "sg13g2_io", "cells": "sg13g2_IOPad", "corner": "sg13g2_Corner", "width_um": 80, "depth_um": 180, "from_edge_um": 140,
+      "kinds": [
+        {"cell": "sg13g2_IOPadIn", "kind": "input", "title": "Digital input", "pin": "pad", "in": "p2c"},
+        {"cell": "sg13g2_IOPadOut4mA", "kind": "output", "title": "Digital output, 4 mA", "pin": "pad", "out": "c2p"},
+        {"cell": "sg13g2_IOPadOut16mA", "kind": "output", "title": "Digital output, 16 mA", "pin": "pad", "out": "c2p"},
+        {"cell": "sg13g2_IOPadOut30mA", "kind": "output", "title": "Digital output, 30 mA", "pin": "pad", "out": "c2p"},
+        {"cell": "sg13g2_IOPadTriOut4mA", "kind": "tristate", "title": "Output that can let go, 4 mA", "pin": "pad", "out": "c2p", "enable": "c2p_en"},
+        {"cell": "sg13g2_IOPadTriOut16mA", "kind": "tristate", "title": "Output that can let go, 16 mA", "pin": "pad", "out": "c2p", "enable": "c2p_en"},
+        {"cell": "sg13g2_IOPadTriOut30mA", "kind": "tristate", "title": "Output that can let go, 30 mA", "pin": "pad", "out": "c2p", "enable": "c2p_en"},
+        {"cell": "sg13g2_IOPadInOut4mA", "kind": "bidirectional", "title": "Input and output, 4 mA", "pin": "pad", "in": "p2c", "out": "c2p", "enable": "c2p_en"},
+        {"cell": "sg13g2_IOPadInOut16mA", "kind": "bidirectional", "title": "Input and output, 16 mA", "pin": "pad", "in": "p2c", "out": "c2p", "enable": "c2p_en"},
+        {"cell": "sg13g2_IOPadInOut30mA", "kind": "bidirectional", "title": "Input and output, 30 mA", "pin": "pad", "in": "p2c", "out": "c2p", "enable": "c2p_en"},
+        {"cell": "sg13g2_IOPadAnalog", "kind": "analog", "title": "Analog, through a protection resistor", "pin": "pad", "in": "padres"},
+        {"cell": "sg13g2_IOPadVdd", "kind": "power", "title": "The core's supply", "pin": "vdd"},
+        {"cell": "sg13g2_IOPadVss", "kind": "ground", "title": "The core's ground", "pin": "vss"},
+        {"cell": "sg13g2_IOPadIOVdd", "kind": "io_power", "title": "The pads' own supply", "pin": "iovdd"},
+        {"cell": "sg13g2_IOPadIOVss", "kind": "io_ground", "title": "The pads' own ground", "pin": "iovss"}
+      ],
+      "fillers": [{"cell": "sg13g2_Filler10000", "width_um": 50}, {"cell": "sg13g2_Filler4000", "width_um": 20}, {"cell": "sg13g2_Filler2000", "width_um": 10}, {"cell": "sg13g2_Filler1000", "width_um": 5}, {"cell": "sg13g2_Filler400", "width_um": 2}, {"cell": "sg13g2_Filler200", "width_um": 1}],
+      "example": {"die": [1400, 1400], "south": [{"name": "clk", "master": "sg13g2_IOPadIn"}, {"name": "reset", "master": "sg13g2_IOPadIn"}], "east": [{"name": "vdd", "master": "sg13g2_IOPadVdd"}, {"name": "vss", "master": "sg13g2_IOPadVss"}], "north": [{"name": "out", "master": "sg13g2_IOPadOut4mA"}], "west": [{"name": "iovdd", "master": "sg13g2_IOPadIOVdd"}, {"name": "iovss", "master": "sg13g2_IOPadIOVss"}]},
+      "bond_pad": {"cell": "bondpad_70x70", "size_um": 70, "beside_um": 5, "metal": "TopMetal1"}
+    },
+    "wires": {"signal_um": 0.4, "signal_metals": ["Metal2", "Metal3", "Metal4", "Metal5"], "supply_um": 10, "supply_metals": ["TopMetal1", "TopMetal2"]},
+    "seal_ring": {
+      "width_um": 4.2, "corner_stairs": 4, "least_die_um": 200, "boundary": "39/4", "marker": "39/0",
+      "layers": [
+        {"layer": "9/0", "from_um": 25},
+        {"layer": "Cont", "from_um": 34.2, "width_um": 0.16},
+        {"layer": "TopVia1", "from_um": 34.2, "width_um": 0.42},
+        {"layer": "TopVia2", "from_um": 34.2, "width_um": 0.9},
+        {"layer": "Activ", "from_um": 32.2},
+        {"layer": "pSD", "from_um": 32.2},
+        {"layer": "39/0", "from_um": 32.2},
+        {"layer": "Metal1", "from_um": 32.2},
+        {"layer": "Metal2", "from_um": 32.2},
+        {"layer": "Metal3", "from_um": 32.2},
+        {"layer": "Metal4", "from_um": 32.2},
+        {"layer": "Metal5", "from_um": 32.2},
+        {"layer": "TopMetal1", "from_um": 32.2},
+        {"layer": "TopMetal2", "from_um": 32.2},
+        {"layer": "Via1", "from_um": 34.2, "width_um": 0.19},
+        {"layer": "Via2", "from_um": 34.2, "width_um": 0.19},
+        {"layer": "Via3", "from_um": 34.2, "width_um": 0.19},
+        {"layer": "Via4", "from_um": 34.2, "width_um": 0.19}
+      ],
+      "strips": [{"layer": "Metal1.filler", "from_um": 25, "width_um": 4.2, "length_um": 4.5, "space_um": 0.5, "from_corner_um": 53.2}]
+    },
+    "fill": {
+      "script": "~/eda/ihp-fill/filler.py", "technology": "sg13g2", "cells_end": "_FILL_CELL",
+      "beside": {"pdk/sg13g2/libs.tech/klayout/tech/macros": ["~/eda/ihp-fill/sg13g2_filler_ActGatP.lym", "~/eda/ihp-fill/sg13g2_filler_Metal.lym", "~/eda/ihp-fill/sg13g2_filler_TopMetal.lym"]},
+      "settings": {"PDK": "sg13g2", "PDK_ROOT": "$RUN/pdk"}
+    }
+  },
+  "checks": {
+    "drc": {
+      "deck": "drc/sg13g2_maximal.lydrc",
+      "defines": ["densityRules=false"]
+    },
+    "lvs": {"cell_netlists": "cdl/sg13g2_stdcell.cdl", "deck": "lvs/sg13g2.lvs", "flatten": "sg13g2_antenna*"}
+  },
+  "digital": {
+    "time_unit": "1ns",
+    "supply_v": 1.2,
+    "least_core_height_um": 65,
+    "least_core_width_um": 60,
+    "liberty": ["lib/sg13g2_stdcell_typ_1p20V_25C.lib"],
+    "corners": [
+      {"name": "slow", "liberty": ["lib/sg13g2_stdcell_slow_1p08V_125C.lib"], "transistors": {"celsius": 125, "section": "mos_ss", "volts": 1.08}},
+      {"name": "typ", "liberty": ["lib/sg13g2_stdcell_typ_1p20V_25C.lib"], "transistors": {"celsius": 25, "section": "mos_tt", "volts": 1.2}},
+      {"name": "fast", "liberty": ["lib/sg13g2_stdcell_fast_1p32V_m40C.lib"], "transistors": {"celsius": -40, "section": "mos_ff", "volts": 1.32}}
+    ],
+    "blocks": {
+      "chip_metals": ["TopMetal1", "TopMetal2"],
+      "grid": "block_grid.tcl",
+      "grid_over": "grid_over_blocks.tcl",
+      "grid_over_memories": "grid_over_memories.tcl",
+      "least_um": 80,
+      "seat": "seat_blocks.tcl",
+      "top_metal": "Metal4"
+    },
+    "cell_capacitance_ff_um2": 7.1,
+    "cell_gds": ["gds/sg13g2_stdcell.gds"],
+    "cell_verilog": ["~/eda/ihp-verilog/sg13g2_stdcell.v", "~/eda/ihp-verilog/sg13g2_udp.v"],
+    "clock_gate": "sg13g2_lgcp_1 GATE:CLK:GCLK",
+    "decap_capacitance_ff_um2": 12.5,
+    "flow_config": ["USE_FILL = 1"],
+    "gate_simulation": true,
+    "layer_properties": "sg13g2.lyp",
+    "scan_clock_gate": "sg13g2_slgcp_1 GATE:CLK:GCLK SCE",
+    "tech_lef": "lef/sg13g2_tech.lef",
+    "wire_rc": "setRC.tcl"
+  }
+}

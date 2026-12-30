@@ -1,0 +1,254 @@
+{
+  "about": "Every field a kit.json may have, by the part it is in: [name, type, what it is, more]. kit_check refuses what is not here, kit_fields returns it, and the kit editor is made of it. A part's rows: the field its rows are known by, '' for rows without a name. Types: number, text, flag, choice, texts (a list), map (names to text), color, layer (of layout.layers), metal (of layout.metals), json (anything), part (a part of its own; 'as' where another's fields serve, with its own 'title'). 'for': only in rows whose make is one of these.",
+  "parts": {
+    "": {"title": "Process", "about": "What the process is called, and the kit this one starts from.", "fields": [
+      ["name", "text", "the kit's name, which is its folder's", {"fixed": true}],
+      ["title", "text", "its name as people say it"],
+      ["about", "text", "what process it is"],
+      ["extends", "text", "the kit it starts from: it has all of that one, but for what this one says"],
+      ["layout", "part", ""], ["devices", "part", ""], ["cells", "part", ""], ["chip", "part", ""], ["checks", "part", ""], ["digital", "part", ""]
+    ]},
+    "layout": {"title": "Layout", "about": "Its grid, and how drawings are kept in files.", "fields": [
+      ["process", "text", "the name libraries are attached to (left out: the kit's own)"],
+      ["unit_um", "number", "the database unit (left out: 0.001)"],
+      ["grid_um", "number", "the manufacturing grid: every length is a whole number of it"],
+      ["pin_datatype", "number", "the GDS datatype of a metal's pins (left out: 2)"],
+      ["label_datatype", "number", "the GDS datatype of a metal's labels (left out: 25)"],
+      ["any_angle", "flag", "true where shapes are curved or slanted: corners need not be on the grid"],
+      ["permittivity", "number", "of the insulator between the wires, relative to vacuum: 3.9 for silicon dioxide. What wires hold is solved from it"],
+      ["cell_boundary", "layer", "the layer whose shape is a cell's outline: what abuts its neighbours (left out: the box of all it draws)"],
+      ["layers", "part", ""], ["metals", "part", ""], ["vias", "part", ""], ["rules", "part", ""]
+    ]},
+    "layout.layers": {"title": "Layers", "about": "Everything that is drawn, in the order of the palette.", "rows": "name", "fields": [
+      ["name", "text", "what the layer is called everywhere else in the kit"],
+      ["gds", "text", "its layer and datatype in GDS files, as 8/0"],
+      ["color", "color", "how it is shown, as #39bfff"],
+      ["about", "text", "what it is"]
+    ]},
+    "layout.metals": {"title": "Metals", "about": "The wiring layers, from the lowest up.", "rows": "layer", "fields": [
+      ["layer", "layer", "one of the layers"],
+      ["min_width_um", "number", "the narrowest a wire may be"],
+      ["min_space_um", "number", "the least gap between two wires"],
+      ["min_area_um2", "number", "the smallest piece of it allowed"],
+      ["wide_over_um", "number", "a wire wider than this keeps the wide gap"],
+      ["wide_space_um", "number", "the gap a wide wire keeps"],
+      ["height_um", "number", "its underside, above the substrate. With thickness and layout's permittivity, what a wire holds is solved for"],
+      ["thickness_um", "number", "how thick it is"],
+      ["ohm_sq", "number", "the resistance of a square of it"],
+      ["area_ff_um2", "number", "measured capacitance to ground of its area, in place of height and thickness"],
+      ["edge_ff_um", "number", "measured capacitance to ground of its edge"]
+    ]},
+    "layout.vias": {"title": "Vias", "about": "What joins each metal to the next, from the lowest up.", "rows": "layer", "fields": [
+      ["layer", "layer", "the layer the cuts are drawn on"],
+      ["from", "metal", "the metal below"],
+      ["to", "metal", "the metal above"],
+      ["cut_um", "number", "a cut's size, each way"],
+      ["space_um", "number", "the least gap between two cuts"],
+      ["array_space_um", "number", "the gap in arrays over 3 by 3"],
+      ["from_enclosure_um", "number", "how far the metal below goes beyond a cut, all round"],
+      ["from_endcap_um", "number", "and at two opposite ends"],
+      ["to_enclosure_um", "number", "how far the metal above goes beyond a cut, all round"],
+      ["to_endcap_um", "number", "and at two opposite ends"],
+      ["ohm", "number", "the resistance of one cut"]
+    ]},
+    "layout.rules": {"title": "Rules", "about": "Design rules of the process's own, beyond those of its metals and vias.", "rows": "name", "fields": [
+      ["name", "text", "what a violation is reported as"],
+      ["check", "choice", "width, space, size: at least that wide, that far apart, exactly that size. area: at least that much. enclosure: within the other, that far from its edge. extension: beyond the other by that. separation: that far from the other. overlap: by at least that. inside: all within the other. forbidden: never on it", {"values": ["width", "space", "size", "area", "enclosure", "extension", "separation", "overlap", "inside", "forbidden"]}],
+      ["layer", "layer", "the layer it is about"],
+      ["other", "layer", "the other layer, where the check is of two"],
+      ["um", "number", "the length"],
+      ["um2", "number", "the area, for a check of area"],
+      ["about", "text", "why, in a few words: shown with a violation"]
+    ]},
+    "devices": {"title": "Devices", "about": "What is drawn and simulated for you. The distances they are drawn by are in Transistor distances.", "fields": [
+      ["models_from", "text", "who publishes the models, where they are not in the kit"],
+      ["cells", "part", ""], ["limits", "part", ""], ["planar", "part", ""], ["ties", "part", ""], ["placement", "part", ""], ["models", "part", ""]
+    ]},
+    "devices.cells": {"title": "Device list", "about": "Each device a schematic can place, and how it is drawn.", "rows": "name", "fields": [
+      ["name", "text", "the cell a schematic places"],
+      ["make", "choice", "how it is drawn: a planar transistor, a strip resistor, a plate capacitor, or by a script of the kit's", {"values": ["transistor", "resistor", "capacitor", "script"]}],
+      ["about", "text", "what it is"],
+      ["polarity", "choice", "n or p", {"values": ["n", "p"], "for": ["transistor", "script"]}],
+      ["min_w_um", "number", "the narrowest it is made", {"for": ["transistor", "resistor", "capacitor"]}],
+      ["min_l_um", "number", "the shortest it is made", {"for": ["transistor", "resistor", "capacitor"]}],
+      ["max_w_um", "number", "the widest, of one finger for a transistor (left out: no limit): what the form of the device holds it to", {"for": ["transistor", "resistor", "capacitor"]}],
+      ["max_l_um", "number", "the longest (left out: no limit)", {"for": ["transistor", "resistor", "capacitor"]}],
+      ["covers", "part", "", {"as": "covers", "for": ["transistor", "resistor"]}],
+      ["body", "part", "", {"as": "covers", "title": "Body markers", "for": ["resistor"]}],
+      ["strip", "layer", "the layer the strip is drawn on (left out: the gate's)", {"for": ["resistor"]}],
+      ["contact_gap_um", "number", "from the body's end to its contacts", {"for": ["resistor"]}],
+      ["plate", "layer", "the plate between the two metals", {"for": ["capacitor"]}],
+      ["cut", "layer", "the cuts that join the plate to the upper metal", {"for": ["capacitor"]}],
+      ["top", "metal", "the upper metal", {"for": ["capacitor"]}],
+      ["bottom", "metal", "the lower metal", {"for": ["capacitor"]}],
+      ["max_area_um2", "number", "the largest plate", {"for": ["capacitor"]}],
+      ["cut_um", "number", "a cut's size", {"for": ["capacitor"]}],
+      ["cut_space_um", "number", "the gap between cuts", {"for": ["capacitor"]}],
+      ["plate_over_cut_um", "number", "how far the plate goes beyond a cut", {"for": ["capacitor"]}],
+      ["bottom_over_plate_um", "number", "how far the lower metal goes beyond the plate", {"for": ["capacitor"]}],
+      ["script", "text", "the Python file of the kit's that draws it", {"for": ["script"]}],
+      ["pins", "texts", "its symbol's pins (left out: D, G, S, B or PLUS, MINUS)"],
+      ["params", "map", "what a schematic sets, with their defaults, as w=1u, m=1"],
+      ["lvs", "text", "its line in the LVS deck's netlist, as M[@name] [|D] [|G] [|S] [|B] nmos w=[@w:um]"],
+      ["extracted", "text", "what an extraction adds to that line, of what the deck measured, as as=[@as]p"],
+      ["netlist", "part", ""]
+    ]},
+    "devices.cells.netlist": {"title": "In a simulation", "about": "The device's line in a simulation's netlist.", "fields": [
+      ["prefix", "text", "the letter it begins with: M, X, N"],
+      ["template", "text", "the rest: [|D] is the net on a pin, [@w] a parameter"]
+    ]},
+    "covers": {"title": "Covers", "about": "Layers laid over it, each going beyond by a distance.", "rows": "layer", "fields": [
+      ["layer", "layer", "the layer"],
+      ["um", "number", "how far it goes beyond, all round"],
+      ["x_um", "number", "or left and right"],
+      ["y_um", "number", "and above and below"],
+      ["fills", "flag", "true where it fills the inside of a guard ring too"]
+    ]},
+    "devices.limits": {"title": "Sizes of other devices", "about": "The least and most of a device that is placed in a schematic but not drawn here, for its form.", "rows": "name", "fields": [
+      ["name", "text", "the cell a schematic places"],
+      ["min_w_um", "number", "the narrowest, of one finger for a transistor"],
+      ["max_w_um", "number", "the widest"],
+      ["min_l_um", "number", "the shortest"],
+      ["max_l_um", "number", "the longest"]
+    ]},
+    "devices.planar": {"title": "Transistor distances", "about": "The layers and distances transistors and resistors are drawn by.", "fields": [
+      ["active", "layer", "where transistors are"], ["gate", "layer", "their gates"], ["contact", "layer", "the cuts down to both"], ["well", "layer", "what p-devices lie in"],
+      ["contact_um", "number", "a contact's size"],
+      ["contact_space_um", "number", "the gap between contacts"],
+      ["contact_ohm", "number", "one contact's resistance"],
+      ["active_space_um", "number", "the gap between two actives"],
+      ["active_over_contact_um", "number", "how far active goes beyond a contact"],
+      ["contact_to_gate_um", "number", "from a contact on active to the gate"],
+      ["gate_beyond_active_um", "number", "how far a gate goes past the active's edge"],
+      ["gate_over_contact_um", "number", "how far a gate goes beyond a contact on it"],
+      ["gate_contact_to_active_um", "number", "from a contact on a gate to the active"],
+      ["gate_to_active_um", "number", "from a gate's contact pad to the active"],
+      ["gate_space_um", "number", "the gap between two gates"],
+      ["gate_area_um2", "number", "the smallest piece of gate"],
+      ["metal_over_contact_um", "number", "how far the first metal goes beyond a contact, at a strip's ends"],
+      ["metal_beside_contact_um", "number", "and at its sides"],
+      ["gate_contact_covers", "part", "", {"as": "covers", "title": "Over a gate's contact"}]
+    ]},
+    "devices.ties": {"title": "Ties", "about": "How the ground under the transistors is held at its voltage.", "fields": [["substrate", "part", "", {"as": "tie", "title": "Substrate tie"}], ["well", "part", "", {"as": "tie", "title": "Well tie"}]]},
+    "tie": {"title": "Tie", "about": "What a tie and a guard ring are drawn of.", "fields": [
+      ["active", "layer", "its active (left out: the transistors')"],
+      ["height_um", "number", "how high a row of ties is"],
+      ["ring_from_cover_um", "number", "from a guard ring to the implant inside it"],
+      ["ring_corner_contacts", "flag", "false where a ring may have no contacts at its corners"],
+      ["covers", "part", "", {"as": "covers"}]
+    ]},
+    "devices.placement": {"title": "Placement", "about": "How far apart a generated layout puts things.", "fields": [
+      ["apart_um", "number", "between two devices"],
+      ["rows_apart_um", "number", "between two rows"],
+      ["blocks_apart_um", "number", "between two blocks"],
+      ["ring_gap_um", "number", "inside a guard ring"],
+      ["tie_every_um", "number", "the farthest a device may be from a tie"],
+      ["pin_um", "json", "a pin's width and height, as [0.2, 0.4]"]
+    ]},
+    "devices.models": {"title": "Models", "about": "What a simulation of the devices reads. $MODELS and $OSDI are the folders named when the kit is installed.", "rows": "", "fields": [
+      ["file", "text", "a SPICE library, a compiled model, or Verilog-A"],
+      ["section", "text", "the section of a library, its corner"]
+    ]},
+    "cells": {"title": "Cell libraries", "about": "Sets of cells the process has to place: standard cells, pads, memories.", "rows": "name", "fields": [
+      ["name", "text", "the set, as stdcell"],
+      ["library", "text", "the library it becomes"],
+      ["about", "text", "what they are"],
+      ["cdl", "text", "the file of the cells' netlists"],
+      ["gds", "texts", "their layouts"],
+      ["lef", "texts", "their pins, needed for a black box"],
+      ["verilog", "texts", "models of them for a test"],
+      ["liberty", "texts", "a black box's timing, at the corner the flow closes at"],
+      ["stand_in", "text", "the kit's own Verilog for a model that is not on this computer"],
+      ["black_box", "flag", "true where what places a cell compares it by its pins alone"],
+      ["keeps", "texts", "what a transistor's line has that a simulation is to have too, as sa, sb, sd"],
+      ["leaves_out", "texts", "diodes a simulation goes without"],
+      ["as_is", "texts", "subcircuits the devices' models define"],
+      ["global_nets", "texts", "nets every cell shares"]
+    ]},
+    "chip": {"title": "Chip", "about": "What goes round and between a chip's blocks.", "fields": [["pads", "part", ""], ["wires", "part", ""], ["seal_ring", "part", ""], ["fill", "part", ""]]},
+    "chip.pads": {"title": "Pads", "about": "The ring of pads a chip is joined to the world by.", "fields": [
+      ["library", "text", "the library of its pads"],
+      ["cells", "text", "how the pads' names begin"],
+      ["corner", "text", "the cell at a corner"],
+      ["width_um", "number", "a pad's width along the side"],
+      ["depth_um", "number", "and its depth"],
+      ["from_edge_um", "number", "from the die's edge to the ring"],
+      ["kinds", "part", ""], ["fillers", "part", ""], ["bond_pad", "part", ""],
+      ["example", "part", ""]
+    ]},
+    "chip.pads.kinds": {"title": "Kinds", "about": "What each pad is for: the first of a kind is the one taken unless another is asked for. Terminals not named here are supplies, joined by their own names.", "rows": "cell", "fields": [
+      ["cell", "text", "a pad's cell"], ["kind", "choice", "what it is for", {"values": ["input", "output", "tristate", "bidirectional", "analog", "power", "ground", "io_power", "io_ground"]}], ["title", "text", "a few words on it"],
+      ["pin", "text", "the terminal outside, where a wire is bonded; of a supply pad, the supply it brings in"], ["in", "text", "the terminal that brings a signal into the chip"], ["out", "text", "the one that takes a signal out"], ["enable", "text", "the one that lets it out"]
+    ]},
+    "chip.pads.fillers": {"title": "Fillers", "about": "What closes the gaps between pads, so that their rails meet.", "rows": "", "fields": [["cell", "text", "a filler cell"], ["width_um", "number", "its width"]]},
+    "chip.pads.bond_pad": {"title": "Bond pad", "about": "Where a wire is bonded.", "fields": [
+      ["cell", "text", "its cell"], ["size_um", "number", "its size each way"], ["beside_um", "number", "in from its pad's side"], ["metal", "metal", "the metal the chip's pins are on"]
+    ]},
+    "chip.pads.example": {"title": "Example", "about": "What the window's Pad Ring form starts from.", "fields": [
+      ["die", "json", "the die's width and height, as [1400, 1400]"],
+      ["south", "json", "the pads of a side, as [{\"name\": \"clk\", \"master\": \"PadIn\"}]"], ["east", "json", "the pads of a side"], ["north", "json", "the pads of a side"], ["west", "json", "the pads of a side"]
+    ]},
+    "chip.wires": {"title": "Wires", "about": "What joins a chip's blocks to each other and to its pads (Route > Blocks, Pads and Supplies).", "fields": [
+      ["signal_um", "number", "how wide a signal's wire is; narrower where a pin is"], ["signal_metals", "texts", "the metals signals run on, from the lowest up, each next to the last"],
+      ["supply_um", "number", "how wide a supply's is"], ["supply_metals", "texts", "the metals supplies run on: thick ones, two for one supply to cross another"]
+    ]},
+    "chip.seal_ring": {"title": "Seal ring", "about": "The wall round a die that keeps cracks and damp out.", "fields": [
+      ["width_um", "number", "how wide the ring is"],
+      ["corner_stairs", "number", "the steps a corner is cut off by"],
+      ["least_die_um", "number", "the smallest die it goes round"],
+      ["boundary", "layer", "the layer of the die's edge"],
+      ["marker", "layer", "one of the ring's layers, under which cuts may be trenches"],
+      ["layers", "part", ""], ["strips", "part", ""]
+    ]},
+    "chip.seal_ring.layers": {"title": "Ring layers", "about": "What the ring is made of.", "rows": "layer", "fields": [
+      ["layer", "layer", "a layer, or its numbers, as 39/0"], ["from_um", "number", "from the die's edge"], ["width_um", "number", "a trench's own width (left out: the ring's)"]
+    ]},
+    "chip.seal_ring.strips": {"title": "Strips", "about": "Short pieces outside the ring.", "rows": "layer", "fields": [
+      ["layer", "layer", "a layer, or its numbers"], ["from_um", "number", "from the die's edge"], ["width_um", "number", "a piece's width"], ["length_um", "number", "and length"], ["space_um", "number", "the gap between two"], ["from_corner_um", "number", "from the die's corner to the first"]
+    ]},
+    "chip.fill": {"title": "Fill", "about": "What brings a chip's layers to the density its foundry wants: rows of squares, or the foundry's own script.", "fields": [
+      ["from_edge_um", "number", "how far in from the die's edge it begins"],
+      ["script", "text", "the foundry's script, run by KLayout, in place of squares"],
+      ["technology", "text", "the KLayout technology the script asks for"],
+      ["cells_end", "text", "how the names of the cells the script makes end"],
+      ["beside", "json", "the files the script wants, by the folder it looks for them in"],
+      ["settings", "map", "the script's environment"],
+      ["shapes", "part", ""]
+    ]},
+    "chip.fill.shapes": {"title": "Squares", "about": "A row for each layer that is filled.", "rows": "name", "fields": [
+      ["name", "text", "what the row is called"], ["layer", "layer", "the layer the squares are on"], ["around", "texts", "the layers they keep away from (left out: their own)"], ["size_um", "number", "a square's size"], ["space_um", "number", "the gap between two"], ["away_um", "number", "how far they keep from what is drawn"]
+    ]},
+    "checks": {"title": "Checks", "about": "The foundry's own checks. Without them OpenVLSI makes them from this kit.", "fields": [["drc", "part", ""], ["lvs", "part", ""]]},
+    "checks.drc": {"title": "Design rules", "about": "With a deck, the deck alone decides. Without one, the check is made from the metals, the vias and the rules.", "fields": [
+      ["deck", "text", "a KLayout DRC script"], ["defines", "texts", "what it is run with, as densityRules=false"], ["edits", "part", "", {"as": "edits"}]
+    ]},
+    "checks.lvs": {"title": "Layout against schematic", "about": "Without a deck, a layout is compared by the wiring between its generated devices.", "fields": [
+      ["deck", "text", "a KLayout LVS script"], ["none_because", "text", "why there is none, for a report to say"], ["cell_netlists", "text", "the standard cells' netlists"], ["flatten", "text", "cells to take apart before comparing, as antenna*"], ["edits", "part", "", {"as": "edits"}]
+    ]},
+    "edits": {"title": "Edits", "about": "Text of the deck to replace before it is run.", "rows": "", "fields": [["replace", "text", "the text"], ["with", "text", "what takes its place"]]},
+    "digital": {"title": "Digital", "about": "What Verilog to layout needs, on OpenROAD's flow. A file is looked for in the kit, then in the flow's platform of its name.", "fields": [
+      ["time_unit", "choice", "of the Liberty files", {"values": ["1ns", "1ps"]}],
+      ["supply_v", "number", "the supply"],
+      ["least_core_width_um", "number", "the narrowest core the power grid's straps fit in: a smaller design gets this"],
+      ["least_core_height_um", "number", "and the lowest"],
+      ["liberty", "texts", "the timing files the flow closes at"],
+      ["wire_rc", "text", "a script with the wires' resistance and capacitance"],
+      ["tech_lef", "text", "the metals and vias as LEF"],
+      ["cell_gds", "texts", "the standard cells' layouts"],
+      ["cell_verilog", "texts", "the standard cells' Verilog models"],
+      ["gate_simulation", "flag", "true where those models carry delays a test can use"],
+      ["layer_properties", "text", "KLayout's colours for the layers"],
+      ["flow_config", "texts", "settings of the flow, as USE_FILL = 1"],
+      ["clock_gate", "text", "the clock gate cell and its pins, as gate_1 GATE:CLK:GCLK"],
+      ["scan_clock_gate", "text", "the same with a scan pin, as gate_1 GATE:CLK:GCLK SCE"],
+      ["cell_capacitance_ff_um2", "number", "what a standard cell holds between its supplies"],
+      ["decap_capacitance_ff_um2", "number", "what a decoupling cell holds"],
+      ["corners", "part", ""], ["blocks", "part", ""]
+    ]},
+    "digital.corners": {"title": "Corners", "about": "The conditions timing is checked at.", "rows": "name", "fields": [["name", "text", "slow, typ, fast"], ["liberty", "texts", "its timing files"], ["transistors", "part", ""]]},
+    "digital.corners.transistors": {"title": "Transistors", "about": "The same corner for a simulation of the transistors.", "fields": [["section", "text", "the models' section"], ["volts", "number", "the supply"], ["celsius", "number", "the temperature"]]},
+    "digital.blocks": {"title": "Blocks", "about": "How a finished block is placed in a larger chip.", "fields": [
+      ["top_metal", "metal", "the highest metal a block uses"], ["chip_metals", "texts", "the metals above it"], ["least_um", "number", "the smallest block"], ["grid", "text", "a script: a block's power grid"], ["grid_over", "text", "a script: the chip's grid over it"], ["grid_over_memories", "text", "a script: the chip's grid over the process's memories"], ["seat", "text", "a script: where it is set down"]
+    ]}
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "title": "A foundry's or broker's own form",
+  "about": "Nothing here is of one foundry: it is the list to start your own from. Save a copy under your own name (shuttle_save), and write in it what theirs says, with where and when you read it.",
+  "processes": [],
+  "sources": {
+    "form": {"title": "The foundry's or broker's own form: write here which, and when you read it", "url": "", "read": "2026-12-26"},
+    "own": {"title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work", "url": "", "read": "2026-12-26"}
+  },
+  "requirements": [
+    {"id": "run", "check": "ask", "title": "Which run, and until which day?", "where": "The foundry or broker", "source": "form"},
+    {"id": "slot", "check": "ask", "title": "The sizes there are, and what this one costs", "where": "The foundry or broker; write them under sizes, and this line becomes one of size", "source": "form"},
+    {"id": "name", "check": "top_name", "title": "One top cell, of a plain name", "pattern": "^[A-Za-z][A-Za-z0-9_]*$", "source": "form"},
+    {"id": "drc", "check": "drc", "title": "Design rules, all of them, with density", "density": true, "recommended": false, "explain": true, "source": "form"},
+    {"id": "rules_version", "check": "ask", "title": "The release of the design rules they check with", "where": "The foundry or broker: it must be the deck used here, or a newer one that agrees", "source": "form"},
+    {"id": "lvs", "check": "lvs", "title": "Layout matches schematic (LVS)", "source": "own"},
+    {"id": "erc", "check": "erc", "title": "No electrical finding (ERC)", "source": "own"},
+    {"id": "antenna", "check": "antenna", "title": "Antenna rules", "rules": "^[Aa]nt", "source": "form"},
+    {"id": "seal", "check": "seal_ring", "title": "Seal ring around the die", "note": "Some foundries draw it themselves: then take this line out.", "source": "form"},
+    {"id": "fill", "check": "fill", "title": "Fill", "note": "Some foundries add it themselves: then take this line out.", "source": "form"},
+    {"id": "pads", "check": "pads", "title": "Every pad connected", "source": "own"},
+    {"id": "layers", "check": "layers", "title": "No layer the process does not have", "source": "form"},
+    {"id": "timing", "check": "timing", "title": "Timing met at every corner", "source": "own"},
+    {"id": "title", "check": "fact", "title": "Its title", "fact": "title", "source": "form"},
+    {"id": "authors", "check": "fact", "title": "Who made it", "fact": "authors", "source": "form"},
+    {"id": "description", "check": "fact", "title": "What it does", "fact": "description", "source": "form"},
+    {"id": "licence", "check": "fact", "title": "Its licence, or who owns it", "fact": "licence", "source": "form"},
+    {"id": "how_to_test", "check": "fact", "title": "How to test it", "fact": "how_to_test", "source": "own"},
+    {"id": "pins", "check": "pins", "title": "What each pin is for", "source": "own"},
+    {"id": "export", "check": "ask", "title": "Export control: what the chip is for, and who may have it", "where": "The foundry or broker, on a form of their own", "source": "form"}
+  ],
+  "package": [
+    {"write": "gds", "to": "{top}.gds"},
+    {"write": "cdl", "to": "{top}.cdl"},
+    {"write": "verilog", "to": "{top}.v", "optional": true},
+    {"write": "lef", "to": "{top}.lef", "optional": true},
+    {"write": "reports", "to": "reports"},
+    {"write": "json", "to": "project.json", "content": {"title": "{title}", "description": "{description}", "authors": "{authors}", "licence": "{licence}", "top_cell": "{top}", "process": "{process}", "width_um": "{width_um}", "height_um": "{height_um}", "area_mm2": "{area_mm2}", "clock_hz": "{clock_hz}", "pins": "{pins}"}},
+    {"write": "text", "to": "datasheet.md", "content": ["# {title}", "", "{description}", "", "## How it works", "", "{how_it_works}", "", "## How to test it", "", "{how_to_test}", "", "## Pins", "", "{pins_table}", "", "## Findings explained", "", "{explained_table}"]}
+  ],
+  "hand_in": ["Send it the way the foundry or broker asks."]
+}

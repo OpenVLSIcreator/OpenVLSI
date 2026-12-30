@@ -1,0 +1,109 @@
+{
+  "title": "The inverter's layout",
+  "about": "The same two transistors as shapes on a chip: placed, wired, checked, and broken on purpose to see the check catch it.",
+  "minutes": 15,
+  "order": 2,
+  "library": "lesson_layout",
+  "process": "sg13g2",
+  "needs": ["sg13g2-devices", "sg13g2-checks"],
+
+  "drawings": {
+    "inverter": {
+      "instances": [
+        {"name": "M1", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [0, 0], "orient": "R0", "params": {}},
+        {"name": "M2", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [0, 400], "orient": "MX", "params": {"w": "2u"}}],
+      "wires": [
+        {"points": [[0, 100], [0, 300]]}, {"points": [[-100, 0], [-200, 0], [-200, 400], [-100, 400]]},
+        {"points": [[100, 400], [100, 500], [0, 500]]}, {"points": [[100, 0], [100, -100], [0, -100]]},
+        {"points": [[-400, 200], [-200, 200]]}, {"points": [[0, 200], [400, 200]]}, {"points": [[0, 500], [0, 700]]}, {"points": [[0, -100], [0, -300]]}],
+      "pins": [{"name": "in", "direction": "input", "at": [-400, 200]}, {"name": "out", "direction": "output", "at": [400, 200]},
+               {"name": "vdd", "direction": "inputOutput", "at": [0, 700]}, {"name": "vss", "direction": "inputOutput", "at": [0, -300]}]}
+  },
+  "setup": [{"draw": "inv/schematic", "parts": ["inverter"]}],
+
+  "steps": [
+    {
+      "title": "Place its devices",
+      "do": "The inverter of the first lesson is drawn here for you. In its schematic, choose **Create > Layout from Schematic**.",
+      "why": "A [[layout]] is what the factory gets. The app draws each transistor from its width and length by the process's rules, puts P-channel ones in a row above, and lays the four pins at the left.",
+      "look": "Two transistors, a tie beside each for its [[body]], and dashed [[flight line|flight lines]]: what is still to be wired.",
+      "view": "inv/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Layout from Schematic"}],
+      "done": [{"read": "layout_connectivity", "arguments": {"library": "{library}", "cell": "inv"}, "at": ["nets", 3], "there": true, "say": "the cell inv has no layout made from its schematic."}],
+      "run": [{"clear": "inv/layout"},
+              {"command": "layout_generate", "arguments": {"library": "{library}", "cell": "inv"}},
+              {"command": "editor_open", "arguments": {"library": "{library}", "cell": "inv", "view": "layout"}}]
+    },
+    {
+      "title": "Wire it",
+      "do": "In the layout, choose **Route > All Nets**.",
+      "why": "Each net's places are joined with metal. The first metal layer runs one way and the second the other, so that wires can cross; a [[via]] takes a wire from one layer to the next.",
+      "look": "The flight lines are gone. Click a layer's box in the panel at the right of the drawing to hide it, and see what lies below.",
+      "view": "inv/layout",
+      "show": [{"kind": "menu", "text": "Route"}, {"kind": "menu_item", "text": "All Nets"}],
+      "done": [{"read": "layout_connectivity", "arguments": {"library": "{library}", "cell": "inv"}, "at": ["clean"], "is": true, "say": "some net is not joined yet, or two are joined that should not be."}],
+      "run": [{"command": "layout_route", "arguments": {"library": "{library}", "cell": "inv"}},
+              {"command": "editor_open", "arguments": {"library": "{library}", "cell": "inv", "view": "layout"}}]
+    },
+    {
+      "title": "Can the factory make it?",
+      "do": "Choose **Check > Design Rules (DRC)**, and wait some seconds.",
+      "why": "The factory prints with light and etches with gas: what is too narrow breaks, what is too close touches. Its [[design rules]] say how narrow and how close. [[DRC]] measures every shape against them.",
+      "look": "**Verify**, on the rail at the left, lists each check. This one comes back clean.",
+      "view": "inv/layout",
+      "show": [{"kind": "menu", "text": "Check"}, {"kind": "menu_item", "text": "Design Rules (DRC)"}],
+      "done": [{"read": "verify_list", "at": [{"library": "{library}", "cell": "inv", "kind": "drc"}, -1, "clean"], "is": true, "say": "no design rule check of it has come back clean."}],
+      "run": [{"command": "verify_drc", "arguments": {"library": "{library}", "cell": "inv", "wait": false}},
+              {"command": "ui_stage", "arguments": {"stage": "verify"}}]
+    },
+    {
+      "title": "Is it the circuit you drew?",
+      "do": "Choose **Check > Against the Schematic (LVS)**, and wait some seconds.",
+      "why": "Rules say nothing about what a layout does. [[LVS]] finds the transistors in the shapes, follows the metal between them, and compares the circuit it finds with your schematic.",
+      "look": "It says matched: 2 transistors and 4 nets, on both sides.",
+      "view": "inv/layout",
+      "show": [{"kind": "menu", "text": "Check"}, {"kind": "menu_item", "text": "Against the Schematic (LVS)"}],
+      "done": [{"read": "verify_list", "at": [{"library": "{library}", "cell": "inv", "kind": "lvs"}, -1, "matched"], "is": true, "say": "no comparison with the schematic has matched yet."}],
+      "run": [{"command": "verify_lvs", "arguments": {"library": "{library}", "cell": "inv", "wait": false}},
+              {"command": "ui_stage", "arguments": {"stage": "verify"}}]
+    },
+    {
+      "title": "Now break it",
+      "do": "Click **Metal1** in the list of layers, press **R** for a rectangle, and click two corners so that it covers both pins at the lower left, `in` and `out`.",
+      "why": "One careless rectangle on the wrong place is how real chips die. Here it makes a [[short]]: the output is now tied to the input.",
+      "look": "It looks harmless: metal, wide enough, nothing too close.",
+      "view": "inv/layout",
+      "show": [{"kind": "tree_item", "text": "Metal1"}],
+      "done": [{"read": "layout_connectivity", "arguments": {"library": "{library}", "cell": "inv"}, "at": ["clean"], "is": false, "say": "every net is still whole and apart from the others."}],
+      "run": [{"command": "layout_shape_add", "arguments": {"library": "{library}", "cell": "inv", "kind": "rect", "layer": "Metal1", "points": [[-1200, 0], [-940, 1050]]}},
+              {"command": "editor_open", "arguments": {"library": "{library}", "cell": "inv", "view": "layout"}}]
+    },
+    {
+      "title": "Which check catches it?",
+      "do": "Run both again, from the menu **Check**: the design rules, then the comparison with the schematic. When it has ended, double-click the last `lvs` in **Verify**.",
+      "why": "The design rules find nothing: a short is a perfectly good shape. Only the comparison knows what the circuit should have been. That is why a chip goes out only when both are clean.",
+      "look": "LVS does not match: 3 nets in the layout where the schematic has 4, and one of them is called `in,out`.",
+      "view": "inv/layout",
+      "show": [{"kind": "menu", "text": "Check"}, {"kind": "menu_item", "text": "Against the Schematic (LVS)"}],
+      "done": [{"read": "verify_list", "at": [{"library": "{library}", "cell": "inv", "kind": "lvs"}, -1, "matched"], "is": false, "say": "the last comparison was made before you broke it, or is still running."}],
+      "run": [{"command": "verify_drc", "arguments": {"library": "{library}", "cell": "inv", "wait": false}},
+              {"command": "verify_lvs", "arguments": {"library": "{library}", "cell": "inv", "wait": false}},
+              {"command": "ui_stage", "arguments": {"stage": "verify"}}]
+    },
+    {
+      "title": "Mend it",
+      "do": "Press **U** in the layout: it takes back the last change. Then compare with the schematic once more.",
+      "why": "After every change, however small, the checks are run again. An old result says nothing about a new drawing.",
+      "look": "Matched again. This inverter could be made.",
+      "view": "inv/layout",
+      "show": [{"kind": "menu", "text": "Edit"}, {"kind": "menu_item", "text": "Undo"}],
+      "done": [{"read": "layout_connectivity", "arguments": {"library": "{library}", "cell": "inv"}, "at": ["clean"], "is": true, "say": "the short is still there."},
+               {"read": "verify_list", "at": [{"library": "{library}", "cell": "inv", "kind": "lvs"}, -1, "matched"], "is": true, "say": "it has not been compared with the schematic since."}],
+      "run": [{"clear": "inv/layout"},
+              {"command": "layout_generate", "arguments": {"library": "{library}", "cell": "inv"}},
+              {"command": "layout_route", "arguments": {"library": "{library}", "cell": "inv"}},
+              {"command": "verify_lvs", "arguments": {"library": "{library}", "cell": "inv", "wait": false}},
+              {"command": "ui_stage", "arguments": {"stage": "verify"}}]
+    }
+  ]
+}

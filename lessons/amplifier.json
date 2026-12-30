@@ -1,0 +1,220 @@
+{
+  "title": "An amplifier",
+  "about": "Five transistors that make a small difference large: biased, brought to a target, matched, and laid out.",
+  "minutes": 30,
+  "order": 4,
+  "library": "lesson_amplifier",
+  "process": "sg13g2",
+  "needs": ["sg13g2-devices", "sg13g2-checks"],
+
+  "names": {
+    "history": {"read": "ade_history_list", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro"}, "at": [-1]}
+  },
+
+  "drawings": {
+    "pair": {
+      "instances": [
+        {"name": "M1", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [0, 0], "orient": "R0", "params": {}},
+        {"name": "M2", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [800, 0], "orient": "MY", "params": {}},
+        {"name": "M5", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [400, -500], "orient": "R0", "params": {}}]},
+    "pair, sized": {
+      "instances": [
+        {"name": "M1", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [0, 0], "orient": "R0", "params": {"w": "8u", "ng": "4"}},
+        {"name": "M2", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [800, 0], "orient": "MY", "params": {"w": "8u", "ng": "4"}},
+        {"name": "M5", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [400, -500], "orient": "R0", "params": {"w": "8u", "ng": "4"}}]},
+    "pair, long": {
+      "instances": [
+        {"name": "M1", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [0, 0], "orient": "R0", "params": {"w": "8u", "l": "1u", "ng": "4"}},
+        {"name": "M2", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [800, 0], "orient": "MY", "params": {"w": "8u", "l": "1u", "ng": "4"}},
+        {"name": "M5", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [400, -500], "orient": "R0", "params": {"w": "8u", "l": "1u", "ng": "4"}}]},
+    "tail wires": {"wires": [{"points": [[0, -100], [0, -300], [800, -300], [800, -100]]}, {"points": [[400, -300], [400, -400]]}]},
+    "mirror": {
+      "instances": [
+        {"name": "M3", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [0, 500], "orient": "R180", "params": {}},
+        {"name": "M4", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [800, 500], "orient": "MX", "params": {}}]},
+    "mirror, sized": {
+      "instances": [
+        {"name": "M3", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [0, 500], "orient": "R180", "params": {"w": "8u", "ng": "4"}},
+        {"name": "M4", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [800, 500], "orient": "MX", "params": {"w": "8u", "ng": "4"}}]},
+    "mirror, long": {
+      "instances": [
+        {"name": "M3", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [0, 500], "orient": "R180", "params": {"w": "8u", "l": "1u", "ng": "4"}},
+        {"name": "M4", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [800, 500], "orient": "MX", "params": {"w": "8u", "l": "1u", "ng": "4"}}]},
+    "mirror wires": {"wires": [
+      {"points": [[0, 100], [0, 400]]}, {"points": [[800, 100], [800, 400]]}, {"points": [[100, 500], [700, 500]]}, {"points": [[200, 500], [200, 300], [0, 300]]},
+      {"points": [[0, 600], [0, 800], [800, 800], [800, 600]]}, {"points": [[-100, 500], [-100, 800], [0, 800]]}, {"points": [[900, 500], [900, 800], [800, 800]]}]},
+    "pins": {
+      "wires": [{"points": [[400, 800], [400, 900]]}, {"points": [[800, 250], [1200, 250]]}, {"points": [[-300, 0], [-100, 0]]}, {"points": [[1100, 0], [900, 0]]}, {"points": [[100, -500], [300, -500]]},
+                {"points": [[400, -600], [400, -800]]}, {"points": [[500, -500], [500, -700], [400, -700]]}, {"points": [[100, 0], [200, 0]]}, {"points": [[700, 0], [600, 0]]}],
+      "labels": [{"name": "vss", "at": [200, 0]}, {"name": "vss", "at": [600, 0]}],
+      "pins": [{"name": "inp", "direction": "input", "at": [-300, 0]}, {"name": "inn", "direction": "input", "at": [1100, 0]}, {"name": "vb", "direction": "input", "at": [100, -500]},
+               {"name": "out", "direction": "output", "at": [1200, 250]}, {"name": "vdd", "direction": "inputOutput", "at": [400, 900]}, {"name": "vss", "direction": "inputOutput", "at": [400, -800]}]},
+    "bench": {
+      "instances": [
+        {"name": "X1", "master": "{library}/amp/symbol", "at": [0, 0], "orient": "R0", "params": {}},
+        {"name": "VDD", "master": "analogLib/vdc/symbol", "at": [-1600, 0], "orient": "R0", "params": {"vdc": "1.2"}},
+        {"name": "VP", "master": "analogLib/vdc/symbol", "at": [-1200, 0], "orient": "R0", "params": {"vdc": "0.7", "acm": "1"}},
+        {"name": "VN", "master": "analogLib/vdc/symbol", "at": [-800, 0], "orient": "R0", "params": {"vdc": "0.7"}},
+        {"name": "VB", "master": "analogLib/vdc/symbol", "at": [-400, 0], "orient": "R0", "params": {"vdc": "{vbias}"}},
+        {"name": "CL", "master": "analogLib/cap/symbol", "at": [1000, 0], "orient": "R0", "params": {"c": "100f"}}],
+      "wires": [{"points": [[-1600, 100], [-1600, 200]]}, {"points": [[-1200, 100], [-1200, 200]]}, {"points": [[-800, 100], [-800, 200]]}, {"points": [[-400, 100], [-400, 200], [-100, 200]]}, {"points": [[1000, 100], [1000, 200]]},
+                {"points": [[-300, 400], [-100, 400]]}, {"points": [[-300, 600], [-100, 600]]}, {"points": [[500, 600], [700, 600]]}, {"points": [[200, 900], [200, 1000]]},
+                {"points": [[-1600, -100], [-1600, -300], [1000, -300], [1000, -100]]}, {"points": [[-1200, -100], [-1200, -300]]}, {"points": [[-800, -100], [-800, -300]]}, {"points": [[-400, -100], [-400, -300]]}, {"points": [[200, -100], [200, -300]]}],
+      "labels": [{"name": "vdd", "at": [-1600, 200]}, {"name": "vdd", "at": [200, 1000]}, {"name": "inp", "at": [-1200, 200]}, {"name": "inp", "at": [-300, 400]}, {"name": "inn", "at": [-800, 200]}, {"name": "inn", "at": [-300, 600]},
+                 {"name": "vb", "at": [-400, 200]}, {"name": "out", "at": [1000, 200]}, {"name": "out", "at": [700, 600]}, {"name": "gnd!", "at": [-1600, -300]}]}
+  },
+
+  "steps": [
+    {
+      "title": "Two inputs that share a current",
+      "do": "Make a schematic `amp` in **{library}** (a right click, **New Schematic…**). Place three `sg13_lv_nmos`: two side by side, press **⇧R** to turn the second to face the first, and one below, between them. Wire the sources of the upper two together, and to the drain of the lower one.",
+      "why": "The lower transistor, the [[tail]], lets a steady current through. The two above share it: the one whose gate is higher takes more. So what comes out follows the difference of the two inputs, and not what they have in common, as noise on both.",
+      "look": "The two gates point outwards, left and right.",
+      "show": [{"kind": "rail", "text": "design"}, {"kind": "tree_item", "text": "{library}"}, {"kind": "menu_item", "text": "New Schematic…"}, {"kind": "button", "text": "OK"}],
+      "done": [{"circuit": {"view": "amp/schematic", "devices": [
+        {"cell": "sg13_lv_nmos", "joins": {"S": "shared"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_nmos", "joins": {"S": "shared"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_nmos", "joins": {"D": "shared"}, "swap": ["D", "S"]}]},
+        "say": "amp needs three sg13_lv_nmos, the sources of two of them joined to the drain of the third."}],
+      "run": [{"draw": "amp/schematic", "parts": ["pair", "tail wires"]}]
+    },
+    {
+      "title": "A mirror to load them",
+      "do": "Place two `sg13_lv_pmos` above, their sources up (**⌘R**), the left one turned to face the right (**⇧R** too). Wire:\n• each drain to the drain of the transistor below it\n• the two gates together, and to the drain of the left one\n• both sources, and each [[body]], along the top",
+      "why": "This is a [[current mirror]]: the left one passes the current of the left input, and sets the gate voltage for it; the right one, with the same gate voltage, passes as much. At the right the two inputs' currents meet, and their difference has nowhere to go but the output.",
+      "look": "Only the left one has its gate wired to its own drain.",
+      "view": "amp/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Instance…"}, {"kind": "field", "text": "Find"}],
+      "done": [{"circuit": {"view": "amp/schematic", "devices": [
+        {"cell": "sg13_lv_nmos", "joins": {"S": "shared", "D": "left"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_nmos", "joins": {"S": "shared", "D": "right"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_nmos", "joins": {"D": "shared"}, "swap": ["D", "S"]},
+        {"cell": "sg13_lv_pmos", "joins": {"D": "left", "G": "left", "S": "top", "B": "top"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_pmos", "joins": {"D": "right", "G": "left", "S": "top", "B": "top"}, "swap": ["D", "S"]}]},
+        "say": "the two sg13_lv_pmos are not joined that way yet."}],
+      "run": [{"draw": "amp/schematic", "parts": ["pair", "tail wires", "mirror", "mirror wires"]}]
+    },
+    {
+      "title": "Its six pins",
+      "do": "With **P**: the inputs `inp` on the left gate, `inn` on the right one and `vb` on the tail's gate; the output `out` between the right pair of drains; and, **inputOutput**, `vdd` at the top and `vss` at the tail's source. Join the three lower bodies to `vss`: a wire from each, named with **L**, does it.",
+      "why": "`inp` raises the output, `inn` lowers it. `vb` is the [[bias]]: a steady voltage that sets how much current the tail lets through.",
+      "look": "**X** checks the drawing and finds nothing.",
+      "view": "amp/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Pin…"}],
+      "done": [{"circuit": {"view": "amp/schematic", "pins": ["inp", "inn", "vb", "out", "vdd", "vss"], "devices": [
+        {"cell": "sg13_lv_nmos", "joins": {"G": "inp", "S": "shared", "D": "left", "B": "vss"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_nmos", "joins": {"G": "inn", "S": "shared", "D": "out", "B": "vss"}, "swap": ["D", "S"]},
+        {"cell": "sg13_lv_nmos", "joins": {"G": "vb", "D": "shared", "S": "vss", "B": "vss"}, "swap": ["D", "S"]},
+        {"cell": "sg13_lv_pmos", "joins": {"D": "left", "G": "left", "S": "vdd", "B": "vdd"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_pmos", "joins": {"D": "out", "G": "left", "S": "vdd", "B": "vdd"}, "swap": ["D", "S"]}]},
+        "say": "the pins, or the lower bodies, are not all where they belong."},
+        {"read": "schematic_check", "arguments": {"library": "{library}", "cell": "amp", "view": "schematic"}, "at": ["errors"], "there": false, "say": "Check > Check finds something wrong in the drawing."}],
+      "run": [{"draw": "amp/schematic", "parts": ["pair", "tail wires", "mirror", "mirror wires", "pins"]}]
+    },
+    {
+      "title": "Wide ones, in four fingers",
+      "do": "Select all five transistors: **Select > All Instances**. Press **Q**, and give them **Fingers** `4` and **Width per finger** `2u`: a value typed there goes to all of them.",
+      "why": "Wide transistors steer more current for the same small change at the gate. A width of 8u is drawn as four gates of 2u side by side, its fingers, which is what matching them will need later.",
+      "look": "The total width of each is 8u.",
+      "view": "amp/schematic",
+      "show": [{"kind": "menu", "text": "Select"}, {"kind": "menu_item", "text": "All Instances"}],
+      "done": [{"circuit": {"view": "amp/schematic", "pins": ["inp", "inn", "vb"], "devices": [
+        {"cell": "sg13_lv_nmos", "joins": {"G": "inp"}, "params": {"w": ["7u", "9u"], "ng": ["4", "4"]}}, {"cell": "sg13_lv_nmos", "joins": {"G": "inn"}, "params": {"w": ["7u", "9u"], "ng": ["4", "4"]}},
+        {"cell": "sg13_lv_nmos", "joins": {"G": "vb"}, "params": {"w": ["7u", "9u"], "ng": ["4", "4"]}},
+        {"cell": "sg13_lv_pmos", "params": {"w": ["7u", "9u"], "ng": ["4", "4"]}}, {"cell": "sg13_lv_pmos", "params": {"w": ["7u", "9u"], "ng": ["4", "4"]}}]},
+        "say": "not all five are 8u wide in 4 fingers."}],
+      "run": [{"draw": "amp/schematic", "parts": ["pair, sized", "tail wires", "mirror, sized", "mirror wires", "pins"]}]
+    },
+    {
+      "title": "Its symbol, and a bench",
+      "do": "**Create > Symbol from Schematic**. Then a new schematic `tb_amp`: your `amp`; four `vdc` for `vdd` (`1.2`), `inp` and `inn` (`0.7` each) and `vb` (`{vbias}`, with its braces); a `cap` of `100f` at `out`; and `gnd!` below them all. Give the `vdc` at `inp` an **acm** of `1`.",
+      "why": "Both inputs rest at 0.7 V. **acm** adds a small signal at one of them, for the simulator to follow to the output. A name in braces is a variable: its value is given where the simulation is set up. It is a long step of things you know from the inverter: **Do it for me** is no shame here.",
+      "look": "Six parts, and on each net its name.",
+      "view": "amp/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Symbol from Schematic"}],
+      "done": [{"read": "view_get", "arguments": {"library": "{library}", "cell": "amp", "view": "symbol"}, "at": ["pins", 5], "there": true, "say": "amp has no symbol with its six pins."},
+        {"circuit": {"view": "tb_amp/schematic", "named": ["vdd", "inp", "inn", "vb", "out", "gnd!"], "devices": [
+        {"cell": "amp", "joins": {"vdd": "vdd", "vss": "gnd!", "inp": "inp", "inn": "inn", "vb": "vb", "out": "out"}},
+        {"cell": "vdc", "joins": {"PLUS": "vdd", "MINUS": "gnd!"}, "params": {"vdc": ["1.2", "1.2"]}}, {"cell": "vdc", "joins": {"PLUS": "inp", "MINUS": "gnd!"}, "params": {"vdc": ["0.6", "0.8"], "acm": ["1", "1"]}},
+        {"cell": "vdc", "joins": {"PLUS": "inn", "MINUS": "gnd!"}, "params": {"vdc": ["0.6", "0.8"]}}, {"cell": "vdc", "joins": {"PLUS": "vb", "MINUS": "gnd!"}}, {"cell": "cap", "joins": {"PLUS": "out", "MINUS": "gnd!"}, "swap": ["PLUS", "MINUS"]}]},
+        "say": "tb_amp is not complete: the amp, its four voltages with their values, the cap, and every net's name."}],
+      "run": [{"command": "view_delete", "arguments": {"library": "{library}", "cell": "amp", "view": "symbol"}, "try": true},
+              {"command": "symbol_generate", "arguments": {"library": "{library}", "cell": "amp"}},
+              {"draw": "tb_amp/schematic", "parts": ["bench"]}]
+    },
+    {
+      "title": "Set a target, and measure",
+      "do": "**Simulation > Set Up Simulation**, then\n• **Variables**: `vbias`, `0.4`\n• **Tests**: `ac`, `{library}/tb_amp/schematic`, `op; ac sweep=dec points=10 start=1k stop=10G`\n• results, test `ac`: `gain`, `dB20(value(VF(out), 1k))`, **Min** `25`\n• and `current`, `-IOP(VDD)`, **Min** `20u`, **Max** `50u` (VDD is the supply's `vdc`)\nThen press **Run**.",
+      "why": "A designer starts from numbers to be met: here a [[gain]] of 25 [[dB]], 18 times, for a current between 20 and 50 millionths of an ampere. With the limits written down, every run says by itself whether they are.",
+      "look": "Both are red. The gain is about 20 dB, and the current far below 20u.",
+      "view": "tb_amp/schematic",
+      "show": [{"kind": "menu", "text": "Simulation"}, {"kind": "menu_item", "text": "Set Up Simulation"}, {"kind": "button", "text": "Run"}],
+      "done": [{"read": "ade_history_get", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro", "history": "{history}"}, "at": ["points", 0, "outputs", "gain", "value"], "least": 1, "say": "no run has given a gain yet."}],
+      "run": [{"command": "view_create", "arguments": {"library": "{library}", "cell": "tb_amp", "type": "maestro"}, "try": true},
+              {"command": "ade_setup_set", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro", "setup": {"variables": {"vbias": "0.4"},
+                "tests": [{"name": "ac", "design": "{library}/tb_amp/schematic", "analyses": [{"type": "op"}, {"type": "ac", "sweep": "dec", "points": "10", "start": "1k", "stop": "10G"}]}],
+                "outputs": [{"name": "gain", "test": "ac", "expression": "dB20(value(VF(out), 1k))", "min": "25"}, {"name": "current", "test": "ac", "expression": "-IOP(VDD)", "min": "20u", "max": "50u"}]}}},
+              {"command": "ade_view_run", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro"}}]
+    },
+    {
+      "title": "Bias it",
+      "do": "Under **Variables**, raise `vbias` a little at a time, and **Run**, until `current` is within its limits.",
+      "why": "A transistor passes hardly anything until its gate comes near its threshold voltage; from there on the current grows fast. The [[bias]] chooses the point to rest at: more current makes the amplifier faster, and costs power.",
+      "look": "At 0.48 V the current is about 24u, and turns green. The gain has gone down a little.",
+      "view": "tb_amp/maestro",
+      "show": [{"kind": "tab", "text": "Variables"}, {"kind": "table_cell", "text": "vbias > Value (a list sweeps)"}],
+      "done": [{"read": "ade_history_get", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro", "history": "{history}"}, "at": ["points", 0, "outputs", "current", "pass"], "is": true, "say": "the last run's current is not between 20u and 50u."}],
+      "run": [{"command": "ade_setup_set", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro", "setup": {"variables": {"vbias": "0.48"},
+                "tests": [{"name": "ac", "design": "{library}/tb_amp/schematic", "analyses": [{"type": "op"}, {"type": "ac", "sweep": "dec", "points": "10", "start": "1k", "stop": "10G"}]}],
+                "outputs": [{"name": "gain", "test": "ac", "expression": "dB20(value(VF(out), 1k))", "min": "25"}, {"name": "current", "test": "ac", "expression": "-IOP(VDD)", "min": "20u", "max": "50u"}]}}},
+              {"command": "ade_view_run", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro"}}]
+    },
+    {
+      "title": "Reach the gain",
+      "do": "In `amp`, select all five again, press **Q**, and set **Gate length** to `1u`. **Run** again; then bring `vbias` back to about `0.4`, until both results are green.",
+      "why": "A short transistor's current still grows a little with the voltage across it, and that leaks gain away. A longer gate holds its current steadier. It also starts to conduct a little earlier, so the bias must follow: in a circuit, everything pulls on everything.",
+      "look": "About 26 dB at 31u: both targets met.",
+      "view": "amp/schematic",
+      "show": [{"kind": "menu", "text": "Select"}, {"kind": "menu_item", "text": "All Instances"}],
+      "done": [{"read": "ade_history_get", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro", "history": "{history}"}, "at": ["points", 0, "outputs", "gain", "pass"], "is": true, "say": "the last run's gain is under 25 dB."},
+               {"read": "ade_history_get", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro", "history": "{history}"}, "at": ["points", 0, "outputs", "current", "pass"], "is": true, "say": "the gain is reached; the last run's current is not between 20u and 50u."}],
+      "run": [{"draw": "amp/schematic", "parts": ["pair, long", "tail wires", "mirror, long", "mirror wires", "pins"]},
+              {"command": "ade_setup_set", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro", "setup": {"variables": {"vbias": "0.4"},
+                "tests": [{"name": "ac", "design": "{library}/tb_amp/schematic", "analyses": [{"type": "op"}, {"type": "ac", "sweep": "dec", "points": "10", "start": "1k", "stop": "10G"}]}],
+                "outputs": [{"name": "gain", "test": "ac", "expression": "dB20(value(VF(out), 1k))", "min": "25"}, {"name": "current", "test": "ac", "expression": "-IOP(VDD)", "min": "20u", "max": "50u"}]}}},
+              {"command": "ade_view_run", "arguments": {"library": "{library}", "cell": "tb_amp", "view": "maestro"}}]
+    },
+    {
+      "title": "Match the pairs",
+      "do": "In `amp`, click one input transistor, ⇧-click the other, and choose **Edit > Match Pair** (**⇧M**). Then the two P-channel ones: **Edit > Match Mirror**.",
+      "why": "On a real chip no two transistors come out the same: the process drifts across it. The two of a [[matched pair]] are drawn as one, their fingers in turn A B B A, so that a drift from left to right gives both the same share. The amplifier works by their difference; what is common to them does no harm.",
+      "look": "Each of the four says whom it is matched with, in its properties (**Q**).",
+      "view": "amp/schematic",
+      "show": [{"kind": "menu", "text": "Edit"}, {"kind": "menu_item", "text": "Match Pair"}],
+      "done": [{"read": "constraint_list", "arguments": {"library": "{library}", "cell": "amp", "view": "schematic"}, "at": [{"type": "matched_pair"}], "there": true, "say": "the input pair is not matched."},
+               {"read": "constraint_list", "arguments": {"library": "{library}", "cell": "amp", "view": "schematic"}, "at": [{"type": "current_mirror"}], "there": true, "say": "the mirror is not matched."}],
+      "run": [{"draw": "amp/schematic", "parts": ["pair, long", "tail wires", "mirror, long", "mirror wires", "pins"]},
+              {"command": "constraint_add", "arguments": {"library": "{library}", "cell": "amp", "view": "schematic", "type": "matched_pair", "instances": ["M1", "M2"]}},
+              {"command": "constraint_add", "arguments": {"library": "{library}", "cell": "amp", "view": "schematic", "type": "current_mirror", "instances": ["M3", "M4"]}}]
+    },
+    {
+      "title": "Lay it out",
+      "do": "**Create > Layout from Schematic**, then **Route > All Nets**.",
+      "why": "The layout is made by what the schematic says, sizes and matching both.",
+      "look": "Three devices, not five: the pair is one, the mirror another. Zoom in on the pair, and follow its fingers from left to right: A B B A.",
+      "view": "amp/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Layout from Schematic"}],
+      "done": [{"read": "layout_connectivity", "arguments": {"library": "{library}", "cell": "amp"}, "at": ["clean"], "is": true, "say": "amp has no layout with every net joined."}],
+      "run": [{"clear": "amp/layout"},
+              {"command": "layout_generate", "arguments": {"library": "{library}", "cell": "amp"}},
+              {"command": "layout_route", "arguments": {"library": "{library}", "cell": "amp"}},
+              {"command": "editor_open", "arguments": {"library": "{library}", "cell": "amp", "view": "layout"}}]
+    },
+    {
+      "title": "The two checks",
+      "do": "In the menu **Check**: **Design Rules (DRC)**, and **Against the Schematic (LVS)**.",
+      "why": "[[DRC]]: the factory can make it. [[LVS]]: it is the circuit you brought to its target.",
+      "look": "In **Verify**, on the rail at the left: clean, and matched, 5 devices and 8 nets.",
+      "view": "amp/layout",
+      "show": [{"kind": "menu", "text": "Check"}, {"kind": "menu_item", "text": "Design Rules (DRC)"}],
+      "done": [{"read": "verify_list", "at": [{"library": "{library}", "cell": "amp", "kind": "drc"}, -1, "clean"], "is": true, "say": "no design rule check of it has come back clean."},
+               {"read": "verify_list", "at": [{"library": "{library}", "cell": "amp", "kind": "lvs"}, -1, "matched"], "is": true, "say": "no comparison with the schematic has matched yet."}],
+      "run": [{"command": "verify_drc", "arguments": {"library": "{library}", "cell": "amp", "wait": false}},
+              {"command": "verify_lvs", "arguments": {"library": "{library}", "cell": "amp", "wait": false}},
+              {"command": "ui_stage", "arguments": {"stage": "verify"}}]
+    }
+  ]
+}

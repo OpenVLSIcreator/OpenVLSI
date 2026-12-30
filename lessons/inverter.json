@@ -1,0 +1,192 @@
+{
+  "title": "An inverter",
+  "about": "Two transistors that turn a high into a low: drawn, given a symbol, simulated, and timed.",
+  "minutes": 20,
+  "order": 1,
+  "library": "lesson_inverter",
+  "process": "sg13g2",
+  "needs": ["sg13g2-devices"],
+
+  "names": {
+    "bench": {"read": "ade_history_list", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro"}, "at": [-1]},
+    "results": {"read": "ade_history_get", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro", "history": "{bench}"}, "at": ["points", 0, "dir"]}
+  },
+
+  "drawings": {
+    "transistors": {"instances": [
+      {"name": "M1", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [0, 0], "orient": "R0", "params": {}},
+      {"name": "M2", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [0, 400], "orient": "MX", "params": {}}]},
+    "sized transistors": {"instances": [
+      {"name": "M1", "master": "sg13g2/sg13_lv_nmos/symbol", "at": [0, 0], "orient": "R0", "params": {}},
+      {"name": "M2", "master": "sg13g2/sg13_lv_pmos/symbol", "at": [0, 400], "orient": "MX", "params": {"w": "2u"}}]},
+    "wires": {"wires": [
+      {"points": [[0, 100], [0, 300]]},
+      {"points": [[-100, 0], [-200, 0], [-200, 400], [-100, 400]]},
+      {"points": [[100, 400], [100, 500], [0, 500]]},
+      {"points": [[100, 0], [100, -100], [0, -100]]}]},
+    "pins": {
+      "wires": [{"points": [[-400, 200], [-200, 200]]}, {"points": [[0, 200], [400, 200]]}, {"points": [[0, 500], [0, 700]]}, {"points": [[0, -100], [0, -300]]}],
+      "pins": [{"name": "in", "direction": "input", "at": [-400, 200]}, {"name": "out", "direction": "output", "at": [400, 200]},
+               {"name": "vdd", "direction": "inputOutput", "at": [0, 700]}, {"name": "vss", "direction": "inputOutput", "at": [0, -300]}]},
+    "bench parts": {"instances": [
+      {"name": "X1", "master": "{library}/inv/symbol", "at": [0, 0], "orient": "R0", "params": {}},
+      {"name": "VIN", "master": "analogLib/vpulse/symbol", "at": [-400, 0], "orient": "R0", "params": {}},
+      {"name": "VDD", "master": "analogLib/vdc/symbol", "at": [-800, 0], "orient": "R0", "params": {}},
+      {"name": "CL", "master": "analogLib/cap/symbol", "at": [700, 0], "orient": "R0", "params": {}}]},
+    "bench parts with values": {"instances": [
+      {"name": "X1", "master": "{library}/inv/symbol", "at": [0, 0], "orient": "R0", "params": {}},
+      {"name": "VIN", "master": "analogLib/vpulse/symbol", "at": [-400, 0], "orient": "R0", "params": {"v1": "0", "v2": "1.2", "td": "1n", "tr": "50p", "tf": "50p", "pw": "2n", "per": "4n"}},
+      {"name": "VDD", "master": "analogLib/vdc/symbol", "at": [-800, 0], "orient": "R0", "params": {"vdc": "1.2"}},
+      {"name": "CL", "master": "analogLib/cap/symbol", "at": [700, 0], "orient": "R0", "params": {"c": "10f"}}]},
+    "bench wires": {
+      "wires": [{"points": [[-400, 100], [-400, 200], [-100, 200]]}, {"points": [[500, 200], [700, 200], [700, 100]]}, {"points": [[-800, 100], [-800, 600], [200, 600], [200, 500]]},
+                {"points": [[-800, -100], [-800, -300], [700, -300], [700, -100]]}, {"points": [[-400, -100], [-400, -300]]}, {"points": [[200, -100], [200, -300]]}],
+      "labels": [{"name": "in", "at": [-400, 200]}, {"name": "out", "at": [700, 200]}, {"name": "vdd", "at": [-800, 600]}, {"name": "gnd!", "at": [-800, -300]}]}
+  },
+
+  "steps": [
+    {
+      "title": "A new schematic",
+      "do": "In the panel at the left, right-click the library **{library}** and choose **New Schematic…**. Call the [[cell]] `inv`.",
+      "why": "A schematic says which parts there are and what joins what. The library was made for this lesson: what you draw in it is yours to keep.",
+      "look": "An empty drawing opens in a tab, `inv schematic`.",
+      "show": [{"kind": "rail", "text": "design"}, {"kind": "tree_item", "text": "{library}"}, {"kind": "menu_item", "text": "New Schematic…"}, {"kind": "button", "text": "OK"}],
+      "done": [{"read": "view_list", "arguments": {"library": "{library}", "cell": "inv"}, "at": [{"view": "schematic"}], "there": true, "say": "the library {library} has no cell inv with a schematic."}],
+      "run": [{"command": "cell_create", "arguments": {"library": "{library}", "cell": "inv", "type": "schematic"}, "try": true},
+              {"command": "view_create", "arguments": {"library": "{library}", "cell": "inv", "type": "schematic"}, "try": true},
+              {"command": "editor_open", "arguments": {"library": "{library}", "cell": "inv", "view": "schematic"}}]
+    },
+    {
+      "title": "Two transistors",
+      "do": "Press **I** (it is **Create > Instance…**), type `lv_nmos` and press Return: a [[transistor]] follows the pointer until you click. Then **I** again with `lv_pmos`; press **⌘R** before you click, to turn it upside down, and put it above the first. **Esc** ends the tool.",
+      "why": "An [[N-channel]] transistor pulls the output down when the input is high, a [[P-channel]] one pulls it up when the input is low. One of them always works, never both: so the inverter draws almost no current while it rests.",
+      "look": "The upper one has its arrow at the top. That is its [[source]], and it will go to the supply.",
+      "view": "inv/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Instance…"}, {"kind": "field", "text": "Find"}],
+      "done": [{"circuit": {"view": "inv/schematic", "devices": [{"cell": "sg13_lv_nmos"}, {"cell": "sg13_lv_pmos"}]}, "say": "the drawing needs one sg13_lv_nmos and one sg13_lv_pmos."}],
+      "run": [{"draw": "inv/schematic", "parts": ["transistors"]}]
+    },
+    {
+      "title": "Wire them",
+      "do": "Press **W**, click where a wire starts, click its corners, and click the pin where it ends.\n• The two gates together: the pins at the left.\n• The two drains together: the pins that face each other.\n• Each [[body]], the pin at the right, to its own source, the end with the arrow.",
+      "why": "All that wires join is one [[net]]. The input will reach both gates, and the output leave from both drains.",
+      "look": "A wire that ended on nothing, or a pin with nothing on it, is marked. **Check > Check** (**X**) lists what is left open.",
+      "view": "inv/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Wire"}],
+      "done": [
+        {"circuit": {"view": "inv/schematic", "devices": [{"cell": "sg13_lv_nmos", "joins": {"G": "gates"}}, {"cell": "sg13_lv_pmos", "joins": {"G": "gates"}}]}, "say": "the two gates are not joined."},
+        {"circuit": {"view": "inv/schematic", "devices": [{"cell": "sg13_lv_nmos", "joins": {"G": "gates", "D": "drains"}, "swap": ["D", "S"]}, {"cell": "sg13_lv_pmos", "joins": {"G": "gates", "D": "drains"}, "swap": ["D", "S"]}]}, "say": "the two drains are not joined, or they touch the gates."},
+        {"circuit": {"view": "inv/schematic", "devices": [
+          {"cell": "sg13_lv_nmos", "joins": {"G": "gates", "D": "drains", "S": "low", "B": "low"}, "swap": ["D", "S"]},
+          {"cell": "sg13_lv_pmos", "joins": {"G": "gates", "D": "drains", "S": "high", "B": "high"}, "swap": ["D", "S"]}]}, "say": "each body goes to its own transistor's source."}],
+      "run": [{"draw": "inv/schematic", "parts": ["transistors", "wires"]}]
+    },
+    {
+      "title": "Its four pins",
+      "do": "Press **P** and type `in`, an **input**; click on the gates' wire. The same way `out`, an **output**, on the drains' wire; then `vdd` at the upper source and `vss` at the lower one, both **inputOutput**.",
+      "why": "A [[pin]] is where the cell meets what is around it. vdd is the supply, 1.2 V in this process; vss is ground.",
+      "look": "A pin placed on a wire is joined to it, and names its net.",
+      "view": "inv/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Pin…"}],
+      "done": [{"circuit": {"view": "inv/schematic", "pins": ["in", "out", "vdd", "vss"], "devices": [
+          {"cell": "sg13_lv_nmos", "joins": {"G": "in", "D": "out", "S": "vss", "B": "vss"}, "swap": ["D", "S"]},
+          {"cell": "sg13_lv_pmos", "joins": {"G": "in", "D": "out", "S": "vdd", "B": "vdd"}, "swap": ["D", "S"]}]}, "say": "the pins are in on the gates, out on the drains, vdd on the upper source and vss on the lower one."},
+        {"read": "schematic_check", "arguments": {"library": "{library}", "cell": "inv", "view": "schematic"}, "at": ["errors"], "there": false, "say": "Check > Check finds something wrong in the drawing."}],
+      "run": [{"draw": "inv/schematic", "parts": ["transistors", "wires", "pins"]}]
+    },
+    {
+      "title": "Make the upper one wider",
+      "do": "Click the P-channel transistor, press **Q** for its properties, and double-click the value of **Width per finger**: type `2u`.",
+      "why": "What carries the current in a P-channel transistor moves about half as easily as in an N-channel one. Twice the width makes up for it, so that the output rises about as fast as it falls.",
+      "look": "The new width stands beside the transistor. A value in grey is the default.",
+      "view": "inv/schematic",
+      "show": [{"kind": "menu", "text": "Edit"}, {"kind": "menu_item", "text": "Properties"}, {"kind": "table_cell", "text": "Width per finger (m) > Value"}],
+      "done": [{"circuit": {"view": "inv/schematic", "pins": ["in", "out"], "devices": [
+          {"cell": "sg13_lv_nmos", "joins": {"G": "in", "D": "out"}, "swap": ["D", "S"], "params": {"w": ["0.5u", "1.5u"]}},
+          {"cell": "sg13_lv_pmos", "joins": {"G": "in", "D": "out"}, "swap": ["D", "S"], "params": {"w": ["1.6u", "4u"]}}]}, "say": "the P-channel transistor is not about twice as wide as the other."}],
+      "run": [{"draw": "inv/schematic", "parts": ["sized transistors", "wires", "pins"]}]
+    },
+    {
+      "title": "Its symbol",
+      "do": "Choose **Create > Symbol from Schematic**.",
+      "why": "A [[symbol]] stands for the whole cell in another drawing. Change the inside later, and every place that uses it follows.",
+      "look": "Under `inv` in the panel at the left there is now a symbol. Double-click it to see the box and its four pins.",
+      "view": "inv/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Symbol from Schematic"}],
+      "done": [{"read": "view_get", "arguments": {"library": "{library}", "cell": "inv", "view": "symbol"}, "at": ["pins", 3], "there": true, "say": "the cell inv has no symbol with its four pins."}],
+      "run": [{"command": "view_delete", "arguments": {"library": "{library}", "cell": "inv", "view": "symbol"}, "try": true},
+              {"command": "symbol_generate", "arguments": {"library": "{library}", "cell": "inv"}}]
+    },
+    {
+      "title": "Something to test it on",
+      "do": "Make another schematic in **{library}**, called `tb_inv`, as in the first step. With **I**, place your own `inv`, and from the library `analogLib` a `vdc` (a steady voltage), a `vpulse` (one that switches) and a `cap` (a capacitor).",
+      "why": "This is a [[test bench]]: a supply, an input that switches, and a load. The capacitor stands for the gates and wires the inverter would drive on a chip.",
+      "look": "Four parts, not joined yet.",
+      "show": [{"kind": "rail", "text": "design"}, {"kind": "tree_item", "text": "{library}"}, {"kind": "menu_item", "text": "New Schematic…"}, {"kind": "button", "text": "OK"}],
+      "done": [{"circuit": {"view": "tb_inv/schematic", "devices": [{"cell": "inv"}, {"cell": "vdc"}, {"cell": "vpulse"}, {"cell": "cap"}]}, "say": "tb_inv needs an inv, a vdc, a vpulse and a cap."}],
+      "run": [{"draw": "tb_inv/schematic", "parts": ["bench parts"]}]
+    },
+    {
+      "title": "Wire the bench",
+      "do": "Join the lower ends of the three sources and parts, and the inverter's `vss`; the `vdc` to `vdd`, the `vpulse` to `in`, the `cap` to `out`. Then press **L**, type `in out vdd gnd!`, and click a wire of each net in that order.",
+      "why": "The results will be asked for by these names. A name also joins: two wires called `vdd` are one net, without a line across the drawing. `gnd!` is [[ground]].",
+      "look": "Each of the four nets carries its name.",
+      "view": "tb_inv/schematic",
+      "show": [{"kind": "menu", "text": "Create"}, {"kind": "menu_item", "text": "Wire Name…"}],
+      "done": [{"circuit": {"view": "tb_inv/schematic", "named": ["in", "out", "vdd", "gnd!"], "devices": [
+          {"cell": "inv", "joins": {"in": "in", "out": "out", "vdd": "vdd", "vss": "gnd!"}}, {"cell": "vdc", "joins": {"PLUS": "vdd", "MINUS": "gnd!"}},
+          {"cell": "vpulse", "joins": {"PLUS": "in", "MINUS": "gnd!"}}, {"cell": "cap", "joins": {"PLUS": "out", "MINUS": "gnd!"}, "swap": ["PLUS", "MINUS"]}]},
+          "say": "the nets are vdd at the vdc, in at the vpulse, out at the cap, and gnd! below them all and at vss; each needs its name."}],
+      "run": [{"draw": "tb_inv/schematic", "parts": ["bench parts", "bench wires"]}]
+    },
+    {
+      "title": "Give the parts their values",
+      "do": "Click each part and press **Q**.\n• `vdc`: **vdc** `1.2`\n• `vpulse`: from **v1** `0` to **v2** `1.2`, after **td** `1n`, in **tr** and **tf** `50p`, high for **pw** `2n`, again every **per** `4n`\n• `cap`: **c** `10f`",
+      "why": "n is a billionth, p a thousandth of that, f a thousandth again. Ten femtofarads is a handful of gates.",
+      "look": "The values stand beside the parts.",
+      "view": "tb_inv/schematic",
+      "show": [{"kind": "menu", "text": "Edit"}, {"kind": "menu_item", "text": "Properties"}, {"kind": "field", "text": "Properties"}],
+      "done": [{"circuit": {"view": "tb_inv/schematic", "devices": [{"cell": "vdc", "params": {"vdc": ["1.2", "1.2"]}}]}, "say": "the vdc is not 1.2 V."},
+               {"circuit": {"view": "tb_inv/schematic", "devices": [{"cell": "vpulse", "params": {"v1": ["0", "0"], "v2": ["1.2", "1.2"], "td": ["0.1n", "2n"], "tr": ["1p", "0.2n"], "tf": ["1p", "0.2n"], "pw": ["1n", "2.5n"]}}]}, "say": "the vpulse does not yet go from 0 to 1.2 V and back with the times above."},
+               {"circuit": {"view": "tb_inv/schematic", "devices": [{"cell": "cap", "params": {"c": ["1f", "100f"]}}]}, "say": "the cap is not about 10f."}],
+      "run": [{"draw": "tb_inv/schematic", "parts": ["bench parts with values", "bench wires"]}]
+    },
+    {
+      "title": "Say what to simulate",
+      "do": "Choose **Simulation > Set Up Simulation**. In the first row of **Tests**: name `delay`, design `{library}/tb_inv/schematic`, analyses `tran step=5p stop=5n`. In the first row of the results below: test `delay`, name `fall`, expression `delay(VT(in), 0.6, VT(out), 0.6)`.",
+      "why": "**tran** is a [[transient]] simulation, here of 5 ns. The expression is what you want to know of it: the [[delay]] from the input's passing 0.6 V, half the supply, to the output's.",
+      "look": "A line under the tables says at once when something in them is not right.",
+      "view": "tb_inv/schematic",
+      "show": [{"kind": "menu", "text": "Simulation"}, {"kind": "menu_item", "text": "Set Up Simulation"}],
+      "done": [{"read": "ade_setup_get", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro"}, "at": ["tests", {"design": "{library}/tb_inv/schematic"}, 0, "analyses", {"type": "tran"}], "there": true, "say": "no test runs a tran analysis of {library}/tb_inv/schematic."},
+               {"read": "ade_setup_get", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro"}, "at": ["outputs", {"name": "fall"}], "there": true, "say": "there is no output named fall."}],
+      "run": [{"command": "view_create", "arguments": {"library": "{library}", "cell": "tb_inv", "type": "maestro"}, "try": true},
+              {"command": "ade_setup_set", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro", "setup": {
+                "tests": [{"name": "delay", "design": "{library}/tb_inv/schematic", "analyses": [{"type": "tran", "step": "5p", "stop": "5n"}]}],
+                "outputs": [{"name": "fall", "test": "delay", "expression": "delay(VT(in), 0.6, VT(out), 0.6)"},
+                            {"name": "rise", "test": "delay", "expression": "cross(VT(out), 0.6, 1, \"rising\") - cross(VT(in), 0.6, 1, \"falling\")"}]}}},
+              {"command": "editor_open", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro"}}]
+    },
+    {
+      "title": "Run it, and read the delay",
+      "do": "Press **Run**.",
+      "why": "The simulator solves the circuit's equations moment by moment, with the factory's own description of these transistors.",
+      "look": "In the results, `fall`: about 40p, forty millionths of a millionth of a second. Light goes a centimetre in that time.",
+      "view": "tb_inv/maestro",
+      "show": [{"kind": "button", "text": "Run"}],
+      "done": [{"read": "ade_history_get", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro", "history": "{bench}"}, "at": ["points", 0, "outputs", "fall", "value"], "least": 1e-12, "most": 1e-9, "say": "no run has given a value for fall yet."}],
+      "run": [{"command": "ade_view_run", "arguments": {"library": "{library}", "cell": "tb_inv", "view": "maestro"}}]
+    },
+    {
+      "title": "See it switch",
+      "do": "Double-click the result `fall`: the waveform window opens on that run. Type `VT(in)` in its line at the bottom and press Return, then `VT(out)`.",
+      "why": "A number can be right by accident. The curve shows whether the output really goes all the way, and how steeply.",
+      "look": "`out` is `in` upside down, and a little late: that little is the delay you read.",
+      "view": "tb_inv/maestro",
+      "show": [{"kind": "tab", "text": "Detail"}],
+      "done": [{"read": "waveform_list", "arguments": {"run": "{results}"}, "at": [0, "traces", 1], "there": true, "say": "the waveforms of in and out are not both shown."}],
+      "run": [{"command": "waveform_add", "arguments": {"run": "{results}", "expression": "VT(in)"}},
+              {"command": "waveform_add", "arguments": {"run": "{results}", "expression": "VT(out)"}}]
+    }
+  ]
+}

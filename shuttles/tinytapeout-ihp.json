@@ -1,0 +1,66 @@
+{
+  "title": "Tiny Tapeout on IHP (TTIHP27a)",
+  "about": "Tiles of a chip shared by many, on SG13G2. The run open on 2026-12-26 closes on 8 March 2027; its chips are expected in July 2027.",
+  "processes": ["ihp-sg13g2"],
+  "sources": {
+    "runs": {"title": "Tiny Tapeout: its runs and their days", "url": "https://tinytapeout.com/chips/", "read": "2026-12-26"},
+    "tiles": {"title": "tt-support-tools: tech/ihp-sg13g2/tile_sizes.yaml", "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/tech/ihp-sg13g2/tile_sizes.yaml", "read": "2026-12-26"},
+    "precheck": {"title": "tt-support-tools: what its check looks at", "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/precheck.py", "read": "2026-12-26"},
+    "layers": {"title": "tt-support-tools: the layers it takes and refuses", "url": "https://github.com/TinyTapeout/tt-support-tools/blob/main/precheck/tech_data.py", "read": "2026-12-26"},
+    "info": {"title": "ttihp-verilog-template: info.yaml", "url": "https://github.com/TinyTapeout/ttihp-verilog-template/blob/main/info.yaml", "read": "2026-12-26"},
+    "ports": {"title": "ttihp-verilog-template: src/project.v", "url": "https://github.com/TinyTapeout/ttihp-verilog-template/blob/main/src/project.v", "read": "2026-12-26"},
+    "faq": {"title": "Tiny Tapeout: questions and answers", "url": "https://tinytapeout.com/faq/", "read": "2026-12-26"},
+    "own": {"title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work", "url": "", "read": "2026-12-26"}
+  },
+  "sizes": [
+    {"name": "1x1", "width_um": 202.08, "height_um": 154.98},
+    {"name": "1x2", "width_um": 202.08, "height_um": 313.74},
+    {"name": "2x2", "width_um": 419.52, "height_um": 313.74},
+    {"name": "3x2", "width_um": 636.96, "height_um": 313.74},
+    {"name": "3x4", "width_um": 636.96, "height_um": 710.64},
+    {"name": "4x2", "width_um": 854.4, "height_um": 313.74},
+    {"name": "4x4", "width_um": 854.4, "height_um": 710.64},
+    {"name": "5x4", "width_um": 1071.84, "height_um": 710.64},
+    {"name": "6x2", "width_um": 1289.28, "height_um": 313.74},
+    {"name": "6x4", "width_um": 1289.28, "height_um": 710.64},
+    {"name": "8x2", "width_um": 1724.16, "height_um": 313.74},
+    {"name": "8x4", "width_um": 1724.16, "height_um": 710.64}
+  ],
+  "sizes_source": "tiles",
+  "facts": [
+    {"name": "language", "title": "Language", "type": "text", "otherwise": "Verilog", "about": "What the design is written in: Verilog, SystemVerilog, Amaranth, VHDL"},
+    {"name": "discord", "title": "Discord name", "type": "text", "about": "For the shuttle's own channel; may be left out"}
+  ],
+  "requirements": [
+    {"id": "run", "check": "open", "title": "TTIHP27a takes designs", "closes": "2027-03-08", "source": "runs"},
+    {"id": "name", "check": "top_name", "title": "One top cell, tt_um_ and a name no one else has", "pattern": "^tt_um_[A-Za-z0-9_]+$", "example": "tt_um_yourname_counter", "cell_names": "^[A-Za-z0-9_$-]+$", "note": "With your GitHub name in it, it is yours alone.", "source": "info"},
+    {"id": "size", "check": "size", "title": "Exactly the tiles taken, from the origin", "fits": "exactly", "boundary": "189/4", "source": "precheck"},
+    {"id": "ports", "check": "ports", "title": "The shuttle's ports, all of them", "names": ["ui_in", "uo_out", "uio_in", "uio_out", "uio_oe", "ena", "clk", "rst_n"], "source": "ports"},
+    {"id": "frame", "check": "ask", "title": "Pins and supplies where the shuttle's frame has them", "where": "Built in the shuttle's own template, https://github.com/TinyTapeout/ttihp-verilog-template, which places them; a layout made here does not know the frame", "source": "precheck"},
+    {"id": "drc", "check": "drc", "title": "Design rules", "density": false, "recommended": false, "note": "The shuttle runs IHP's newest deck itself, which may have rules the one here does not.", "source": "precheck"},
+    {"id": "lvs", "check": "lvs", "title": "Layout matches schematic (LVS)", "source": "own"},
+    {"id": "erc", "check": "erc", "title": "No electrical finding (ERC)", "source": "own"},
+    {"id": "antenna", "check": "antenna", "title": "Antenna rules", "rules": "^Ant", "required": false, "source": "own"},
+    {"id": "layers", "check": "layers", "title": "No layer the shuttle does not take", "forbidden": ["134/0", "134/1", "134/2"], "note": "The top metal is the shuttle's own power grid.", "source": "layers", "allowed": ["40/0", "40/25", "1/0", "1/1", "1/23", "1/2", "5/0", "5/1", "5/23", "5/2", "128/0", "128/1", "128/2", "31/0", "31/1", "31/2", "32/0", "32/1", "32/2", "32/21", "46/21", "14/0", "7/0", "7/21", "28/0", "44/0", "6/0", "8/0", "8/1", "8/23", "8/2", "8/24", "8/25", "8/29", "19/0", "10/0", "10/1", "10/23", "10/2", "10/24", "10/25", "10/29", "29/0", "29/3", "29/4", "30/0", "30/1", "30/23", "30/2", "30/24", "30/25", "30/29", "36/0", "129/0", "49/0", "50/0", "50/1", "50/23", "50/2", "50/24", "50/25", "50/29", "66/0", "67/0", "67/1", "67/23", "67/2", "67/24", "67/25", "67/29", "125/0", "126/0", "126/1", "126/23", "126/2", "126/24", "126/25", "126/29", "134/23", "27/0", "27/2", "27/4", "27/25", "63/0", "99/0", "99/2", "99/30", "99/31", "99/32", "99/38", "99/39", "16/0", "16/10", "24/0", "24/1", "25/0", "25/1", "25/4", "60/0", "52/0", "148/0", "148/41", "148/42", "148/43", "148/44", "148/45", "148/46", "148/47", "148/48", "148/49", "148/50", "148/51", "148/52", "148/53", "148/54", "148/55", "148/123", "148/124", "148/125", "148/126", "148/127", "148/300", "70/0", "111/0", "189/1", "189/4", "257/0"]},
+    {"id": "timing", "check": "timing", "title": "Timing met at every corner", "source": "own"},
+    {"id": "precheck", "check": "ask", "title": "The shuttle's own check is green on your repository", "where": "The actions of the repository made from https://github.com/TinyTapeout/ttihp-verilog-template", "source": "precheck"},
+    {"id": "title", "check": "fact", "title": "Its title", "fact": "title", "source": "info"},
+    {"id": "authors", "check": "fact", "title": "Who made it", "fact": "authors", "source": "info"},
+    {"id": "description", "check": "fact", "title": "What it does, in one line", "fact": "description", "source": "info"},
+    {"id": "language", "check": "fact", "title": "The language it is written in", "fact": "language", "source": "faq"},
+    {"id": "how_it_works", "check": "fact", "title": "How it works", "fact": "how_it_works", "source": "faq"},
+    {"id": "how_to_test", "check": "fact", "title": "How to test it", "fact": "how_to_test", "source": "faq"},
+    {"id": "pins", "check": "fact", "fact": "pins", "title": "What the pins are for: ui[0] to ui[7], uo[0] to uo[7], uio[0] to uio[7]", "note": "Those not used stay blank.", "source": "info"}
+  ],
+  "package": [
+    {"write": "gds", "to": "gds/{top}.gds"},
+    {"write": "lef", "to": "lef/{top}.lef"},
+    {"write": "cdl", "to": "netlist/{top}.cdl"},
+    {"write": "verilog", "to": "netlist/{top}.v", "optional": true},
+    {"write": "sources", "to": "src", "optional": true},
+    {"write": "reports", "to": "reports"},
+    {"write": "yaml", "to": "info.yaml", "content": {"project": {"title": "{title}", "author": "{authors}", "discord": "{discord}", "description": "{description}", "language": "{language}", "clock_hz": "{clock_hz}", "tiles": "{slot}", "top_module": "{top}", "source_files": "{source_files}"}, "pinout": {"ui[0]": "{pin:ui[0]}", "ui[1]": "{pin:ui[1]}", "ui[2]": "{pin:ui[2]}", "ui[3]": "{pin:ui[3]}", "ui[4]": "{pin:ui[4]}", "ui[5]": "{pin:ui[5]}", "ui[6]": "{pin:ui[6]}", "ui[7]": "{pin:ui[7]}", "uo[0]": "{pin:uo[0]}", "uo[1]": "{pin:uo[1]}", "uo[2]": "{pin:uo[2]}", "uo[3]": "{pin:uo[3]}", "uo[4]": "{pin:uo[4]}", "uo[5]": "{pin:uo[5]}", "uo[6]": "{pin:uo[6]}", "uo[7]": "{pin:uo[7]}", "uio[0]": "{pin:uio[0]}", "uio[1]": "{pin:uio[1]}", "uio[2]": "{pin:uio[2]}", "uio[3]": "{pin:uio[3]}", "uio[4]": "{pin:uio[4]}", "uio[5]": "{pin:uio[5]}", "uio[6]": "{pin:uio[6]}", "uio[7]": "{pin:uio[7]}"}, "yaml_version": 6}},
+    {"write": "text", "to": "docs/info.md", "content": ["## How it works", "", "{how_it_works}", "", "## How to test", "", "{how_to_test}", "", "## External hardware", "", "{external_hardware}"]}
+  ],
+  "hand_in": ["Make a repository from https://github.com/TinyTapeout/ttihp-verilog-template, put src, info.yaml and docs/info.md of this folder in it, and let its actions build and check it.", "Hand it in on https://app.tinytapeout.com before the run closes. Tiles are paid for there."]
+}

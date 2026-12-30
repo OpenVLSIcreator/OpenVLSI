@@ -1,0 +1,18 @@
+{
+  "about": "What a project says of itself, in every shuttle's words: name, title, type, about. A shuttle file adds its own under facts (docs/shuttles.md). Types: text, lines (several), number, texts (a list), choice, map (a name to a text).",
+  "facts": [
+    {"name": "title", "title": "Title", "type": "text", "about": "What the chip is called on a data sheet"},
+    {"name": "description", "title": "In one line", "type": "text", "about": "What it does, in a line"},
+    {"name": "authors", "title": "Authors", "type": "texts", "about": "Who made it, a name each"},
+    {"name": "licence", "title": "Licence", "type": "text", "about": "Under which others may use the design, by its SPDX name: Apache-2.0, CERN-OHL-P-2.0, MIT"},
+    {"name": "repository", "title": "Repository", "type": "text", "about": "Where its sources are kept, as an address"},
+    {"name": "how_it_works", "title": "How it works", "type": "lines", "about": "For someone who has only the chip in hand"},
+    {"name": "how_to_test", "title": "How to test it", "type": "lines", "about": "What to connect, what to do, and what should be seen"},
+    {"name": "external_hardware", "title": "Beside the chip", "type": "lines", "about": "What else is needed on the board; nothing when there is nothing"},
+    {"name": "clock_hz", "title": "Clock (Hz)", "type": "number", "otherwise": 0, "about": "How fast it is meant to run; 0 when it has no clock"},
+    {"name": "pins", "title": "Pins", "type": "map", "about": "Each pin of the chip, and what it is for"},
+    {"name": "answers", "title": "What the shuttle said", "type": "map", "about": "Answers to what only the shuttle knows, by <shuttle>/<requirement>. They are yours, and the checklist says so"},
+    {"name": "explained", "title": "Findings explained", "type": "map", "about": "A design rule that is broken on purpose, and why that is right"},
+    {"name": "slots", "title": "Size taken", "type": "map", "about": "The size chosen of those a shuttle offers, by shuttle"}
+  ]
+}

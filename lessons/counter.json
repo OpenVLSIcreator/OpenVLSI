@@ -1,0 +1,94 @@
+{
+  "title": "A first digital chip",
+  "about": "A counter, from a page of Verilog to a finished layout: its test, the tools that build it, and what their report says.",
+  "minutes": 15,
+  "order": 3,
+  "library": "lesson_counter",
+  "design": "lesson_counter",
+  "process": "sg13g2",
+  "needs": ["sg13g2-flow", "icarus"],
+
+  "names": {
+    "sources": {"read": "rtl_design_get", "arguments": {"design": "{design}"}, "at": ["verilog"]},
+    "source": {"read": "rtl_design_get", "arguments": {"design": "{design}"}, "at": ["verilog", 0]},
+    "benches": {"read": "rtl_design_get", "arguments": {"design": "{design}"}, "at": ["testbenches"]},
+    "tested": {"read": "test_list", "at": [{"name": "{design}_rtl"}, -1, "run"]},
+    "built": {"read": "flow_list", "arguments": {"design": "{design}"}, "at": [{"clean": true}, -1, "run"]},
+    "latest": {"read": "flow_list", "arguments": {"design": "{design}"}, "at": [-1, "run"]}
+  },
+
+  "steps": [
+    {
+      "title": "A design to start from",
+      "do": "On the rail at the left, choose **RTL**, press **New design…**, and call it `{design}`.",
+      "why": "Digital circuits are written, not drawn. [[Verilog]] says what the circuit does on each beat of its [[clock]]; how many transistors that takes is the tools' business.",
+      "look": "The file `{design}.v` opens: at each rising edge of `clk`, `count` goes back to zero, or grows by one while `enable` is high.",
+      "show": [{"kind": "rail", "text": "rtl"}, {"kind": "button", "text": "New design…"}, {"kind": "button", "text": "OK"}],
+      "done": [{"read": "rtl_design_get", "arguments": {"design": "{design}"}, "at": ["verilog", 0], "there": true, "say": "there is no design called {design}."}],
+      "run": [{"command": "rtl_design_new", "arguments": {"design": "{design}"}},
+              {"command": "rtl_open", "arguments": {"file": "{source}", "design": "{design}"}},
+              {"command": "ui_stage", "arguments": {"stage": "rtl"}}]
+    },
+    {
+      "title": "Test it",
+      "do": "Press **Simulate…** above the source.",
+      "why": "Beside the design there is a second file, `tb_{design}.v`, its test: it plays the clock, holds the counter in reset, lets it count to 20, stops it, and compares. A chip cannot be mended once it is made, so most of a design's work is testing.",
+      "look": "The test's tab says passed, and shows every signal over time: `count` steps up at each rising edge.",
+      "show": [{"kind": "rail", "text": "rtl"}, {"kind": "tree_item", "text": "{design}.v"}, {"kind": "button", "text": "Simulate…"}],
+      "done": [{"read": "test_list", "at": [{"name": "{design}_rtl"}, -1, "passed"], "is": true, "say": "its test has not passed yet."}],
+      "run": [{"command": "test_run", "arguments": {"name": "{design}_rtl", "level": "rtl", "top": "tb_{design}", "testbench": "{benches}", "verilog": "{sources}", "wait": false}},
+              {"command": "test_view", "arguments": {"run": "{tested}"}}]
+    },
+    {
+      "title": "See the test fail",
+      "do": "Back in `{design}.v`, change `count + 8'd1` into `count + 8'd2`, and press **Simulate…** again.",
+      "why": "A test that never fails may be testing nothing. Break the design once, and you know that the test looks.",
+      "look": "It fails, and says at what time, what it found and what it wanted.",
+      "show": [{"kind": "rail", "text": "rtl"}, {"kind": "tree_item", "text": "{design}.v"}, {"kind": "button", "text": "Simulate…"}],
+      "done": [{"read": "test_list", "at": [{"name": "{design}_rtl"}, -1, "passed"], "is": false, "say": "the last test still passes."}],
+      "run": [{"command": "rtl_write", "arguments": {"file": "{source}", "text": "// An 8-bit counter that skips every other number: its test must notice.\nmodule {design} (\n    input  wire       clk,     // everything happens on its rising edge\n    input  wire       rst_n,   // low: back to zero\n    input  wire       enable,  // high: count\n    output reg  [7:0] count\n);\n    always @(posedge clk)\n        if (!rst_n)      count <= 8'd0;\n        else if (enable) count <= count + 8'd2;\nendmodule\n"}},
+              {"command": "test_run", "arguments": {"name": "{design}_rtl", "level": "rtl", "top": "tb_{design}", "testbench": "{benches}", "verilog": "{sources}", "wait": false}},
+              {"command": "test_view", "arguments": {"run": "{tested}"}}]
+    },
+    {
+      "title": "And pass again",
+      "do": "Change it back to `count + 8'd1`, and simulate once more.",
+      "why": "Everything from here on is built from this file as it is saved: it should be the right one.",
+      "look": "Passed.",
+      "show": [{"kind": "rail", "text": "rtl"}, {"kind": "tree_item", "text": "{design}.v"}, {"kind": "button", "text": "Simulate…"}],
+      "done": [{"read": "test_list", "at": [{"name": "{design}_rtl"}, -1, "passed"], "is": true, "say": "the last test failed."}],
+      "run": [{"command": "rtl_write", "arguments": {"file": "{source}", "text": "// An 8-bit counter, to start from: change it to what you want to build.\nmodule {design} (\n    input  wire       clk,     // everything happens on its rising edge\n    input  wire       rst_n,   // low: back to zero\n    input  wire       enable,  // high: count\n    output reg  [7:0] count\n);\n    always @(posedge clk)\n        if (!rst_n)      count <= 8'd0;\n        else if (enable) count <= count + 8'd1;\nendmodule\n"}},
+              {"command": "test_run", "arguments": {"name": "{design}_rtl", "level": "rtl", "top": "tb_{design}", "testbench": "{benches}", "verilog": "{sources}", "wait": false}},
+              {"command": "test_view", "arguments": {"run": "{tested}"}}]
+    },
+    {
+      "title": "Build it",
+      "do": "In `{design}.v`, press **Implement**. It takes about a minute.",
+      "why": "[[synthesis|Synthesis]] turns the Verilog into [[standard cell|standard cells]]. They are placed in rows, the clock is spread so that it reaches every [[register]] at the same moment, and the wires are drawn. Then the two checks of every chip: the design rules, and the layout against its circuit.",
+      "look": "The run's tab: each stage gets its tick in turn, and at the end it says **Clean: timing met, DRC clean, LVS matched**.",
+      "show": [{"kind": "rail", "text": "rtl"}, {"kind": "tree_item", "text": "{design}.v"}, {"kind": "button", "text": "Implement"}],
+      "done": [{"read": "flow_list", "arguments": {"design": "{design}"}, "at": [-1, "clean"], "is": true, "say": "no run of it has finished clean yet. Its tab shows how far it is."}],
+      "run": [{"command": "flow_run", "arguments": {"design": "{design}", "top": "{design}", "verilog": "{sources}", "platform": "ihp-sg13g2", "clock_period_ns": 10, "core_utilization": 10, "wait": false}},
+              {"command": "flow_view", "arguments": {"run": "{latest}"}}]
+    },
+    {
+      "title": "Look at the chip",
+      "do": "In the run's tab, press **Open layout**.",
+      "why": "This is the file a factory would print. The eight registers and the few gates that add one are some fifty cells; the rest of the rows is filled with empty ones, and the wide bars above bring the supply.",
+      "look": "Rows of cells. Zoom in with the scroll wheel until you see single transistors: the same shapes as in the inverter's layout.",
+      "show": [{"kind": "rail", "text": "implement"}, {"kind": "tree_item", "text": "run."}, {"kind": "button", "text": "Open layout"}],
+      "done": [{"read": "ui_state", "at": ["tabs"], "holds": "{design} layout", "say": "its layout is not open."}],
+      "run": [{"command": "flow_open_layout", "arguments": {"run": "{built}"}}]
+    },
+    {
+      "title": "How fast could it go?",
+      "do": "Back in the run's tab, press **Timing**, and in the tab that opens **Analyze**.",
+      "why": "Between two clock edges a signal must leave one register, pass its gates and reach the next. What is left of the period then is the [[slack]]. It is asked for at the slowest: hot, a low supply, and slow transistors.",
+      "look": "The slack is about 7 ns of the 10 ns you gave it, so this counter could run several times faster. Choose the first path to follow it gate by gate.",
+      "show": [{"kind": "rail", "text": "implement"}, {"kind": "tree_item", "text": "run."}, {"kind": "button", "text": "Timing"}, {"kind": "button", "text": "Analyze"}],
+      "done": [{"read": "timing_report", "arguments": {"run": "{built}"}, "at": ["corners", 0], "there": true, "say": "its timing has not been analyzed."}],
+      "run": [{"command": "timing_analyze", "arguments": {"run": "{built}"}},
+              {"command": "timing_view", "arguments": {"run": "{built}"}}]
+    }
+  ]
+}

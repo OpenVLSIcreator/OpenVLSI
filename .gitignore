@@ -1,0 +1,238 @@
+# ============================================
+# Build Directories
+# ============================================
+build/
+build_desktop/
+build_wasm/
+build_wasm_fresh/
+build2/
+build-*/
+build_abi_test/
+cmake-build-*/
+out/
+bin/
+lib/
+Debug/
+Release/
+x64/
+x86/
+
+# ============================================
+# CMake Artifacts
+# ============================================
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+Makefile
+*.cmake
+!CMakeLists.txt
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+_deps/
+Testing/
+CMakeUserPresets.json
+CMakeLists.txt.user
+
+# ============================================
+# IDE / Editor Settings
+# ============================================
+.vscode/
+.vs/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.vcxproj.user
+
+# ============================================
+# Local Project Exclusions
+# ============================================
+ENGINE_HANDOFF.md
+
+# ============================================
+# OS Generated Files
+# ============================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ============================================
+# Compiled Files & Executables
+# ============================================
+*.dSYM/
+*.app/
+*.exe
+*.out
+*.o
+*.obj
+*.dylib
+*.so
+*.dll
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+
+# Project-specific executables (AcuteSim)
+AcuteSim
+AcuteSim.js
+AcuteSim.wasm
+AcuteSim.html
+run_debug
+test_diff_runner
+test_regression
+test_sensitivity
+test_pdk_compliance
+test_std_cells
+verify_bjt_thermal
+test_erc_rules
+test_safe_io
+accuracy_test
+transient_test
+test_tcl_bridge
+test_ai_simulation_intelligence
+test_dependent_simulation
+test_dual_emulated
+test_emulated_f64
+test_fpu_determinism
+test_gui_logic
+test_hierarchical_sim
+test_physics_kernels
+test_power_domains
+test_simulation
+test_spatial_logic
+test_statistical_interactivity
+test_superposition
+test_pdk_manager
+test_pdk_swap
+test_introspection
+test_copilot_validate
+test_auto_harness
+test_docking_interaction
+test_verilog_export
+test_spef_export
+test_export_consistency
+test_multi_domain_power
+test_verification_harness
+test_kernel_dispatch
+test_gpu_connectivity
+test_worker_connectivity
+acutesim-worker
+test_soa_bridge
+test_mode_ladder
+
+# ============================================
+# Qt Auto-Generated Files
+# ============================================
+*_autogen/
+*.moc
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+!app/ui_*.h
+*.qrc
+.qmake.stash
+*.pro.user
+qtloader.js
+qtlogo.svg
+
+# ============================================
+# Wasm Build Artifacts
+# ============================================
+*.html
+!webapp/*.html
+*.svg
+server.pid
+worker.pid
+worker.log
+
+# ============================================
+# Python Artifacts
+# ============================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+*_pb2.py
+*_pb2_grpc.py
+
+# ============================================
+# Temporary & Log Files
+# ============================================
+*.tmp
+*.temp
+*~
+*.swp
+*.swo
+*.log
+*.bak
+
+# ============================================
+# Ninja Build System
+# ============================================
+.ninja_deps
+.ninja_log
+build.ninja
+
+# ============================================
+# Local Tools & Cache
+# ============================================
+.qt/
+.cache/
+.vscode/
+# Private local settings override (not tracked)
+.vscode/settings.local.json
+.history/
+node_modules/
+package-lock.json
+dyld_log.txt
+
+
+AI_copilot_complete_guide.txt
+test_subcircuit
+test_flow
+
+build_wasm_log.txt
+abi_test_log.txt
+serve.log
+build_verbose.log
+analytics_snapshot.html
+ACUTESIM_CODEBASE_BOOK.docx
+
+# ============================================
+# Local Frameworks (Workarounds)
+# ============================================
+libs/Frameworks/
+
+# ============================================
+# Protobuf / GRPC Generated Files
+# ============================================
+*.pb.cc
+*.pb.h
+*.grpc.pb.cc
+*.grpc.pb.h
+
+# ============================================
+# User/Agent Data
+# ============================================
+Untitled.sch
+
+# graphify code-graph output (local analysis artifact, regenerate with `graphify update .`)
+graphify-out/
+
+# Downloaded golden datasets (IBM power grid, Xyce regression) — never committed
+datasets/
+
+# written by the app when an untitled schematic is saved
+/Untitled.sch
+
+# a process kit is source, whatever its files are called
+!kits/**

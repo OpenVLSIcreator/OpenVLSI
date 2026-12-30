@@ -1,0 +1,58 @@
+{
+  "title": "IHP open silicon runs",
+  "about": "IHP's own runs for open designs on SG13G2, asked for on GitHub. Each run has a folder in the repository (March, July and October 2026 so far); IHP looks at the design, and at possible export restrictions, before it takes it.",
+  "processes": ["ihp-sg13g2"],
+  "sources": {
+    "steps": {"title": "Open-Silicon-MPW: IP development steps", "url": "https://github.com/IHP-GmbH/Open-Silicon-MPW/blob/main/IP-development-steps.md", "read": "2026-12-26"},
+    "submission": {"title": "Open-Silicon-MPW: submission process", "url": "https://github.com/IHP-GmbH/Open-Silicon-MPW/blob/main/Submission-process.md", "read": "2026-12-26"},
+    "categories": {"title": "Open-Silicon-MPW: categories, and the script that makes a name of one and four digits", "url": "https://github.com/IHP-GmbH/Open-Silicon-MPW/blob/main/IP-Categories.md", "read": "2026-12-26"},
+    "generator": {"title": "Open-Silicon-MPW: gen_structure.py, the folders and info.json it makes", "url": "https://github.com/IHP-GmbH/Open-Silicon-MPW/blob/main/gen_structure.py", "read": "2026-12-26"},
+    "precheck": {"title": "IHP Open PDK: the rules a design is refused for", "url": "https://ihp-open-pdk-docs.readthedocs.io/en/latest/verification/drc/01_precheck_drc.html", "read": "2026-12-26"},
+    "designlib": {"title": "IHP Open DesignLib (its schedule is of 2025)", "url": "https://ihp-open-designlib.readthedocs.io/en/latest/", "read": "2026-12-26"},
+    "own": {"title": "OpenVLSI's own: the shuttle does not ask for it, but a chip that fails it does not work", "url": "", "read": "2026-12-26"}
+  },
+  "refused_for": {"rules": ["Act.a", "Act.b", "AFil.c1", "TGO.f", "Gat.a", "Gat.b", "Gat.d", "GFil.d", "Cnt.a", "Cnt.b", "M1.a", "M1.b", "M2.a", "M2.b", "M3.a", "M3.b", "M4.a", "M4.b", "M5.a", "M5.b", "M1Fil.c", "M2Fil.c", "M3Fil.c", "M4Fil.c", "M5Fil.c", "V1.a", "V1.b", "V2.a", "V2.b", "V3.a", "V3.b", "V4.a", "V4.b", "TV1.a", "TV1.b", "TM1.a", "TM1.b", "TV2.a", "TV2.b", "TM2.a", "TM2.b", "TM1Fil.c", "TM2Fil.c", "Pas.a", "Pas.b", "GFil.g", "AFil.g", "AFil.g1", "AFil.g2", "AFil.g3", "M1.j", "M1.k", "M2.j", "M2.k", "M3.j", "M3.k", "M4.j", "M4.k", "M5.j", "M5.k", "M1Fil.h", "M1Fil.k", "M2Fil.h", "M2Fil.k", "M3Fil.h", "M3Fil.k", "M4Fil.h", "M4Fil.k", "M5Fil.h", "M5Fil.k", "TM1.c", "TM1.d", "TM2.c", "TM2.d", "LBE.a", "LBE.b", "LBE.b1", "LBE.c", "LBE.d", "LBE.h", "LBE.i", "Pad.m", "Padb.a", "Padb.b", "Padb.c", "Padb.f", "Padc.a", "Padc.b", "Padc.c", "Padc.f", "Seal.l", "Seal.n", "Pin.a", "Pin.b", "Pin.e", "Pin.f.M2", "Pin.f.M3", "Pin.f.M4", "Pin.f.M5", "Pin.g", "Pin.h", "forbidden.BiWind", "forbidden.PEmWind", "forbidden.BasPoly", "forbidden.DeepCo", "forbidden.PEmPoly", "forbidden.EmPoly", "forbidden.LDMOS", "forbidden.PBiWind", "forbidden.NoDRC", "forbidden.Flash", "forbidden.ColWind"], "source": "precheck"},
+  "facts": [
+    {"name": "design_type", "title": "Kind of design", "type": "choice", "choices": ["A", "D", "M", "R"], "about": "Analog, digital, mixed-signal or RF, by its letter in info.json"},
+    {"name": "process_name", "title": "Process variant", "type": "choice", "choices": ["SG13G2", "SG13CMOS"], "about": "SG13CMOS is the one without bipolar transistors"},
+    {"name": "trl", "title": "Readiness level", "type": "number", "otherwise": 0, "about": "How far the design is proven, 0 to 9, as its TRL document says"},
+    {"name": "pdk_version", "title": "PDK version", "type": "text", "about": "The commit of the IHP Open PDK it was made with"},
+    {"name": "version", "title": "Release", "type": "text", "otherwise": "v.1.0.0", "about": "The release's folder"}
+  ],
+  "requirements": [
+    {"id": "run", "check": "ask", "title": "The run you hand in to: is it open, until which day, and is there room for your area?", "where": "An issue on https://github.com/IHP-GmbH/Open-Silicon-MPW: its pages give no closing date and no area", "source": "submission"},
+    {"id": "name", "check": "top_name", "title": "One top cell, named by its category and four digits", "pattern": "^(?:BGR|CMP|OPA|OTA|LDO|VREF|CP|TSENSE|OSC|PMIC|SW|TEST|MCU|MPU|RISCV|RVSoC|MEMCTRL|DMA|SEC|CRYPTO|NOC|GPIO|TIMER|UART|SPI|I2Cdev|I2C|TPU|VGA|DSP|ADC|DAC|PLL|SDM|CDR|SERDES|MSPHY|SoC|RFID|MPC|LNA|PA|MIX|VCO|RFPLL|FSYN|RFFE|RFSW|BALUN|ANT)([0-9]{4})$", "example": "MCU4057", "source": "categories"},
+    {"id": "size", "check": "size", "title": "Below 2 mm² (preferred: larger ones when there is room)", "fits": "any", "max_area_mm2": 2, "required": false, "source": "designlib"},
+    {"id": "drc", "check": "drc", "title": "Design rules, with density", "density": true, "recommended": false, "explain": true, "note": "The deck's recommended rules are advice, and IHP's own pads break two of them.", "source": "steps"},
+    {"id": "deck", "check": "deck_has", "title": "The deck here has every rule a design is refused for", "required": false, "note": "IHP's own run, on GitHub or with the newest PDK, checks the rest.", "source": "precheck"},
+    {"id": "lvs", "check": "lvs", "title": "Layout matches schematic (LVS)", "source": "steps"},
+    {"id": "erc", "check": "erc", "title": "No electrical finding (ERC)", "source": "own"},
+    {"id": "antenna", "check": "antenna", "title": "Antenna rules", "rules": "^Ant", "required": false, "note": "Not among the rules a design is refused for.", "source": "precheck"},
+    {"id": "seal", "check": "seal_ring", "title": "Seal ring around the die", "source": "steps"},
+    {"id": "fill", "check": "fill", "title": "Fill", "source": "steps"},
+    {"id": "pads", "check": "pads", "title": "Every pad connected", "source": "own"},
+    {"id": "layers", "check": "layers", "title": "No layer the process does not have", "source": "own"},
+    {"id": "timing", "check": "timing", "title": "Timing met at every corner", "source": "own"},
+    {"id": "title", "check": "fact", "title": "Its title", "fact": "title", "source": "steps"},
+    {"id": "description", "check": "fact", "title": "What it does", "fact": "description", "source": "steps"},
+    {"id": "authors", "check": "fact", "title": "Who made it", "fact": "authors", "source": "steps"},
+    {"id": "licence", "check": "fact", "title": "An open licence", "fact": "licence", "source": "designlib"},
+    {"id": "how_to_test", "check": "fact", "title": "How to test it", "fact": "how_to_test", "source": "own"},
+    {"id": "pins", "check": "pins", "title": "What each pin is for", "source": "own"},
+    {"id": "design_type", "check": "fact", "title": "Analog, digital, mixed-signal or RF", "fact": "design_type", "source": "generator"},
+    {"id": "process_name", "check": "fact", "title": "SG13G2 or SG13CMOS", "fact": "process_name", "source": "generator"},
+    {"id": "trl_document", "check": "ask", "title": "The readiness (TRL) document in doc/, filled in from IHP's template", "where": "https://github.com/IHP-GmbH/Open-Silicon-MPW/tree/main/TRL-templates", "source": "steps"},
+    {"id": "saved", "check": "ask", "title": "The final GDS saved with the options IHP shows for KLayout", "where": "The picture fig/klayout_save.png in IHP's steps: open the package's GDS in KLayout and save it so, or ask IHP whether this one will do", "source": "steps"}
+  ],
+  "package": [
+    {"write": "gds", "to": "release/{version}/gds/{top}.gds"},
+    {"write": "cdl", "to": "release/{version}/netlist/{top}.cdl"},
+    {"write": "verilog", "to": "{top}-main/netlist/{top}.v", "optional": true},
+    {"write": "sources", "to": "{top}-main/rtl", "optional": true},
+    {"write": "reports", "to": "{top}-main/verification"},
+    {"write": "json", "to": "doc/info.json", "content": {"name": "{top}", "design_type": "{design_type}", "technology": "IHP", "unique_id": "{match}", "license": "{licence}", "trl": "{trl}", "sealring_x": "{width_um}", "sealring_y": "{height_um}", "repository": "{repository}", "pdk_version": "{pdk_version}", "process": "{process_name}", "dependencies": {}, "tools": {}, "top_cell_name": "{top}", "release": {"version": "{version}", "gds": "release/{version}/gds/{top}.gds", "netlist": "release/{version}/netlist/{top}.cdl", "doc": "release/{version}/doc"}}},
+    {"write": "text", "to": "doc/Datasheet.md", "content": ["# {title}", "", "{description}", "", "## How it works", "", "{how_it_works}", "", "## How to test it", "", "{how_to_test}", "", "## Beside the chip", "", "{external_hardware}", "", "## Pins", "", "{pins_table}", "", "## Size", "", "{width_um} x {height_um} um, on {process_name}.", "", "By {authors}. Licence: {licence}."]},
+    {"write": "text", "to": "release/{version}/ReleaseNote.md", "content": ["# {title} {version}", "", "{date}. {description}", "", "Findings of the design rules that are explained:", "", "{explained_table}"]}
+  ],
+  "hand_in": ["Put this folder in a repository of your own named IHP__{top}, with your sources beside it.", "Open an issue on https://github.com/IHP-GmbH/Open-Silicon-MPW titled \"Request for submission <run> IHP__{top}\", with the repository's address and the folder of its category.", "IHP answers there."]
+}

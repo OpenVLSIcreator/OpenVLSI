@@ -1,0 +1,26 @@
+{
+  "sg13g2-devices": {
+    "title": "The transistors of IHP's SG13G2, an open process",
+    "how": "They come from IHP's open design kit, which costs nothing.\n1. Get its folder `ihp-sg13g2` (https://github.com/IHP-GmbH/IHP-Open-PDK).\n2. In its `libs.tech/verilog-a`, run `openvaf-compile-va.sh`: it compiles the transistors' equations into `libs.tech/ngspice/osdi`. It needs the compiler OpenVAF (https://github.com/arpadbuermen/OpenVAF).\n3. Press the button (it is **File > Install PDK…** too): `root` is that folder, `osdi` its `libs.tech/ngspice/osdi/psp103.osdi`.",
+    "button": "Install PDK…",
+    "form": {"command": "pdk_install", "arguments": {"pdk": "ihp-sg13g2"}},
+    "done": [{"read": "cell_prop_get", "arguments": {"library": "sg13g2", "cell": "sg13_lv_nmos", "key": "spice"}, "there": true,
+              "say": "the workspace has no library sg13g2 whose transistors can be simulated"}]
+  },
+  "sg13g2-checks": {
+    "title": "KLayout, and the factory's rules it reads",
+    "how": "The checks of a layout run in KLayout, with the rule files of OpenROAD's flow scripts. `scripts/setup_eda_tools.sh`, which comes with OpenVLSI, installs both under `~/eda`: about 3 GB, and an hour while it builds. **Options > EDA Tools…** says what was found.",
+    "done": [{"read": "flow_tools", "at": [{"name": "klayout"}, 0, "found"], "is": true, "say": "KLayout was not found"},
+             {"read": "flow_tools", "at": [{"name": "OpenROAD-flow-scripts"}, 0, "found"], "is": true, "say": "the flow scripts, which hold the rule files, were not found"}]
+  },
+  "sg13g2-flow": {
+    "title": "The tools that turn Verilog into a chip",
+    "how": "They are Yosys, OpenROAD, KLayout and OpenROAD's flow scripts. `scripts/setup_eda_tools.sh`, which comes with OpenVLSI, installs them under `~/eda`: about 3 GB, and an hour while they build. **Options > EDA Tools…** says what was found.",
+    "done": [{"read": "flow_platforms", "at": [{"name": "ihp-sg13g2"}, 0, "usable"], "is": true, "say": "a tool of the flow, or a file of the process, is missing"}]
+  },
+  "icarus": {
+    "title": "Icarus Verilog, which runs a test",
+    "how": "In a terminal, `brew install icarus-verilog`; `scripts/setup_eda_tools.sh` brings it too.",
+    "done": [{"read": "flow_tools", "arguments": {"testing": true}, "at": [{"name": "iverilog"}, 0, "found"], "is": true, "say": "Icarus Verilog was not found"}]
+  }
+}
