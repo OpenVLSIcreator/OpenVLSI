@@ -62,6 +62,10 @@ public:
     LessonPanel* learn() const { return learn_; }
     void showJobs(const QString& job = {});  // the bottom panel's Jobs tab, one chosen when named; throws when it is not there
     QTabWidget* tabs() const { return tabs_; }
+    QTabWidget* splitTabs() const { return splitTabs_; }
+    bool isSplit() const;
+    bool moveTabToSplit(QTabWidget* from, int index);
+    void unsplit();
     Navigator* navigator() const { return design_; }
     Navigator* simulations() const { return simulate_; }
     ImplementPanel* implementPanel() const { return implement_; }
@@ -111,7 +115,9 @@ private:
     void host(QWidget* tool);
     void adopt(QWidget* tool);
     void closeTab(int index);
-    void showTabContextMenu(const QPoint& pos);
+    void closeTabIn(QTabWidget* bar, int index);
+    void showTabContextMenu(QTabWidget* bar, const QPoint& pos);
+    void wireTabCloseButton(QTabWidget* bar, int index, QWidget* tool);
     void saveLayout();
     void restoreLayout();
     bool discard_ = false;
@@ -142,6 +148,9 @@ private:
     std::unique_ptr<oadb::ProjectStore> projectStore_;
     LessonPanel* learn_ = nullptr;  // beside the work, at its right
     QTabWidget* tabs_;
+    QTabWidget* splitTabs_ = nullptr;
+    QTabWidget* activeTabs_ = nullptr;
+    QSplitter* tabSplit_ = nullptr;
     QStackedWidget* panels_;
     Navigator *design_, *simulate_;
     ImplementPanel* implement_ = nullptr;

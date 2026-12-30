@@ -121,6 +121,22 @@ NetlistView::NetlistView(Session& session, const QString& lib, const QString& ce
     }
     layout->addWidget(split, 1);
     setCentralWidget(central);
+    if (!config_ && !behaviour_) {
+        connect(table_, &QTableWidget::cellClicked, this, [this](int row, int) {
+            const auto* netItem = table_->item(row, 0);
+            if (!netItem || netItem->text().trimmed().isEmpty()) return;
+            const QString net = netItem->text().trimmed();
+            const cmd::Result r = session_.call("cross_probe", {{"library", lib_}, {"cell", cell_}, {"net", net}, {"open", false}});
+            if (r.ok) {
+                const QJsonObject o = r.value.toObject();
+                QStringList hits;
+                if (o["schematic"].toBool()) hits << "schematic";
+                if (o["layout"].toBool()) hits << "layout";
+                if (o["waveform"].toBool()) hits << "waveform";
+                if (!hits.isEmpty()) status_->setText(QString("Cross-probed parasitic net %1 in %2").arg(net, hits.join(", ")));
+            }
+        });
+    }
     connect(&session_, &Session::changed, this, [this] { refresh(); });
     connect(static_cast<ThemeNotifier*>(Theme::notifier()), &ThemeNotifier::changed, this, [this] { refresh(); });
     refresh();

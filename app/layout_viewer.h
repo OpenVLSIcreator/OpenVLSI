@@ -179,6 +179,9 @@ public:
     // The net at a point (database units), lit up; with to, the way from one point to the other. "" metal: the highest one shown there
     QJsonObject markNet(oadb::Point at, QString metal = {}, std::optional<oadb::Point> to = {}, const QString& toMetal = {});
     void clearMarks();
+    int highlightNetByName(const QString& net, bool zoom = true);
+    bool highlightInstanceByName(const QString& inst, bool zoom = true);
+    void crossProbeSelection();
     bool goBack();
     void fitSelection();
     PropertyPanel* panel() const { return panel_; }

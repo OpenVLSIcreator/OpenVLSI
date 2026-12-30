@@ -138,8 +138,11 @@ QString crumbOf(QWidget* tool) {
 template <class T>
 T* findOpenTool(const Shell& shell) {
     if (auto* cur = qobject_cast<T*>(shell.current())) return cur;
-    for (int k = 0; k < shell.tabs()->count(); ++k)
-        if (auto* hit = qobject_cast<T*>(shell.tabs()->widget(k))) return hit;
+    for (QTabWidget* tw : {shell.tabs(), shell.splitTabs()}) {
+        if (!tw) continue;
+        for (int k = 0; k < tw->count(); ++k)
+            if (auto* hit = qobject_cast<T*>(tw->widget(k))) return hit;
+    }
     return nullptr;
 }
 
@@ -384,15 +387,28 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     test_ = new TestPanel(session_, {[this](const QString& run) { session_.call(run.startsWith("patterns:") ? "dft_view" : "test_view", {{"run", run.section(':', -1)}}); }, [this] { runForm("test_shmoo", {}); }}, panels_);
     panels_->addWidget(test_);
 
-    tabs_ = new QTabWidget(this);
-    tabs_->setDocumentMode(true);
-    tabs_->setTabsClosable(true);
-    tabs_->setMovable(true);
-    tabs_->setElideMode(Qt::ElideMiddle);
-    tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
-    tabs_->tabBar()->installEventFilter(this);
-    connect(tabs_, &QTabWidget::tabCloseRequested, this, &Shell::closeTab);
-    connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, &Shell::showTabContextMenu);
+    auto configureTabWidget = [this](QTabWidget* tw) {
+        tw->setDocumentMode(true);
+        tw->setTabsClosable(true);
+        tw->setMovable(true);
+        tw->setElideMode(Qt::ElideMiddle);
+        tw->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+        tw->tabBar()->installEventFilter(this);
+        connect(tw, &QTabWidget::tabCloseRequested, this, [this, tw](int idx) { closeTabIn(tw, idx); });
+        connect(tw->tabBar(), &QWidget::customContextMenuRequested, this, [this, tw](const QPoint& pos) { showTabContextMenu(tw, pos); });
+    };
+    tabSplit_ = new QSplitter(Qt::Horizontal, this);
+    tabSplit_->setChildrenCollapsible(false);
+    tabs_ = new QTabWidget(tabSplit_);
+    configureTabWidget(tabs_);
+    splitTabs_ = new QTabWidget(tabSplit_);
+    configureTabWidget(splitTabs_);
+    splitTabs_->hide();
+    activeTabs_ = tabs_;
+    tabSplit_->addWidget(tabs_);
+    tabSplit_->addWidget(splitTabs_);
+    tabSplit_->setStretchFactor(0, 1);
+    tabSplit_->setStretchFactor(1, 1);
 
     // The start page: where a session begins, with quick actions, recent views, and in-app onboarding
     auto* startScroll = new QScrollArea(tabs_);
@@ -443,7 +459,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     tabs_->tabBar()->setTabButton(0, QTabBar::LeftSide, nullptr);
 
     inner_ = new QSplitter(Qt::Vertical, this);
-    inner_->addWidget(tabs_);
+    inner_->addWidget(tabSplit_);
     // Below: what was run, what is running, and the cross-view work list
     bottom_ = new QTabWidget(this);
     bottom_->setDocumentMode(true);
@@ -612,7 +628,10 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     fileMenu_->addAction("Edit Process Kit…", this, [this] { runForm("kit_view"); });
     fileMenu_->addAction("Check Process Kit…", this, [this] { runForm("kit_check"); });
     fileMenu_->addSeparator();
-    fileMenu_->addAction("Close Tab", QKeySequence::Close, this, [this] { closeTab(tabs_->currentIndex()); });
+    fileMenu_->addAction("Close Tab", QKeySequence::Close, this, [this] {
+        QTabWidget* tw = activeTabs_ ? activeTabs_ : tabs_;
+        closeTabIn(tw, tw->currentIndex());
+    });
     fileMenu_->addAction("Quit", QKeySequence::Quit, qApp, &QApplication::quit);
     toolsMenu_ = new QMenu("&Tools", this);
     toolsMenu_->addAction("Library Manager", this, [this] { showLibraryManager(); });
@@ -766,6 +785,11 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     viewMenu_->addAction("Previous Tab", QKeySequence("Ctrl+["), this, [this] {
         if (tabs_->count() > 1) tabs_->setCurrentIndex((tabs_->currentIndex() + tabs_->count() - 1) % tabs_->count());
     });
+    viewMenu_->addAction("Move Tab to Other Split", QKeySequence("Ctrl+\\"), this, [this] {
+        QTabWidget* tw = activeTabs_ ? activeTabs_ : tabs_;
+        moveTabToSplit(tw, tw->currentIndex());
+    });
+    viewMenu_->addAction("Unsplit", this, [this] { unsplit(); });
     viewMenu_->addAction("Reset Layout", this, [this] { resetLayout(); });
     viewMenu_->addSeparator();
     for (int k = 0; k < (int)kStageNames.size(); ++k) {
@@ -823,6 +847,34 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                          [this](cmd::Context&, const QJsonObject&) {
                              resetLayout();
                              return QJsonValue(true);
+                         },
+                         true});
+    session_.addCommand({"ui_split_view", "Moves an open tab into the side-by-side split pane (or back to the primary pane, or unsplits all tabs) so Schematic, Layout, and Waveforms can be viewed together.",
+                         cmd::object({}, {{"tab", cmd::param("string", "tab title (substring match) or 0-based index; default active tab")},
+                                          {"side", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"right", "left", "unsplit"}}, {"description", "target split pane: right, left, or unsplit (default right)"}}}}),
+                         [this](cmd::Context&, const QJsonObject& a) {
+                             const QString side = a.value("side").toString("right");
+                             if (side == "unsplit") {
+                                 unsplit();
+                                 return QJsonValue(QJsonObject{{"split", false}, {"left_tabs", tabs_->count()}, {"right_tabs", splitTabs_->count()}});
+                             }
+                             QTabWidget* src = side == "left" ? splitTabs_ : tabs_;
+                             int idx = src->currentIndex();
+                             if (a.contains("tab")) {
+                                 const QString q = a["tab"].toString();
+                                 bool okInt = false;
+                                 const int asInt = q.toInt(&okInt);
+                                 if (okInt && asInt >= 0 && asInt < src->count()) {
+                                     idx = asInt;
+                                 } else {
+                                     idx = -1;
+                                     for (int k = 0; k < src->count(); ++k)
+                                         if (src->tabText(k).contains(q, Qt::CaseInsensitive)) { idx = k; break; }
+                                 }
+                             }
+                             if (idx < 0 || !moveTabToSplit(src, idx))
+                                 throw std::runtime_error("cannot move that tab to the " + side.toStdString() + " split");
+                             return QJsonValue(QJsonObject{{"split", isSplit()}, {"left_tabs", tabs_->count()}, {"right_tabs", splitTabs_->count()}});
                          },
                          true});
     addUiCommands(session_, *this);
@@ -884,7 +936,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                        {"Install Kit Devices…", "kit_install"}, {"New Process Kit…", "kit_create"}, {"Edit Process Kit…", "kit_view"}, {"Check Process Kit…", "kit_check"},
                        {"Close Tab", "ui_tab_close"}, {"Quit", "ui_quit"}, {"Command Palette", "api_list"}, {"Command Window", "ui_console"}, {"Jobs", "ui_jobs"}, {"Tcl Console", "console_open"}, {"Python Console", "console_open"}, {"Run DRC…", "verify_drc"},
                        {"Run LVS…", "verify_lvs"}, {"Ship It…", "ship_view"}, {"Netlist as Verilog…", "netlist_verilog"}, {"Characterize Cell…", "lib_characterize"}, {"Characterize Variation…", "lib_variation"}, {"EDA Tools…", "ui_help"}, {"Keyboard Shortcuts…", "ui_shortcuts"},
-                       {"Welcome & Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Reset Layout", "ui_layout_reset"}, {"Design", "ui_stage"},
+                       {"Welcome & Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Move Tab to Other Split", "ui_split_view"}, {"Unsplit", "ui_split_view"}, {"Reset Layout", "ui_layout_reset"}, {"Design", "ui_stage"},
                        {"RTL", "ui_stage"}, {"Simulate", "ui_stage"}, {"Implement", "ui_stage"}, {"Verify", "ui_stage"}, {"Test", "ui_stage"}, {"Library Manager", "ui_library_manager"},
                        {"Match the system", "ui_theme"}, {"Light", "ui_theme"}, {"Dark", "ui_theme"}});
     // A document in a tab of its own (the guide, the command reference, ...): one tab a title, shown again when asked again
@@ -1085,12 +1137,17 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         refreshStart();
     });
 
-    connect(tabs_, &QTabWidget::currentChanged, this, [this] {
-        if (QWidget* tool = tabs_->currentWidget()) tool->setFocus(Qt::TabFocusReason);  // its keys work at once, without a click first
+    auto onTabChanged = [this](QTabWidget* tw) {
+        activeTabs_ = tw;
+        if (QWidget* tool = tw->currentWidget()) tool->setFocus(Qt::TabFocusReason);  // its keys work at once, without a click first
         rebuildMenus();
         updateCrumb();
         if (auto* m = qobject_cast<QMainWindow*>(current()); m && m->centralWidget()) m->centralWidget()->setFocus();
-    });
+    };
+    connect(tabs_, &QTabWidget::currentChanged, this, [onTabChanged, this] { onTabChanged(tabs_); });
+    connect(splitTabs_, &QTabWidget::currentChanged, this, [onTabChanged, this] { if (splitTabs_->count() > 0) onTabChanged(splitTabs_); });
+    connect(tabs_, &QTabWidget::tabBarClicked, this, [onTabChanged, this] { onTabChanged(tabs_); });
+    connect(splitTabs_, &QTabWidget::tabBarClicked, this, [onTabChanged, this] { if (splitTabs_->count() > 0) onTabChanged(splitTabs_); });
     setWindowTitle("OpenVLSI");
     startWorkspace_->setText(session_.workspaceFile());
     // Qt's offscreen plugin reports a dummy 800x800 screen, narrower than the layout menus and waveform docks; size as a desktop.
@@ -1138,11 +1195,19 @@ void Shell::showViewSettings(const QString& canvas) {
     viewSettingsDialog_->activateWindow();
 }
 
-QWidget* Shell::current() const { return tabs_->currentWidget() == start_ ? nullptr : tabs_->currentWidget(); }
+QWidget* Shell::current() const {
+    QTabWidget* tw = (activeTabs_ && activeTabs_->count() > 0 && !activeTabs_->isHidden()) ? activeTabs_ : tabs_;
+    QWidget* w = tw->currentWidget();
+    return w == start_ ? nullptr : w;
+}
+
+bool Shell::isSplit() const { return splitTabs_ && !splitTabs_->isHidden() && splitTabs_->count() > 0; }
 
 QStringList Shell::tabTitles() const {
     QStringList out;
     for (int k = 0; k < tabs_->count(); ++k) out << tabs_->tabText(k);
+    if (splitTabs_)
+        for (int k = 0; k < splitTabs_->count(); ++k) out << splitTabs_->tabText(k);
     return out;
 }
 
@@ -1166,11 +1231,29 @@ void Shell::adopt(QWidget* tool) {
     }
 }
 
+void Shell::wireTabCloseButton(QTabWidget* bar, int index, QWidget* tool) {
+    auto* close = new QToolButton(bar->tabBar());
+    close->setObjectName("tabClose");
+    close->setIcon(icons::get("close"));
+    close->setIconSize({12, 12});
+    close->setToolTip("Close this tab");
+    close->setAccessibleName("Close " + tabTitle(tool));
+    connect(close, &QToolButton::clicked, this, [this, bar, tool] { closeTabIn(bar, bar->indexOf(tool)); });
+    bar->tabBar()->setTabButton(index, QTabBar::RightSide, close);
+}
+
 void Shell::host(QWidget* tool) {
-    const int at = tabs_->indexOf(tool);
-    if (at >= 0) {
+    if (const int at = tabs_->indexOf(tool); at >= 0) {
+        activeTabs_ = tabs_;
         tabs_->setCurrentIndex(at);
         return;
+    }
+    if (splitTabs_) {
+        if (const int at = splitTabs_->indexOf(tool); at >= 0) {
+            activeTabs_ = splitTabs_;
+            splitTabs_->setCurrentIndex(at);
+            return;
+        }
     }
     if (qobject_cast<LibraryManager*>(tool)) {  // a floating palette of its own
         tool->show();
@@ -1181,14 +1264,8 @@ void Shell::host(QWidget* tool) {
     tool->setProperty("glyph", iconOf(tool));
     const int index = tabs_->addTab(tool, icons::get(iconOf(tool)), tabTitle(tool));
     tabs_->setTabToolTip(index, crumbOf(tool));
-    auto* close = new QToolButton(tabs_->tabBar());
-    close->setObjectName("tabClose");
-    close->setIcon(icons::get("close"));
-    close->setIconSize({12, 12});
-    close->setToolTip("Close this tab");
-    close->setAccessibleName("Close " + tabTitle(tool));
-    connect(close, &QToolButton::clicked, this, [this, tool] { closeTab(tabs_->indexOf(tool)); });
-    tabs_->tabBar()->setTabButton(index, QTabBar::RightSide, close);
+    wireTabCloseButton(tabs_, index, tool);
+    activeTabs_ = tabs_;
     tabs_->setCurrentIndex(index);
     if (qobject_cast<FlowRunView*>(tool) || qobject_cast<ExploreView*>(tool) || qobject_cast<FloorplanView*>(tool)) showStage(stageIndex("implement"));
     if (qobject_cast<FormalView*>(tool)) showStage(stageIndex("verify"));
@@ -1221,50 +1298,108 @@ bool Shell::mayClose(QWidget* tool) {
     return answer != QMessageBox::Cancel;
 }
 
-void Shell::closeTab(int index) {
-    QWidget* w = tabs_->widget(index);
+void Shell::closeTab(int index) { closeTabIn(tabs_, index); }
+
+void Shell::closeTabIn(QTabWidget* bar, int index) {
+    if (!bar) return;
+    QWidget* w = bar->widget(index);
     if (!w || w == start_ || !mayClose(w)) return;
-    tabs_->removeTab(index);
+    bar->removeTab(index);
     w->deleteLater();
+    if (bar == splitTabs_ && splitTabs_->count() == 0) {
+        splitTabs_->hide();
+        activeTabs_ = tabs_;
+        rebuildMenus();
+        updateCrumb();
+    }
 }
 
-void Shell::showTabContextMenu(const QPoint& pos) {
-    const int idx = tabs_->tabBar()->tabAt(pos);
+bool Shell::moveTabToSplit(QTabWidget* from, int index) {
+    if (!from || !splitTabs_) return false;
+    QWidget* w = from->widget(index);
+    if (!w || w == start_) return false;
+    QTabWidget* to = (from == tabs_) ? splitTabs_ : tabs_;
+    const QIcon ic = from->tabIcon(index);
+    const QString title = from->tabText(index);
+    const QString tip = from->tabToolTip(index);
+    from->removeTab(index);
+    const int newIdx = to->addTab(w, ic, title);
+    to->setTabToolTip(newIdx, tip);
+    wireTabCloseButton(to, newIdx, w);
+    if (to == splitTabs_) {
+        const bool wasHidden = splitTabs_->isHidden();
+        splitTabs_->show();
+        if (wasHidden && tabSplit_) {
+            const int total = std::max(800, tabSplit_->width());
+            tabSplit_->setSizes({total / 2, total / 2});
+        }
+    } else if (splitTabs_->count() == 0) {
+        splitTabs_->hide();
+    }
+    activeTabs_ = to;
+    to->setCurrentIndex(newIdx);
+    rebuildMenus();
+    updateCrumb();
+    return true;
+}
+
+void Shell::unsplit() {
+    if (!splitTabs_) return;
+    while (splitTabs_->count() > 0) moveTabToSplit(splitTabs_, 0);
+    splitTabs_->hide();
+    activeTabs_ = tabs_;
+    rebuildMenus();
+    updateCrumb();
+}
+
+void Shell::showTabContextMenu(QTabWidget* bar, const QPoint& pos) {
+    if (!bar) return;
+    const int idx = bar->tabBar()->tabAt(pos);
     if (idx < 0) return;
+    const bool isStart = bar->widget(idx) == start_;
     QMenu menu(this);
-    QAction* closeOne = menu.addAction("Close Tab", this, [this, idx] { closeTab(idx); });
-    closeOne->setEnabled(idx > 0);
-    QAction* closeOthers = menu.addAction("Close Other Tabs", this, [this, idx] {
-        for (int k = tabs_->count() - 1; k > 0; --k)
-            if (k != idx) closeTab(k);
+    if (!isStart) {
+        menu.addAction(bar == tabs_ ? "Move to Right Split" : "Move to Left Split", this, [this, bar, idx] { moveTabToSplit(bar, idx); });
+        if (isSplit()) menu.addAction("Unsplit", this, [this] { unsplit(); });
+        menu.addSeparator();
+    }
+    QAction* closeOne = menu.addAction("Close Tab", this, [this, bar, idx] { closeTabIn(bar, idx); });
+    closeOne->setEnabled(!isStart);
+    const int minClose = bar == tabs_ ? 1 : 0;
+    QAction* closeOthers = menu.addAction("Close Other Tabs", this, [this, bar, idx, minClose] {
+        for (int k = bar->count() - 1; k >= minClose; --k)
+            if (k != idx) closeTabIn(bar, k);
     });
-    closeOthers->setEnabled(tabs_->count() > (idx > 0 ? 2 : 1));
-    QAction* closeRight = menu.addAction("Close Tabs to the Right", this, [this, idx] {
-        for (int k = tabs_->count() - 1; k > idx; --k) closeTab(k);
+    closeOthers->setEnabled(bar->count() > (isStart ? 1 : minClose + 1));
+    QAction* closeRight = menu.addAction("Close Tabs to the Right", this, [this, bar, idx] {
+        for (int k = bar->count() - 1; k > idx; --k) closeTabIn(bar, k);
     });
-    closeRight->setEnabled(idx + 1 < tabs_->count());
-    QAction* closeAll = menu.addAction("Close All Tabs", this, [this] {
-        for (int k = tabs_->count() - 1; k > 0; --k) closeTab(k);
+    closeRight->setEnabled(idx + 1 < bar->count());
+    QAction* closeAll = menu.addAction("Close All Tabs", this, [this, bar, minClose] {
+        for (int k = bar->count() - 1; k >= minClose; --k) closeTabIn(bar, k);
     });
-    closeAll->setEnabled(tabs_->count() > 1);
-    const QString crumb = idx > 0 ? crumbOf(tabs_->widget(idx)) : session_.workspaceFile();
+    closeAll->setEnabled(bar->count() > minClose);
+    const QString crumb = !isStart ? crumbOf(bar->widget(idx)) : session_.workspaceFile();
     if (!crumb.isEmpty()) {
         menu.addSeparator();
         menu.addAction("Copy Path", this, [crumb] {
             if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(crumb);
         });
     }
-    menu.exec(tabs_->tabBar()->mapToGlobal(pos));
+    menu.exec(bar->tabBar()->mapToGlobal(pos));
 }
 
 bool Shell::eventFilter(QObject* obj, QEvent* event) {
-    if (obj == tabs_->tabBar() && event->type() == QEvent::MouseButtonRelease) {
-        auto* me = static_cast<QMouseEvent*>(event);
-        if (me->button() == Qt::MiddleButton) {
-            const int idx = tabs_->tabBar()->tabAt(me->pos());
-            if (idx > 0) {
-                closeTab(idx);
-                return true;
+    for (QTabWidget* bar : {tabs_, splitTabs_}) {
+        if (!bar || obj != bar->tabBar()) continue;
+        if (event->type() == QEvent::MouseButtonRelease) {
+            auto* me = static_cast<QMouseEvent*>(event);
+            if (me->button() == Qt::MiddleButton) {
+                const int idx = bar->tabBar()->tabAt(me->pos());
+                if (idx >= 0 && bar->widget(idx) != start_) {
+                    closeTabIn(bar, idx);
+                    return true;
+                }
             }
         }
     }
@@ -1292,6 +1427,7 @@ void Shell::restoreLayout() {
 }
 
 void Shell::resetLayout() {
+    unsplit();
     if (panels_) panels_->show();
     if (learn_) learn_->hide();
     showConsole(true);
@@ -1651,6 +1787,8 @@ CommandPalette* Shell::newPalette() {
     entries.push_back(CommandPalette::Entry::setting("Toggle Command Window", "Show or hide the bottom Commands, Jobs, and Work List panel", [this] { session_.call("ui_console", {{"visible", !consoleVisible()}}); }));
     entries.push_back(CommandPalette::Entry::setting("View Settings", "Configure visibility, selectability, colour, brightness, and hierarchy levels", [this] { session_.call("view_settings_show"); }));
     entries.push_back(CommandPalette::Entry::setting("Reset Layout", "Restore default side panel, tab area, and command window proportions", [this] { session_.call("ui_layout_reset"); }));
+    entries.push_back(CommandPalette::Entry::setting("Split View Right", "Move the current tab to a side-by-side split pane for cross-probing", [this] { session_.call("ui_split_view", {{"side", "right"}}); }));
+    entries.push_back(CommandPalette::Entry::setting("Unsplit View", "Merge side-by-side split tabs back into one tab bar", [this] { session_.call("ui_split_view", {{"side", "unsplit"}}); }));
     return new CommandPalette(std::move(entries), this);
 }
 
@@ -1663,8 +1801,11 @@ void Shell::openPalette() {
 }
 
 void Shell::closeEvent(QCloseEvent* e) {
-    for (int k = 0; k < tabs_->count(); ++k)
-        if (!mayClose(tabs_->widget(k))) return e->ignore();
+    for (QTabWidget* tw : {tabs_, splitTabs_}) {
+        if (!tw) continue;
+        for (int k = 0; k < tw->count(); ++k)
+            if (!mayClose(tw->widget(k))) return e->ignore();
+    }
     saveLayout();
     QMainWindow::closeEvent(e);
     qApp->quit();

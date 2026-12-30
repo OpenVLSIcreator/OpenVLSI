@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
         check(stObj.value("shuttles").toArray().size() >= 4, "built-in shuttle specs listed");
 
         const cmd::Result list = call("starter_list");
-        check(list.ok && list.value.toArray().size() == 3, "starter_list returns 3 built-in starter projects");
+        check(list.ok && list.value.toArray().size() == 4, "starter_list returns 4 built-in starter projects");
 
         // 2. Every button on the Start tab / OnboardingWidget has a valid api property
         auto* ob = shell.findChild<app::OnboardingWidget*>();
@@ -62,7 +62,25 @@ int main(int argc, char** argv) {
         const cmd::Result d2 = call("ui_onboarding", {{"show_banner", true}});
         check(d2.ok && ob && !ob->bannerDismissed(), "ui_onboarding restores welcome banner");
 
-        // 4. Starter 1: Analog RC Low-Pass Filter + live TreeSPICE .ac + .tran simulation
+        // 4. Starter 0: Closed-Loop Miller Op-Amp (Pre vs Post-PEX + Side-by-Side Split View + 3-Way Cross-Probe)
+        const cmd::Result s0 = call("starter_open", {{"starter", "analog_pex_crossprobe"}});
+        const QJsonObject s0o = s0.value.toObject();
+        const QJsonObject erc0 = s0o.value("erc").toObject();
+        check(s0.ok && s0o.value("library").toString() == "starter_pex" && erc0.value("errors").toArray().isEmpty(),
+              "analog_pex_crossprobe creates ERC-clean Miller op-amp schematic, layout, and extracted PEX view");
+        check(!s0o.value("simulation").toObject().value("run").toString().isEmpty() &&
+                  !s0o.value("post_pex_simulation").toObject().value("run").toString().isEmpty(),
+              "analog_pex_crossprobe runs both Pre-layout and Post-PEX TreeSPICE .ac simulations");
+        call("editor_open", {{"library", "starter_pex"}, {"cell", "miller_amp"}, {"view", "schematic"}});
+        call("editor_open", {{"library", "starter_pex"}, {"cell", "miller_amp"}, {"view", "layout"}});
+        const cmd::Result sp = call("ui_split_view", {{"tab", "miller_amp layout"}, {"side", "right"}});
+        check(sp.ok && sp.value.toObject().value("split").toBool(), "ui_split_view places layout beside schematic");
+        const cmd::Result xp = call("cross_probe", {{"library", "starter_pex"}, {"cell", "miller_amp"}, {"net", "vout"}});
+        check(xp.ok && xp.value.toObject().value("schematic").toBool() && xp.value.toObject().value("layout").toBool(),
+              "cross_probe highlights vout simultaneously in Schematic and Layout");
+        call("ui_split_view", {{"side", "unsplit"}});
+
+        // 4b. Starter 1: Analog RC Low-Pass Filter + live TreeSPICE .ac + .tran simulation
         const cmd::Result s1 = call("starter_open", {{"starter", "analog_rc_bench"}});
         const QJsonObject s1o = s1.value.toObject();
         const QJsonObject erc = s1o.value("erc").toObject();

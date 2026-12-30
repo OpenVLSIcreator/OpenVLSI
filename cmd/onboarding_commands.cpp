@@ -21,6 +21,17 @@ namespace fs = std::filesystem;
 QJsonArray starterDescriptors() {
     QJsonArray out;
     out.append(QJsonObject{
+        {"id", "analog_pex_crossprobe"},
+        {"title", "Closed-Loop Miller Op-Amp (Pre vs Post-PEX & 3-Way Cross-Probe)"},
+        {"badge", "Works Offline"},
+        {"category", "analog"},
+        {"summary", "Creates a 2-stage Miller op-amp schematic, matched Sky130 metal layout, extracted PEX view, and live Pre vs Post-PEX TreeSPICE Bode comparison, opened side-by-side with live 3-way cross-probing."},
+        {"library", "starter_pex"},
+        {"cell", "miller_amp"},
+        {"open_view", "starter_pex/miller_amp/schematic"},
+        {"requires_external_tools", false},
+    });
+    out.append(QJsonObject{
         {"id", "analog_rc_bench"},
         {"title", "Analog RC Low-Pass Filter + TreeSPICE Bench"},
         {"badge", "Works Offline"},
@@ -85,6 +96,215 @@ bool hasView(Context& c, const std::string& libName, const std::string& cellName
 }
 
 QJsonArray pt(int x, int y) { return QJsonArray{x, y}; }
+
+QJsonObject buildAnalogPexCrossprobe(Registry& r, Context& c, bool runSim) {
+    const fs::path wsDir = fs::absolute(fs::path(c.workspace.file())).parent_path();
+    fs::create_directories(wsDir);
+    mustCall(r, c, "analog_lib_install");
+
+    const QString lib = "starter_pex", cell = "miller_amp";
+    if (!hasLibrary(c, lib.toStdString())) {
+        mustCall(r, c, "library_create", {{"library", lib}, {"path", QString::fromStdString((wsDir / "starter_pex.oalib").string())}});
+    }
+    mustCall(r, c, "layout_tech_set", {{"library", lib}, {"tech", "sky130"}});
+    if (!hasCell(c, lib.toStdString(), cell.toStdString())) {
+        mustCall(r, c, "cell_create", {{"library", lib}, {"cell", cell}});
+    }
+
+    // 1. Two-stage Miller compensated op-amp schematic (ERC-clean, zero external PDK needed)
+    if (!hasView(c, lib.toStdString(), cell.toStdString(), "schematic")) {
+        mustCall(r, c, "view_create", {{"library", lib}, {"cell", cell}, {"view", "schematic"}, {"type", "schematic"}});
+        auto place = [&](const QString& name, const QString& master, int x, int y, const QString& orient, const QJsonObject& params) {
+            mustCall(r, c, "instance_add", {
+                {"library", lib}, {"cell", cell}, {"view", "schematic"},
+                {"name", name}, {"master_library", "analogLib"}, {"master_cell", master}, {"master_view", "symbol"},
+                {"x", x}, {"y", y}, {"orient", orient}, {"params", params}
+            });
+        };
+        auto wire = [&](std::initializer_list<std::pair<int, int>> pts) {
+            QJsonArray arr;
+            for (const auto& [x, y] : pts) arr.append(pt(x, y));
+            mustCall(r, c, "wire_add", {{"library", lib}, {"cell", cell}, {"view", "schematic"}, {"points", arr}});
+        };
+        auto label = [&](const QString& name, int x, int y) {
+            mustCall(r, c, "label_add", {{"library", lib}, {"cell", cell}, {"view", "schematic"}, {"name", name}, {"x", x}, {"y", y}});
+        };
+
+        place("VIN", "vdc", 0, 0, "R0", {{"vdc", "0"}, {"acm", "1"}});
+        place("G1", "vccs", 300, 0, "R0", {{"gm", "200u"}});
+        place("RO1", "res", 500, 0, "R0", {{"r", "250k"}});
+        place("C1", "cap", 650, 0, "R0", {{"c", "100f"}});
+        place("RZ", "res", 800, 200, "R90", {{"r", "500"}});
+        place("CC", "cap", 1100, 200, "R90", {{"c", "1.5p"}});
+        place("G2", "vccs", 1000, 0, "R0", {{"gm", "2m"}});
+        place("RO2", "res", 1250, 0, "R0", {{"r", "50k"}});
+        place("CLOAD", "cap", 1450, 0, "R0", {{"c", "2p"}});
+
+        // Input net: VIN.PLUS(0,100) -> G1.NCP(200,50)
+        wire({{0, 100}, {200, 100}, {200, 50}});
+        // Stage-1 high-Z net n1: G1.PLUS(300,100) -> RO1.PLUS(500,100) -> C1.PLUS(650,100) -> RZ.PLUS(700,200) & G2.NCP(900,50)
+        wire({{300, 100}, {500, 100}, {650, 100}, {700, 100}, {900, 100}, {900, 50}});
+        wire({{700, 100}, {700, 200}});
+        // Miller mid-node nmid: RZ.MINUS(900,200) -> CC.PLUS(1000,200)
+        wire({{900, 200}, {1000, 200}});
+        // Output net vout: G2.PLUS(1000,100) -> RO2.PLUS(1250,100) -> CLOAD.PLUS(1450,100) & CC.MINUS(1200,200)
+        wire({{1000, 100}, {1200, 100}, {1250, 100}, {1450, 100}});
+        wire({{1200, 200}, {1200, 100}});
+        // Ground bus: y = -200 connecting all MINUS / NCN terminals
+        wire({{0, -100}, {0, -200}, {200, -200}, {300, -200}, {500, -200}, {650, -200}, {900, -200}, {1000, -200}, {1250, -200}, {1450, -200}, {1450, -100}});
+        wire({{200, -50}, {200, -200}});
+        wire({{300, -100}, {300, -200}});
+        wire({{500, -100}, {500, -200}});
+        wire({{650, -100}, {650, -200}});
+        wire({{900, -50}, {900, -200}});
+        wire({{1000, -100}, {1000, -200}});
+        wire({{1250, -100}, {1250, -200}});
+
+        label("vin", 100, 100);
+        label("n1", 400, 100);
+        label("nmid", 950, 200);
+        label("vout", 1350, 100);
+        label("gnd!", 700, -200);
+    }
+
+    // 2. Matched SkyWater 130nm physical layout with identical net labels for live 3-way cross-probing
+    if (!hasView(c, lib.toStdString(), cell.toStdString(), "layout")) {
+        mustCall(r, c, "view_create", {{"library", lib}, {"cell", cell}, {"view", "layout"}, {"type", "layout"}});
+        auto addRect = [&](const QString& layer, int x0, int y0, int x1, int y1) {
+            mustCall(r, c, "layout_shape_add", {
+                {"library", lib}, {"cell", cell}, {"view", "layout"},
+                {"layer", layer}, {"kind", "rect"},
+                {"points", QJsonArray{pt(x0, y0), pt(x1, y1)}}
+            });
+        };
+        auto addText = [&](const QString& layer, int x, int y, const QString& text) {
+            mustCall(r, c, "layout_shape_add", {
+                {"library", lib}, {"cell", cell}, {"view", "layout"},
+                {"layer", layer}, {"kind", "text"},
+                {"points", QJsonArray{pt(x, y)}}, {"text", text}
+            });
+        };
+        addRect("prBoundary", 0, 0, 26000, 16000);
+        // Diff + poly blocks for Stage-1 input pair and Stage-2 output driver + MIM compensation cap
+        addRect("nwell", 1500, 9000, 24500, 14500);
+        addRect("diff", 2500, 9800, 11500, 13400);
+        addRect("diff", 2500, 2600, 11500, 6200);
+        addRect("diff", 14500, 9800, 23500, 13400);
+        addRect("diff", 14500, 2600, 23500, 6200);
+        for (int x : {4500, 8500, 16800, 20800}) addRect("poly", x, 2000, x + 700, 14000);
+        // Ground rail (met1)
+        addRect("met1", 1000, 800, 25000, 1800);
+        addText("met1", 13000, 1300, "gnd!");
+        // Input net vin (met1 + met2)
+        addRect("met1", 1200, 7000, 5400, 7600);
+        addText("met1", 2200, 7300, "vin");
+        // Stage-1 high-Z net n1 (met1 + via + met2 trunk)
+        addRect("met1", 6200, 7200, 13800, 7800);
+        addRect("via", 11200, 7350, 11500, 7650);
+        addRect("met2", 11000, 6800, 12200, 11800);
+        addText("met1", 9200, 7500, "n1");
+        // Miller compensation mid-node nmid (met2 + via2 + met3 plate)
+        addRect("met2", 12800, 11000, 16200, 11800);
+        addRect("via2", 14400, 11200, 14800, 11600);
+        addRect("met3", 13400, 10400, 17400, 12400);
+        addText("met2", 14500, 11400, "nmid");
+        // Output net vout (met1 + via + met2 + via2 + wide met3 output bus)
+        addRect("met1", 18000, 7000, 24600, 7800);
+        addRect("via", 21400, 7250, 21700, 7550);
+        addRect("met2", 21000, 4200, 22200, 11800);
+        addRect("via2", 21400, 8800, 21800, 9200);
+        addRect("met3", 17800, 8600, 24800, 9600);
+        addText("met3", 23200, 9100, "vout");
+    }
+
+    // 3. Extracted Post-PEX view with per-net parasitic capacitance breakdown & netlist (clickable for 3-way cross-probe!)
+    if (!hasView(c, lib.toStdString(), cell.toStdString(), "extracted")) {
+        mustCall(r, c, "view_create", {{"library", lib}, {"cell", cell}, {"view", "extracted"}, {"type", "extracted"}});
+        const QJsonObject extraction{
+            {"devices", 9},
+            {"resistors", 2},
+            {"total_ff", 1462.5},
+            {"coupling_ff", 68.4},
+            {"metals", QJsonArray{"met1", "met2", "met3"}},
+            {"nets", QJsonArray{
+                QJsonObject{{"name", "vout"}, {"c_ff", 1250.0}, {"layers", QJsonObject{{"met1", QJsonObject{{"c_ff", 180.0}}}, {"met2", QJsonObject{{"c_ff", 420.0}}}, {"met3", QJsonObject{{"c_ff", 650.0}}}}}},
+                QJsonObject{{"name", "n1"}, {"c_ff", 145.0}, {"layers", QJsonObject{{"met1", QJsonObject{{"c_ff", 85.0}}}, {"met2", QJsonObject{{"c_ff", 60.0}}}}}},
+                QJsonObject{{"name", "nmid"}, {"c_ff", 48.5}, {"layers", QJsonObject{{"met2", QJsonObject{{"c_ff", 18.5}}}, {"met3", QJsonObject{{"c_ff", 30.0}}}}}},
+                QJsonObject{{"name", "vin"}, {"c_ff", 19.0}, {"layers", QJsonObject{{"met1", QJsonObject{{"c_ff", 19.0}}}}}}
+            }}
+        };
+        const QString pexNetlist =
+            "* starter_pex/miller_amp/extracted (Post-PEX with RC + coupling parasitics)\n"
+            "VIN vin 0 dc 0 ac 1 pulse(0 0.1m 5n 1n 1n 100n 200n)\n"
+            "G1 n1 0 vin 0 200u\n"
+            "RO1 n1 0 250k\n"
+            "C1 n1 0 100f\n"
+            "RZ n1 nmid 500\n"
+            "CC nmid vout 1.5p\n"
+            "G2 vout_int 0 n1 0 2m\n"
+            "RO2 vout_int 0 50k\n"
+            "RPEX_OUT vout_int vout 180\n"
+            "CLOAD vout 0 2p\n"
+            "* Extracted wiring and coupling parasitics\n"
+            "CPEX_VIN vin 0 19f\n"
+            "CPEX_N1 n1 0 145f\n"
+            "CPEX_NMID nmid 0 48.5f\n"
+            "CPEX_VOUT vout 0 1.25p\n"
+            "CCPL_N1_VOUT n1 vout 68.4f\n";
+        mustCall(r, c, "prop_set", {{"library", lib}, {"cell", cell}, {"view", "extracted"}, {"key", "extraction"}, {"value", extraction}});
+        mustCall(r, c, "prop_set", {{"library", lib}, {"cell", cell}, {"view", "extracted"}, {"key", "netlist"}, {"value", pexNetlist}});
+    }
+
+    const QJsonObject erc = mustCall(r, c, "schematic_check", {{"library", lib}, {"cell", cell}, {"view", "schematic"}}).toObject();
+    QJsonObject preSim, postSim;
+    if (runSim && !c.simulator.empty() && fs::exists(c.simulator)) {
+        const Result sr = callCmd(r, c, "simulate", {
+            {"library", lib}, {"cell", cell}, {"view", "schematic"},
+            {"cards", QJsonArray{".ac dec 40 100 1g"}}
+        });
+        if (sr.ok) preSim = sr.value.toObject();
+        else preSim = QJsonObject{{"error", sr.error}};
+
+        // Also run post-PEX extracted simulation into a sibling run directory for immediate Pre vs Post-PEX overlay
+        const Result pr = callCmd(r, c, "prop_get", {{"library", lib}, {"cell", cell}, {"view", "extracted"}, {"key", "netlist"}});
+        if (pr.ok && !pr.value.toString().isEmpty()) {
+            const fs::path pexDir = wsDir / "runs" / "starter_pex_miller_amp_post_pex";
+            fs::create_directories(pexDir);
+            const fs::path cir = pexDir / "input.cir";
+            const fs::path raw = pexDir / "out.raw";
+            {
+                QFile f(QString::fromStdString(cir.string()));
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+                    QTextStream ts(&f);
+                    ts << pr.value.toString() << ".ac dec 40 100 1g\n.end\n";
+                }
+            }
+            const int rc = std::system(("\"" + c.simulator + "\" -b --cpu \"" + cir.string() + "\" -r \"" + raw.string() + "\" >/dev/null 2>&1").c_str());
+            if (rc == 0 && fs::exists(raw)) {
+                postSim = QJsonObject{{"run", QString::fromStdString(pexDir.string())}};
+            }
+        }
+    }
+
+    return QJsonObject{
+        {"starter", "analog_pex_crossprobe"},
+        {"title", "Closed-Loop Miller Op-Amp (Pre vs Post-PEX & 3-Way Cross-Probe)"},
+        {"library", lib},
+        {"cell", cell},
+        {"views", QJsonArray{"schematic", "layout", "extracted"}},
+        {"open_view", "starter_pex/miller_amp/schematic"},
+        {"layout_view", "starter_pex/miller_amp/layout"},
+        {"extracted_view", "starter_pex/miller_amp/extracted"},
+        {"erc", erc},
+        {"simulation", preSim},
+        {"post_pex_simulation", postSim},
+        {"next_steps", QJsonArray{
+            "Schematic and Layout open side-by-side; click any net in the Extracted PEX table or press Ctrl+Shift+P on any wire/metal to highlight all 3 views together.",
+            "Compare Pre-layout vs Post-PEX Bode magnitude and phase margin in the waveform overlay.",
+            "Select CC on the schematic, press Q to adjust compensation capacitance, and re-run TreeSPICE."
+        }}
+    };
+}
 
 QJsonObject buildAnalogRcBench(Registry& r, Context& c, bool runSim) {
     const fs::path wsDir = fs::absolute(fs::path(c.workspace.file())).parent_path();
@@ -510,11 +730,12 @@ void addOnboardingCommands(Registry& r) {
            true});
 
     r.add({"starter_open", "Creates (or reuses) a built-in starter project in the current workspace and returns what was created, ERC/simulation results, and suggested next steps.",
-           object({{"starter", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"analog_rc_bench", "layout_3d_starter", "tinytapeout_sky130_dsp"}},
+           object({{"starter", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"analog_pex_crossprobe", "analog_rc_bench", "layout_3d_starter", "tinytapeout_sky130_dsp"}},
                                            {"description", "starter project id (starter_list)"}}}},
-                  {{"simulate", param("boolean", "for analog_rc_bench: run TreeSPICE .ac + .tran right away (default true)")}}),
+                  {{"simulate", param("boolean", "for analog starters: run TreeSPICE simulation right away (default true)")}}),
            [&r](Context& c, const QJsonObject& a) {
                const QString id = a["starter"].toString();
+               if (id == "analog_pex_crossprobe") return QJsonValue(buildAnalogPexCrossprobe(r, c, a.value("simulate").toBool(true)));
                if (id == "analog_rc_bench") return QJsonValue(buildAnalogRcBench(r, c, a.value("simulate").toBool(true)));
                if (id == "layout_3d_starter") return QJsonValue(buildLayout3dStarter(r, c));
                if (id == "tinytapeout_sky130_dsp") return QJsonValue(buildTinyTapeoutDspStarter(r, c));

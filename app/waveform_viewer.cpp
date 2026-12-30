@@ -201,14 +201,17 @@ WaveformViewer::WaveformViewer(Session& session, const QString& run, QWidget* pa
         fillMarkers();
     });
     connect(list_, &QListWidget::currentRowChanged, this, [this](int k) {
-        if (k < 0 || k >= (int)traces_.size() || design_.isEmpty()) return;
-        // a trace of one net cross-probes: the net is selected in the schematic
-        static const QRegularExpression net(R"re(^\s*(VT|VF|VDC|VOP)\(\s*"?([^")\s]+)"?\s*\)\s*$)re");
+        if (crossProbing_ || k < 0 || k >= (int)traces_.size() || design_.isEmpty()) return;
+        // a trace of one net cross-probes: highlights the net in schematic and open layout
+        static const QRegularExpression net(R"re((VT|VF|VDC|VOP)\(\s*"?([^")\s]+)"?\s*\))re");
         const auto m = net.match(traces_[(size_t)k].expression);
         if (!m.hasMatch()) return;
         const QStringList d = design_.split('/');
-        const cmd::Result r = session_.call("editor_select_net", {{"library", d[0]}, {"cell", d[1]}, {"view", d[2]}, {"net", m.captured(2)}});
-        status_->setText(r.ok ? "Selected " + m.captured(2) + " in " + design_ : "✗ " + r.error);
+        if (d.size() < 2) return;
+        crossProbing_ = true;
+        const cmd::Result r = session_.call("cross_probe", {{"library", d[0]}, {"cell", d[1]}, {"schematic_view", d.size() > 2 ? d[2] : QString("schematic")}, {"net", m.captured(2)}, {"open", false}});
+        crossProbing_ = false;
+        status_->setText(r.ok ? "Cross-probed " + m.captured(2) + " in " + d[0] + "/" + d[1] : "✗ " + r.error);
     });
     redraw(true);
     resize(1100, 700);
@@ -220,6 +223,22 @@ void WaveformViewer::report(const std::function<void()>& work) {
     } catch (const std::exception& e) {
         status_->setText("✗ " + QString::fromUtf8(e.what()));
     }
+}
+
+bool WaveformViewer::selectNetTrace(const QString& net) {
+    if (net.isEmpty()) return false;
+    static const QRegularExpression re(R"re((VT|VF|VDC|VOP)\(\s*"?([^")\s]+)"?\s*\))re");
+    for (size_t k = 0; k < traces_.size(); ++k) {
+        const auto m = re.match(traces_[k].expression);
+        if (m.hasMatch() && m.captured(2).compare(net, Qt::CaseInsensitive) == 0) {
+            crossProbing_ = true;
+            list_->setCurrentRow(int(k));
+            crossProbing_ = false;
+            status_->setText("Cross-probed trace " + traces_[k].expression);
+            return true;
+        }
+    }
+    return false;
 }
 
 // ---- menus and dialogs

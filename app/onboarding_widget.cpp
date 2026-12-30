@@ -146,6 +146,12 @@ QWidget* OnboardingWidget::buildStartersSection() {
         const char* btn;
     };
     const StarterCardSpec specs[] = {
+        {"analog_pex_crossprobe",
+         "Closed-Loop Miller Op-Amp (Pre vs Post-PEX & 3-Way Cross-Probe)",
+         "Works Offline",
+         true,
+         "Opens a 2-stage Miller op-amp schematic + matched Sky130 layout side-by-side with Pre vs Post-PEX TreeSPICE Bode overlay and live 3-way cross-probing.",
+         "Open Closed-Loop Demo"},
         {"analog_rc_bench",
          "Analog RC Filter + TreeSPICE Bench",
          "Works Offline",
@@ -178,7 +184,7 @@ QWidget* OnboardingWidget::buildStartersSection() {
         row->addWidget(t);
         row->addWidget(makeBadge(sp.badge, sp.offline, card));
         row->addStretch(1);
-        auto* go = makeActionButton(sp.btn, "starter_open", card, QString::fromLatin1(sp.id) == "analog_rc_bench");
+        auto* go = makeActionButton(sp.btn, "starter_open", card, QString::fromLatin1(sp.id) == "analog_pex_crossprobe");
         const QString id = QString::fromLatin1(sp.id);
         connect(go, &QPushButton::clicked, this, [this, id] { openStarter(id); });
         row->addWidget(go);
@@ -290,6 +296,24 @@ void OnboardingWidget::openStarter(const QString& id) {
             session_.call("waveform_plot", {{"run", runDir}, {"expression", "VT(out)"}});
             session_.call("waveform_fit", {{"run", runDir}});
         }
+    } else if (id == "analog_pex_crossprobe") {
+        // Open Schematic on the left, Layout on the right split, plus Pre vs Post-PEX Bode overlay & cross-probe vout
+        session_.call("editor_open", {{"library", "starter_pex"}, {"cell", "miller_amp"}, {"view", "layout"}});
+        session_.call("ui_split_view", {{"tab", "miller_amp layout"}, {"side", "right"}});
+        const QString preDir = out.value("simulation").toObject().value("run").toString();
+        const QString postDir = out.value("post_pex_simulation").toObject().value("run").toString();
+        if (!preDir.isEmpty()) {
+            session_.call("waveform_open", {{"run", preDir}});
+            session_.call("waveform_plot", {{"run", preDir}, {"expression", "dB20(VF(\"vout\"))"}});
+            session_.call("waveform_plot", {{"run", preDir}, {"expression", "phase(VF(\"vout\"))"}});
+            if (!postDir.isEmpty()) {
+                session_.call("waveform_overlay", {{"run", preDir}, {"add", postDir}});
+            }
+            session_.call("waveform_fit", {{"run", preDir}});
+            session_.call("ui_split_view", {{"tab", "miller_amp"}, {"side", "right"}});
+        }
+        session_.call("editor_open", {{"library", "starter_pex"}, {"cell", "miller_amp"}, {"view", "schematic"}});
+        session_.call("cross_probe", {{"library", "starter_pex"}, {"cell", "miller_amp"}, {"net", "vout"}, {"open", false}});
     } else if (id == "tinytapeout_sky130_dsp") {
         session_.call("ui_stage", {{"stage", "rtl"}});
     }

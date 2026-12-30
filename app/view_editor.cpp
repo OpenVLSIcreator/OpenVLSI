@@ -283,6 +283,7 @@ void ViewEditor::buildMenus() {
         QMenu* simMenu = menuBar()->addMenu("&Simulation");
         add(simMenu, "Set Up Simulation", {}, "editor_simulation", on::Nothing, [this] { openSimulation(); });
         add(simMenu, "Plot Net", QKeySequence("Shift+V"), "editor_plot_nets", on::Wire | on::Label, [this] { plotSelectedNets(); });
+        add(simMenu, "Cross-Probe in Layout & Waveforms", QKeySequence("Ctrl+Shift+P"), "cross_probe", on::Wire | on::Label | on::Instance, [this] { crossProbeSelection(); });
     } else {
         add(create, "Line", QKeySequence("L"), "editor_tool", on::Nothing, [this] { startShape(Tool::Line); });
         add(create, "Rectangle", QKeySequence("R"), "editor_tool", on::Nothing, [this] { startShape(Tool::Rect); });
@@ -1117,9 +1118,30 @@ QStringList ViewEditor::plotSelectedNets() {
     if (nets.isEmpty()) status_->setText("Plot Net: select a wire or a net label");
     for (const QString& n : nets) {
         const cmd::Result r = session_.call("waveform_probe", {{"library", lib_}, {"cell", cell_}, {"view", view_}, {"net", n}});
+        session_.call("cross_probe", {{"library", lib_}, {"cell", cell_}, {"net", n}, {"open", false}});
         status_->setText(r.ok ? "Plotted " + r.value.toString() : "✗ " + r.error);
     }
     return nets;
+}
+
+bool ViewEditor::crossProbeSelection() {
+    const QJsonObject k = check();
+    for (const auto& [kind, key] : selection_) {
+        if (kind == "wire" || kind == "label") {
+            const QStringList nets = netsOf(k[kind + "s"].toObject()[key].toString());
+            if (!nets.isEmpty()) {
+                const cmd::Result r = session_.call("cross_probe", {{"library", lib_}, {"cell", cell_}, {"net", nets.front()}, {"open", false}});
+                status_->setText(r.ok ? "Cross-probed net " + nets.front() : "✗ " + r.error);
+                return r.ok;
+            }
+        } else if (kind == "instance") {
+            const cmd::Result r = session_.call("cross_probe", {{"library", lib_}, {"cell", cell_}, {"instance", key}, {"open", false}});
+            status_->setText(r.ok ? "Cross-probed instance " + key : "✗ " + r.error);
+            return r.ok;
+        }
+    }
+    status_->setText("Cross-Probe: select a wire, net label, or instance first");
+    return false;
 }
 
 bool ViewEditor::descend() {

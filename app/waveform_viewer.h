@@ -43,6 +43,7 @@ public:
     bool removeTrace(int index);
     void clear();
     void selectTrace(int index);  // as a click in the list: cross-probes its net
+    bool selectNetTrace(const QString& net);  // selects a trace matching net without re-emitting cross_probe
     QString calculate(const QString& expression);  // the result's text (a number) or "" (plotted), or the error
     QString derivation() const;                    // the steps behind the last one
     QString status() const;
@@ -135,6 +136,7 @@ private:
     bool snapEnabled_ = false;
     int snapTrace_ = -1;
     bool syncingFamily_ = false;
+    bool crossProbing_ = false;
     QTableWidget* readout_;
     QTableWidget* markerTable_;
     QTableWidget* valueTable_;

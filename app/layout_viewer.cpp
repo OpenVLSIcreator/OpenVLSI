@@ -713,26 +713,20 @@ LayoutViewer::LayoutViewer(Session& session, const QString& lib, const QString& 
     connect(markerTree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* i) {
         if (i && i->data(0, Qt::UserRole).isValid()) showMarker(i->data(0, Qt::UserRole).toInt());
     });
-    // An LVS marker of a net or a device cross-probes to the schematic it was compared with
-    auto* probe = new QAction("Show in Schematic", markerTree_);
-    probe->setProperty("api", "editor_select_net");
+    // An LVS marker of a net or a device cross-probes to the schematic and waveforms
+    auto* probe = new QAction("Cross-Probe in Schematic & Waveforms", markerTree_);
+    probe->setProperty("api", "cross_probe");
     markerTree_->addAction(probe);
     markerTree_->setContextMenuPolicy(Qt::ActionsContextMenu);
     connect(probe, &QAction::triggered, this, [this] {
         const QTreeWidgetItem* i = markerTree_->currentItem();
         const QString net = i ? i->data(0, Qt::UserRole + 1).toString() : QString(), instance = i ? i->data(0, Qt::UserRole + 2).toString() : QString();
-        const QJsonObject where{{"library", lib_}, {"cell", cell_}, {"view", markerReport_["schematic_view"].toString("schematic")}};
-        if (!instance.isEmpty()) {
-            QJsonObject a = where;
-            a["instance"] = instance;
-            const cmd::Result r = session_.call("editor_select_instance", a);
-            return hint(r.ok ? "Selected " + r.value.toString() + " in the schematic" : r.error);
-        }
-        if (net.isEmpty()) return hint("Choose a net or a device that LVS found in the schematic");
-        QJsonObject a = where;
-        a["net"] = net;
-        const cmd::Result r = session_.call("editor_select_net", a);
-        hint(r.ok ? "Selected " + net + " in the schematic" : r.error);
+        if (instance.isEmpty() && net.isEmpty()) return hint("Choose a net or a device that LVS found in the schematic");
+        QJsonObject a{{"library", lib_}, {"cell", cell_}, {"schematic_view", markerReport_["schematic_view"].toString("schematic")}, {"open", true}};
+        if (!instance.isEmpty()) a["instance"] = instance;
+        if (!net.isEmpty()) a["net"] = net;
+        const cmd::Result r = session_.call("cross_probe", a);
+        hint(r.ok ? "Cross-probed " + (instance.isEmpty() ? net : instance) : r.error);
     });
 
     status_ = new QLabel(this);
@@ -1000,6 +994,7 @@ void LayoutViewer::buildMenus() {
     });
     add(route, "Path Between Two Points", QKeySequence("Ctrl+Shift+N"), "layout_view_mark_net", on::Nothing, [this] { startTool(Tool::MarkPath); });
     add(route, "Clear Marks", QKeySequence("Shift+N"), "layout_view_marks_clear", on::Nothing, [this] { clearMarks(); });
+    add(route, "Cross-Probe in Schematic & Waveforms", QKeySequence("Ctrl+Shift+P"), "cross_probe", on::Shape | on::Label | on::Instance, [this] { crossProbeSelection(); });
     QMenu* check = menuBar()->addMenu("Chec&k");
     const auto checkNow = [this](const char* command, const QString& what) {
         const cmd::Result r = session_.call(command, {{"library", lib_}, {"cell", cell_}, {"view", view_}, {"wait", false}});
@@ -1654,6 +1649,130 @@ void LayoutViewer::lightMarks() {
 void LayoutViewer::clearMarks() {
     netMarks_.clear();
     lightMarks();
+}
+
+int LayoutViewer::highlightNetByName(const QString& net, bool zoom) {
+    if (net.isEmpty()) return 0;
+    const QString target = net.trimmed();
+    QRectF bounds;
+    auto addBox = [&](const QRectF& b) { bounds = bounds.isNull() ? b : bounds.united(b); };
+    LayoutCanvas::Mark mark{QColor(0xff, 0xb0, 0x00), {}};
+    std::set<int64_t> labelIds;
+    for (const auto& l : flat_.labels) {
+        const QString txt = QString::fromStdString(l.text).trimmed();
+        if (txt.compare(target, Qt::CaseInsensitive) != 0) continue;
+        if (l.object > 0) labelIds.insert(l.object);
+        const oadb::Point pt{std::llround(l.x + flat_.originX), std::llround(l.y + flat_.originY)};
+        const QString metal = metalAt(QPointF(l.x, l.y));
+        bool traced = false;
+        if (!metal.isEmpty()) {
+            const cmd::Result r = session_.call("layout_net", {{"library", lib_}, {"cell", cell_}, {"view", view_}, {"at", QJsonArray{(double)pt.x, (double)pt.y}}, {"metal", metal}});
+            if (r.ok) {
+                for (const auto& v : r.value.toObject()["shapes"].toArray()) {
+                    const QJsonArray b = v.toArray();
+                    if (b.size() < 5) continue;
+                    const QRectF box(QPointF(b[1].toDouble() - flat_.originX, b[2].toDouble() - flat_.originY),
+                                     QPointF(b[3].toDouble() - flat_.originX, b[4].toDouble() - flat_.originY));
+                    mark.boxes.push_back(box);
+                    addBox(box);
+                    traced = true;
+                }
+            }
+        }
+        if (!traced) {
+            // Also check any visible shape directly under the label
+            for (const auto& s : flat_.shapes) {
+                if (l.x >= s.x0 && l.x <= s.x1 && l.y >= s.y0 && l.y <= s.y1) {
+                    const QRectF box(QPointF(s.x0, s.y0), QPointF(s.x1, s.y1));
+                    mark.boxes.push_back(box);
+                    addBox(box);
+                    traced = true;
+                }
+            }
+        }
+        if (!traced) {
+            const double pad = std::max(200.0, 0.2 / std::max(1e-6, canvas_->micronsPerDbu));
+            const QRectF box(QPointF(l.x - pad, l.y - pad), QPointF(l.x + pad, l.y + pad));
+            mark.boxes.push_back(box);
+            addBox(box);
+        }
+    }
+    if (mark.boxes.empty()) return 0;
+    canvas_->marks.clear();
+    canvas_->marks.push_back(mark);
+    if (!labelIds.empty()) selectIds(labelIds);
+    canvas_->refreshOverlay();
+    if (zoom && !bounds.isNull()) {
+        const double pad = std::max({bounds.width(), bounds.height(), 400.0}) * 0.4;
+        const QRectF w = bounds.adjusted(-pad, -pad, pad, pad);
+        canvas_->zoomTo(w.left() + flat_.originX, w.top() + flat_.originY, w.right() + flat_.originX, w.bottom() + flat_.originY);
+    }
+    hint(QString("Cross-probed net %1 (%2 highlight%3)").arg(target).arg(mark.boxes.size()).arg(mark.boxes.size() == 1 ? "" : "s"));
+    return (int)mark.boxes.size();
+}
+
+bool LayoutViewer::highlightInstanceByName(const QString& inst, bool zoom) {
+    if (inst.isEmpty()) return false;
+    const QString target = inst.trimmed();
+    std::set<int64_t> ids;
+    for (const auto& i : session_.workspace().library(lib_.toStdString()).layoutInstances(cell_.toStdString(), view_.toStdString())) {
+        const QString cn = QString::fromStdString(i.cell);
+        if (cn.compare(target, Qt::CaseInsensitive) == 0 || cn.endsWith("_" + target, Qt::CaseInsensitive) || cn.contains(target, Qt::CaseInsensitive))
+            ids.insert(-i.id);
+    }
+    if (ids.empty()) {
+        for (const auto& l : flat_.labels)
+            if (l.object > 0 && QString::fromStdString(l.text).compare(target, Qt::CaseInsensitive) == 0) ids.insert(l.object);
+    }
+    if (ids.empty()) return false;
+    selectIds(ids);
+    if (zoom) fitSelection();
+    hint(QString("Cross-probed device %1").arg(target));
+    return true;
+}
+
+void LayoutViewer::crossProbeSelection() {
+    // 1. Selected label text -> net cross-probe
+    for (const auto& l : flat_.labels) {
+        if (l.object > 0 && selection_.count(l.object)) {
+            const QString net = QString::fromStdString(l.text).trimmed();
+            if (!net.isEmpty()) {
+                const cmd::Result r = session_.call("cross_probe", {{"library", lib_}, {"cell", cell_}, {"net", net}, {"probe", true}});
+                return hint(r.ok ? "Cross-probed net " + net : r.error);
+            }
+        }
+    }
+    // 2. Selected metal at lastAt_ -> trace net name via layout_net
+    if (lastAt_) {
+        const QString metal = metalAt(worldOf(*lastAt_));
+        if (!metal.isEmpty()) {
+            const cmd::Result nr = session_.call("layout_net", {{"library", lib_}, {"cell", cell_}, {"view", view_},
+                                                                {"at", QJsonArray{(double)lastAt_->x, (double)lastAt_->y}}, {"metal", metal}});
+            if (nr.ok) {
+                QString net;
+                const QJsonObject o = nr.value.toObject();
+                if (!o["nets"].toArray().isEmpty()) net = o["nets"].toArray()[0].toString();
+                else if (!o["labels"].toArray().isEmpty()) net = o["labels"].toArray()[0].toString();
+                if (!net.isEmpty()) {
+                    const cmd::Result r = session_.call("cross_probe", {{"library", lib_}, {"cell", cell_}, {"net", net}, {"probe", true}});
+                    return hint(r.ok ? "Cross-probed net " + net : r.error);
+                }
+            }
+        }
+    }
+    // 3. Selected layout instance -> device cross-probe
+    for (const int64_t id : selection_) {
+        if (id < 0) {
+            for (const auto& i : session_.workspace().library(lib_.toStdString()).layoutInstances(cell_.toStdString(), view_.toStdString())) {
+                if (i.id == -id) {
+                    const QString cn = QString::fromStdString(i.cell);
+                    const cmd::Result r = session_.call("cross_probe", {{"library", lib_}, {"cell", cell_}, {"instance", cn}});
+                    return hint(r.ok ? "Cross-probed instance " + cn : r.error);
+                }
+            }
+        }
+    }
+    hint("Cross-Probe: select a net label, routed metal, or device first");
 }
 
 // ---- Tools

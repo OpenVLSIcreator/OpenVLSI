@@ -92,6 +92,7 @@ public:
     int selectNet(const QString& net);  // a schematic's wires and labels of that net, selected; how many
     bool selectInstance(const QString& name);  // that instance alone, selected (any case); false when there is none
     QStringList plotSelectedNets();     // Plot Net: each selected wire's or label's net, probed; the nets
+    bool crossProbeSelection();         // Cross-Probe: highlights selected net/instance in Layout & Waveforms
     void fit();
     void setKindVisible(const QString& kind, bool visible);
     bool kindVisible(const QString& kind) const { return !hiddenKinds_.count(kind); }

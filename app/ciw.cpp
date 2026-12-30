@@ -328,6 +328,71 @@ Ciw::Ciw(Session& session, QWidget* parent) : QMainWindow(parent), session_(sess
                          },
                          true});
 
+    session_.addCommand({"cross_probe", "Highlights a net or device simultaneously across Schematic, Layout, and Waveforms (live 3-way cross-probing). "
+                                        "Without open=true, updates already-open views in place (ideal for side-by-side split view).",
+                         cmd::object({{"library", cmd::param("string", "library name")}, {"cell", cmd::param("string", "cell name")}},
+                                     {{"net", cmd::param("string", "net name to highlight across schematic, layout, and waveforms")},
+                                      {"instance", cmd::param("string", "device/instance name to highlight across schematic and layout")},
+                                      {"schematic_view", cmd::param("string", "schematic view name (default schematic)")},
+                                      {"layout_view", cmd::param("string", "layout view name (default layout)")},
+                                      {"open", cmd::param("boolean", "open schematic/layout views if not already open (default false)")},
+                                      {"probe", cmd::param("boolean", "add trace to open waveform viewer if net is not yet plotted (default false)")},
+                                      {"zoom", cmd::param("boolean", "zoom layout viewer to the highlighted net/device (default true)")}}),
+                         [this](cmd::Context&, const QJsonObject& a) {
+                             const QString lib = a["library"].toString(), cell = a["cell"].toString();
+                             const QString net = a["net"].toString().trimmed(), inst = a["instance"].toString().trimmed();
+                             if (net.isEmpty() && inst.isEmpty()) throw std::invalid_argument("give net or instance to cross-probe");
+                             const QString schView = a.value("schematic_view").toString("schematic");
+                             const QString layView = a.value("layout_view").toString("layout");
+                             const bool openMissing = a.value("open").toBool(false);
+                             const bool probeWave = a.value("probe").toBool(false);
+                             const bool zoom = a.value("zoom").toBool(true);
+
+                             bool schHit = false, layHit = false, waveHit = false;
+                             ViewEditor* ve = editor(lib, cell, schView);
+                             if (!ve && openMissing) {
+                                 if (session_.call("editor_open", {{"library", lib}, {"cell", cell}, {"view", schView}}).ok)
+                                     ve = editor(lib, cell, schView);
+                             }
+                             if (ve && ve->isSchematic()) {
+                                 if (!inst.isEmpty()) schHit = ve->selectInstance(inst);
+                                 if (!schHit && !net.isEmpty()) schHit = ve->selectNet(net) > 0;
+                             }
+
+                             LayoutViewer* lv = this->layout(lib, cell, layView);
+                             if (!lv && openMissing) {
+                                 if (session_.call("editor_open", {{"library", lib}, {"cell", cell}, {"view", layView}}).ok)
+                                     lv = this->layout(lib, cell, layView);
+                             }
+                             if (lv) {
+                                 if (!inst.isEmpty()) layHit = lv->highlightInstanceByName(inst, zoom);
+                                 if (!layHit && !net.isEmpty()) layHit = lv->highlightNetByName(net, zoom) > 0;
+                             }
+
+                             if (!net.isEmpty()) {
+                                 const QString prefix = lib + "/" + cell + "/";
+                                 for (auto it = viewers_.rbegin(); it != viewers_.rend(); ++it) {
+                                     if (!*it) continue;
+                                     if (!(*it)->design().isEmpty() && !(*it)->design().startsWith(prefix)) continue;
+                                     if ((*it)->selectNetTrace(net)) {
+                                         waveHit = true;
+                                         break;
+                                     }
+                                     if (probeWave && !(*it)->defaultAccess().isEmpty()) {
+                                         const QString expr = (*it)->defaultAccess() + "(\"" + net + "\")";
+                                         QString err;
+                                         if ((*it)->add(expr, &err)) {
+                                             waveHit = true;
+                                             break;
+                                         }
+                                     }
+                                 }
+                             }
+                             return QJsonValue(QJsonObject{{"library", lib}, {"cell", cell}, {"net", net}, {"instance", inst},
+                                                           {"schematic", schHit}, {"layout", layHit}, {"waveform", waveHit}});
+                         },
+                         true});
+
     session_.addCommand({"flow_explore_view", "Opens an exploration as a tab: its points on a chart and in a table (the GUI's command).",
                          cmd::object({{"explore", cmd::param("string", "an exploration: <design>/explore.N")}}),
                          [this](cmd::Context&, const QJsonObject& a) {
