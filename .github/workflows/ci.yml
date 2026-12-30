@@ -1,16 +1,20 @@
 name: CI
 
-# Weekly (owner's choice), plus a manual run from the Actions tab. GitHub disables a scheduled workflow after
-# 60 days without repository activity; re-enable it there.
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   schedule:
-    - cron: '0 7 * * 1'  # Mondays 07:00 UTC (TreeSPICE's runs at 06:00)
+    - cron: '0 7 * * 1'
   workflow_dispatch:
 
-# macOS first (docs/rebuild.md): the other desktops join when their phase starts. Qt comes from Homebrew, SQLite from
-# the SDK. The flow and SoC gates skip without ~/eda's tools and datasets/, which the hosted runner does not have.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  app:
+  macos-arm64:
     name: macos-arm64
     runs-on: macos-14
     steps:
@@ -18,7 +22,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Libraries
+      - name: Install build dependencies
         run: |
           brew install ninja qt@6 tcl-tk > /dev/null
           echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6)" >> "$GITHUB_ENV"
@@ -35,5 +39,37 @@ jobs:
       - name: Build
         run: cmake --build build -j4
 
-      - name: Tests
+      - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 900
+
+  linux-x86_64:
+    name: ubuntu-24.04-x86_64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            ninja-build cmake g++ ccache pkg-config \
+            libsqlite3-dev tcl-dev \
+            qt6-base-dev qt6-base-private-dev libqt6svg6-dev qt6-shadertools-dev \
+            libgl1-mesa-dev libxkbcommon-dev
+
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ubuntu-24.04-x86_64
+          max-size: 2G
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build build -j4
+
+      - name: Test
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --timeout 900

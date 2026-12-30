@@ -18,6 +18,10 @@
 #include <QVBoxLayout>
 
 #include <tcl.h>
+#if TCL_MAJOR_VERSION < 9
+using Tcl_Size = int;
+#define Tcl_CreateObjCommand2 Tcl_CreateObjCommand
+#endif
 
 namespace app {
 

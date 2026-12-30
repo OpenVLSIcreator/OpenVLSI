@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release version label (e.g. v0.1.0)'
+        description: 'Release version label (e.g. v0.1.2)'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.1.2'
 
 permissions:
   contents: write
@@ -42,7 +42,7 @@ jobs:
           fi
           sh tools/package_macos_release.sh build "$VERSION" build/release
 
-      - name: Upload release artifacts
+      - name: Upload macOS release artifacts
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
@@ -51,3 +51,44 @@ jobs:
             build/release/*.dmg
             build/release/*.zip
             build/release/SHA256SUMS.txt
+
+  linux-x86_64:
+    name: Build & Package Linux (x86_64 AppImage)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            ninja-build cmake g++ pkg-config curl file \
+            libsqlite3-dev tcl-dev \
+            qt6-base-dev qt6-base-private-dev libqt6svg6-dev qt6-shadertools-dev \
+            libgl1-mesa-dev libxkbcommon-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build app, MCP server, and TreeSPICE
+        run: cmake --build build --target OpenVLSI openvlsi-mcp treespice -j4
+
+      - name: Package Linux AppImage and tarball
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.tag }}"
+          fi
+          bash tools/package_linux_appimage.sh build "$VERSION" build/release
+
+      - name: Upload Linux release artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            build/release/*.AppImage
+            build/release/*.tar.gz
+            build/release/SHA256SUMS-linux.txt

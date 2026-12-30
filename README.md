@@ -4,14 +4,19 @@ Desktop chip-design suite for analog, digital, and mixed-signal VLSI on open PDK
 
 ## Capabilities
 
-### Analog / Full-Custom
-Transistor-level schematic capture with matching and current-mirror constraints, schematic ERC, SPICE netlisting, TreeSPICE OP/DC/AC/Transient and PVT corner sweeps, PCell layout generation, shielded routing, KLayout DRC/LVS/RCX with coupling capacitance extraction, and GDSII streamout.
+### Analog / Full-Custom & Live 3-Way Cross-Probing
+Transistor-level schematic capture with matching and current-mirror constraints, schematic ERC, SPICE netlisting, TreeSPICE OP/DC/AC/Transient/Noise/RF and PVT corner sweeps, PCell layout generation, shielded routing, KLayout DRC/LVS/RCX with coupling capacitance extraction, and GDSII streamout.
+
+Side-by-side split views (`Window > Move Tab to Other Split`, `Ctrl+\`) keep schematic, layout, extracted PEX tables, and Pre vs. Post-PEX waveforms open simultaneously. Clicking a net or instance in the schematic, layout, extracted parasitic table, LVS marker list, or waveform trace (`cross_probe` / `Ctrl+Shift+P`) highlights the matching electrical network across all open views at once.
 
 Verified 2-stage Miller op-amp on extended `ihp-sg13g2`: 79.7 dB `Aol`, 31.2 MHz `UGBW`, 66.8 deg phase margin, 0 DRC violations, 10/10 LVS device match, 57.9 fF extracted coupling capacitance.
 
-| Schematic & Matching Constraints | Open-Loop Bode Response | 2D Shielded Layout |
+| Side-by-Side Schematic + Layout 3-Way Cross-Probe (`vout`) | Open-Loop Bode Response | 2D Shielded Layout |
 |---|---|---|
-| ![Op-amp schematic with matching and mirror constraints](docs/images/analog_schematic.png) | ![Op-amp open-loop AC Bode plot](docs/images/analog_bode.png) | ![Op-amp 2D layout with shielded routing](docs/images/analog_layout_2d.png) |
+| ![Side-by-side schematic and layout live 3-way cross-probing](docs/images/analog_split_crossprobe.png) | ![Op-amp open-loop AC Bode plot](docs/images/analog_bode.png) | ![Op-amp 2D layout with shielded routing](docs/images/analog_layout_2d.png) |
+
+### TreeSPICE Public Benchmark Suite (28 Circuits vs. ngspice-47 KLU)
+TreeSPICE ships with a reproducible 28-circuit suite (`acutesim_engine/bench/public_suite/run_suite.py`) comparing end-to-end wall time and numerical accuracy against `ngspice-47 (KLU)` across analog/mixed-signal circuits, compiled OSDI compact models (BSIM4, BSIM-CMG, IHP SG13G2 PSP103), 1k to 65k node extracted RC/PDN meshes, and native RF periodic/nonlinear analyses (`.pss`, `.hb`, `.pac`, `.hbnoise`, `.pnoise`). Full results, pass rate (27/28), and honest gaps (small Level-1 MOSFET transient chains remain slower than ngspice, with a 1.10% frequency delta on the 15-stage Level-1 ring oscillator vs. 0.00% on BSIM4 OSDI) are published in [TreeSPICE Public Benchmarks](https://github.com/OpenVLSIcreator/TreeSPICE/blob/main/bench/public_suite/README.md).
 
 ### Digital RTL-to-GDSII
 Integrated Yosys, OpenROAD, OpenSTA, OpenRCX, KLayout, Icarus Verilog, and Verilator pipeline supporting RTL lint, 4-state simulation, line/branch/condition/toggle coverage, crosstalk-aware STA, power analysis, single-clock and multi-clock/mixed-edge formal property checking (`formal_prove`), and single-clock and multi-clock stuck-at/transition/bridge ATPG (`dft_patterns`).
@@ -65,17 +70,21 @@ Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automa
 | `soc/` | RV32I model and firmware co-simulation |
 | `kits/` | Process kits as data |
 
-## Download (macOS Apple Silicon)
+## Download (macOS Apple Silicon & Linux x86_64)
 
-Prebuilt self-contained macOS (`arm64`) bundles containing `OpenVLSI.app`, `treespice`, and `openvlsi-mcp` (no Homebrew or Qt install required for analog schematic capture, TreeSPICE simulation, layout editing, 3D/EM, physics visualizer, and Academy) are published on [GitHub Releases](https://github.com/OpenVLSIcreator/OpenVLSI/releases).
+Prebuilt self-contained bundles containing `OpenVLSI`, `treespice`, and `openvlsi-mcp` (ready to run for analog schematic capture, TreeSPICE simulation, layout editing, post-PEX cross-probing, 3D/EM, physics visualizer, and Academy) are published on [GitHub Releases](https://github.com/OpenVLSIcreator/OpenVLSI/releases):
 
-After dragging `OpenVLSI.app` to `/Applications`, clear the macOS Gatekeeper quarantine flag on the ad-hoc signed bundle once:
+- **macOS (`arm64`):** Download `OpenVLSI-<version>-macos-arm64.dmg`, drag `OpenVLSI.app` to `/Applications`, and clear the macOS Gatekeeper quarantine flag on the ad-hoc signed bundle once:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/OpenVLSI.app
+  ```
+- **Linux (`x86_64`):** Download `OpenVLSI-<version>-linux-x86_64.AppImage`, make it executable, and run:
+  ```bash
+  chmod +x OpenVLSI-*-linux-x86_64.AppImage
+  ./OpenVLSI-*-linux-x86_64.AppImage
+  ```
 
-```bash
-xattr -dr com.apple.quarantine /Applications/OpenVLSI.app
-```
-
-On first launch, the Start tab includes live environment readiness checks, guided Academy walkthroughs, and three one-click starter projects (Analog RC Filter + live TreeSPICE waveforms, SkyWater 130nm Metal Stackup & 3D EM, and Tiny Tapeout SkyWater 130nm DSP).
+On first launch, the Start tab includes live environment readiness checks, guided Academy walkthroughs, and four one-click starter projects (Closed-Loop Miller Op-Amp Pre vs. Post-PEX & 3-Way Cross-Probe, Analog RC Filter + live TreeSPICE waveforms, SkyWater 130nm Metal Stackup & 3D EM, and Tiny Tapeout SkyWater 130nm DSP).
 
 ![OpenVLSI Start tab with one-click starter projects and environment readiness](docs/images/onboarding_start.png)
 
@@ -86,9 +95,9 @@ git clone --recurse-submodules https://github.com/OpenVLSIcreator/OpenVLSI.git
 cd OpenVLSI
 ```
 
-## Build & Dependencies (macOS)
+## Build & Dependencies (macOS & Linux)
 
-Install build dependencies and compile:
+macOS (Apple Silicon):
 
 ```bash
 brew install cmake ninja qt@6 tcl-tk
@@ -97,7 +106,17 @@ cmake --build build
 ctest --test-dir build
 ```
 
-Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` to package a self-contained `OpenVLSI.app` via `tools/deploy_macos.sh`.
+Ubuntu 24.04 (`x86_64`):
+
+```bash
+sudo apt-get install -y cmake ninja-build g++ pkg-config libsqlite3-dev tcl-dev \
+  qt6-base-dev qt6-base-private-dev libqt6svg6-dev qt6-shadertools-dev libgl1-mesa-dev libxkbcommon-dev
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+QT_QPA_PLATFORM=offscreen ctest --test-dir build
+```
+
+Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` on macOS (`tools/package_macos_release.sh`) or `bash tools/package_linux_appimage.sh build v0.1.2` on Linux to produce release archives.
 
 ### External EDA Tools
 
@@ -125,7 +144,7 @@ Exposes the command registry (`library_create`, `cell_create`, `view_create`, `s
 
 ## Current Limitations
 
-- macOS on Apple Silicon is the primary target platform.
+- Continuous integration runs on macOS (`arm64`) and Ubuntu 24.04 (`x86_64`); Windows is untested.
 - Built-in `ihp-sg13g2` ships without SPICE compact models; extend the kit with `kit_create` and `kit_set` to attach simulation `.lib` files.
 - Compiled OSDI models such as `bsim4.osdi` require building via OpenVAF-Reloaded.
 

@@ -656,12 +656,26 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         if (of["view"].toString().isEmpty()) of.remove("view");
         if (!ready || !session_.call("ship_view", of).ok) runForm("ship_view", of);
     });
+    toolsMenu_->addSeparator();
+    // Core views promoted to the top of Tools; specialized workbenches stay organized under More Workbenches.
+    const auto addCoreTool = [this](const char* label, const char* cmd) {
+        QAction* a = toolsMenu_->addAction(QString::fromLatin1(label), this, [this, cmd] { session_.call(cmd); });
+        a->setProperty("api", cmd);
+    };
+    addCoreTool("Simulator Launcher (TreeSPICE)…", "ui_sim_launcher");
+    addCoreTool("Physical Verification Workbench…", "ui_phys_verify_wb");
+    addCoreTool("2.5D / 3D Layout & EM Visualizer…", "ui_layout_3d");
+    addCoreTool("SI Eye, TDR & Pre/Post PEX…", "ui_si_eye_analyzer");
+    addCoreTool("Physics Visualizer…", "ui_physics_visualizer");
+    addCoreTool("Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench");
+    toolsMenu_->addSeparator();
     toolsMenu_->addAction("Netlist as Verilog…", this, [this] { runForm("netlist_verilog", context()); });
     toolsMenu_->addAction("Characterize Cell…", this, [this] { runForm("lib_characterize", context()); });
     toolsMenu_->addAction("Characterize Variation…", this, [this] { runForm("lib_variation", context()); });
     toolsMenu_->addSeparator();
-    const auto addToolSubmenu = [this](const char* title, std::initializer_list<std::pair<const char*, const char*>> items) {
-        QMenu* sub = toolsMenu_->addMenu(QString::fromLatin1(title));
+    QMenu* moreWorkbenches = toolsMenu_->addMenu("More Workbenches");
+    const auto addToolSubmenu = [this, moreWorkbenches](const char* title, std::initializer_list<std::pair<const char*, const char*>> items) {
+        QMenu* sub = moreWorkbenches->addMenu(QString::fromLatin1(title));
         for (const auto& [label, cmdName] : items) {
             const char* cmd = cmdName;
             QAction* a = sub->addAction(QString::fromLatin1(label), this, [this, cmd] { session_.call(cmd); });

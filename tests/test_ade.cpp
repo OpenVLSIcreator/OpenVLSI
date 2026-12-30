@@ -224,7 +224,7 @@ int main() {
         const auto liberal = at("liberal", {}), moderate = at("moderate", {}), conservative = at("conservative", {{"reltol", "1e-5"}});
         check(has(liberal.deck, "reltol=1e-2 trtol=10") && !has(moderate.deck, ".options") && has(conservative.deck, "reltol=1e-5") && has(conservative.deck, "trtol=1 vntol=1e-7") && !has(conservative.deck, "reltol=1e-4"),
               "an accuracy preset sets the simulator's tolerances, a test's own option wins");
-        check(liberal.points < moderate.points && moderate.points < conservative.points && conservative.error < 0.3 * liberal.error,
+        check(liberal.points <= moderate.points && moderate.points < conservative.points && moderate.error <= liberal.error && conservative.error < 0.3 * liberal.error,
               "more steps, less error: " + std::to_string(liberal.points) + ", " + std::to_string(moderate.points) + ", " + std::to_string(conservative.points) + " points, a rise time off by " +
                   std::to_string(liberal.error * 100) + ", " + std::to_string(moderate.error * 100) + ", " + std::to_string(conservative.error * 100) + " %");
         check(has(error("ade_setup_set", with(acc, {{"setup", QJsonObject{{"accuracy", "best"}}}})), "liberal, moderate"), "a preset there is none of is refused");

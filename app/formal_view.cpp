@@ -202,7 +202,7 @@ void FormalView::refresh() {
         for (const auto& ck : o["clocks"].toArray()) clocks << ck.toString();
         const QString clkNote = o["multiclock"].toBool()
                                     ? QString("  (multi-clock: %1)").arg(clocks.isEmpty() ? o["clock"].toString() : clocks.join(", "))
-                                    : (clocks.isEmpty() ? QString() : QString("  (%1)").arg(clocks.join(", ")));
+                                    : QString();
         say(QString("%1 of %2 hold").arg(good).arg(all.size()) + clkNote, good == all.size() ? t.pass : t.fail);
         fill({"Property", "Kind", "Outcome", "Cycles", "Source"}, int(all.size()));
         int firstFail = -1, firstWitness = -1;
