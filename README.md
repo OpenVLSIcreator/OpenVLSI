@@ -1,68 +1,122 @@
 # OpenVLSI
 
-**A desktop chip-design suite built on open tools.** One window and one command layer over a shared design database,
-with [TreeSPICE](https://github.com/OpenVLSIcreator/TreeSPICE) as the simulator and Yosys, OpenROAD, KLayout, Netgen,
-OpenRCX and OpenSTA as implementation and sign-off backends. Everything in the window is also a command, so the same
-actions are scriptable and exposed to agents over MCP.
+Desktop chip-design suite for analog, digital, and mixed-signal VLSI on open PDKs. One window, one shared design database, and one typed command layer drive [TreeSPICE](https://github.com/OpenVLSIcreator/TreeSPICE) simulation alongside Yosys, OpenROAD (with bundled OpenSTA and OpenRCX), KLayout, Verilator, and Icarus Verilog. Every GUI action maps to a scriptable command exposed over MCP.
 
-> **Status: in development, macOS first.** A design can go from Verilog to a checked GDS, and analog from schematic
-> through ADE-style simulation to a DRC/LVS-checked layout, on open PDKs (IHP SG13G2 is the most complete kit).
-> [docs/guide.md](docs/guide.md) walks through it; [docs/rebuild.md](docs/rebuild.md) tracks what runs and what is
-> still missing.
+## Capabilities
 
-## Parts
+### Analog / Full-Custom
+Transistor-level schematic capture with matching and current-mirror constraints, schematic ERC, SPICE netlisting, TreeSPICE OP/DC/AC/Transient and PVT corner sweeps, PCell layout generation, shielded routing, KLayout DRC/LVS/RCX with coupling capacitance extraction, and GDSII streamout.
 
-| Part | Where | What it does |
+Verified 2-stage Miller op-amp on extended `ihp-sg13g2`: 79.7 dB `Aol`, 31.2 MHz `UGBW`, 66.8 deg phase margin, 0 DRC violations, 10/10 LVS device match, 57.9 fF extracted coupling capacitance.
+
+| Schematic & Matching Constraints | Open-Loop Bode Response | 2D Shielded Layout |
 |---|---|---|
-| TreeSPICE | `acutesim_engine/` (submodule) | Simulator: op/dc/tran/ac/noise/sens/tf/pz, RF (`pss`/`pac`/`hb`/...), Monte Carlo |
-| Design database | `oadb/` | Libraries (one SQLite file each), cells, views, properties; undo/redo |
-| Command layer | `cmd/` | Every action is a typed, validated, undoable, logged command |
-| GUI | `app/` | Schematic, layout, 2.5D/3D layout & EM, SI Eye/TDR/PEX, waveform, ADE, Physics Visualizer, Virtual FPGA & Academy |
-| Academy & Examples | `lessons/`, `examples/open_m1_soc/` | Interactive VLSI foundations, M1-class SoC capstone (NPU/GPU/Audio/Video/Mixed-Signal), graduate TreeSPICE labs |
-| MCP server | `mcp/`, `openvlsi-mcp` | The command registry as MCP tools |
-| Flow backends | `flow/`, `dft/`, `layout/` | Yosys / OpenROAD / KLayout drivers, STA, formal, UVM, DFT, rule-deck compiler |
-| SoC | `soc/` | RV32I model and firmware co-simulation |
-| Kits | `kits/` | Process kits as data (no PDK numbers live in code) |
+| ![Op-amp schematic with matching and mirror constraints](docs/images/analog_schematic.png) | ![Op-amp open-loop AC Bode plot](docs/images/analog_bode.png) | ![Op-amp 2D layout with shielded routing](docs/images/analog_layout_2d.png) |
 
-## Getting the code
+### Digital RTL-to-GDSII
+Integrated Yosys, OpenROAD, OpenSTA, OpenRCX, KLayout, Icarus Verilog, and Verilator pipeline supporting RTL lint, 4-state simulation, line/branch/condition/toggle coverage, crosstalk-aware STA, power analysis, single-clock formal property checking (`formal_prove`), and stuck-at ATPG (`dft_patterns`).
+
+| RTL-to-GDSII Implementation Flow | 4-State Simulation Waveforms | Coverage Report |
+|---|---|---|
+| ![Digital RTL-to-GDSII flow view](docs/images/digital_flow.png) | ![Icarus Verilog 4-state simulation waveforms](docs/images/digital_waveforms.png) | ![Verilator RTL coverage report](docs/images/digital_coverage.png) |
+
+### Mixed-Signal & Manual Mode
+Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automated PnR for hand placement, routing, guard-ring insertion, and live DRC/ratsnest inspection. Includes a reusable JSON workflow engine (`workflow_templates`, `workflow_validate`, `workflow_run`) that enforces `manual_only` guards and exports structured run reports, plus hierarchical GDSII assembly.
+
+| Manual Full-Custom SoC Workbench (`manual_only`) | Hierarchical Mixed-Signal SoC Layout |
+|---|---|
+| ![Manual Full-Custom SoC Workbench with live DRC](docs/images/manual_soc_workbench.png) | ![Hierarchical mixed-signal SoC GDSII layout](docs/images/mixed_signal_soc_layout.png) |
+
+### Visualization & Learning
+2.5D/3D metal stackup extrusion with a 2D Method-of-Moments E-field solver, a semiconductor device physics visualizer (cross-section, energy bands, I-V, log(`Id`), and C-V with live `.op` overlays), a Signal Integrity eye/TDR/Smith analyzer for Pre vs. Post-PEX `.raw` waveforms, a Virtual FPGA workbench, and interactive VLSI Academy lessons.
+
+| 2.5D/3D Metal Stackup | 2D MoM E-Field Solver |
+|---|---|
+| ![2.5D/3D metal stackup extrusion](docs/images/layout_3d_stackup.png) | ![2D MoM E-field cross-section with color bar](docs/images/layout_3d_mom_efield.png) |
+
+| Device Cross-Section (Live `.op`) | I-V, `log10(Id)`, and C-V Curves |
+|---|---|
+| ![Device physics cross-section with live .op overlay](docs/images/physics_cross_section.png) | ![MOSFET I-V, transfer, and C-V curves](docs/images/physics_iv_cv.png) |
+
+| Signal Integrity Eye Diagram | Pre vs. Post-PEX `.raw` Transient |
+|---|---|
+| ![2-UI eye diagram with extracted PEX cap](docs/images/si_eye_diagram.png) | ![Pre-layout vs post-layout PEX transient](docs/images/si_pre_post_pex.png) |
+
+## Architecture
+
+| Directory | Component |
+|---|---|
+| `acutesim_engine/` | TreeSPICE submodule: op/dc/tran/ac/noise/sens/tf/pz, RF (`pss`/`pac`/`hb`), Monte Carlo, OSDI |
+| `oadb/` | Design database (SQLite per library), cells, views, properties, undo/redo |
+| `cmd/` | Typed, validated, undoable, logged command registry and JSON workflow engine |
+| `app/` | Qt 6 GUI: schematic, layout, 3D/EM, SI eye/TDR/PEX, waveform, ADE, physics visualizer, FPGA, Academy |
+| `mcp/` | `openvlsi-mcp` stdio server exposing every command as an MCP tool |
+| `flow/`, `dft/`, `layout/` | Yosys, OpenROAD, KLayout, STA, formal, UVM, ATPG/scan, rule-deck compiler |
+| `lessons/`, `examples/` | Interactive Academy lessons and `open_m1_soc` reference design |
+| `soc/` | RV32I model and firmware co-simulation |
+| `kits/` | Process kits as data |
+
+## Getting the Code
 
 ```bash
 git clone --recurse-submodules https://github.com/OpenVLSIcreator/OpenVLSI.git
-git submodule update --init        # in an existing clone
+cd OpenVLSI
 ```
 
-## Build (macOS)
+## Build & Dependencies (macOS)
+
+Install build dependencies and compile:
 
 ```bash
 brew install cmake ninja qt@6 tcl-tk
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-ctest --test-dir build             # flow and SoC gates skip when the external EDA tools are absent
+ctest --test-dir build
 ```
 
-`scripts/setup_eda_tools.sh` installs the flow tools into `~/eda`. `-DOPENVLSI_GPU=ON` builds Dawn for TreeSPICE's
-GPU fronts.
+Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` to package a self-contained `OpenVLSI.app` via `tools/deploy_macos.sh`.
 
-## MCP server
+### External EDA Tools
+
+Run `scripts/setup_eda_tools.sh` to install the RTL-to-GDSII flow tools into `~/eda` (approximately 3 GB of sources, ~1 hour build on 14 cores):
+
+| Tool | Source | Purpose |
+|---|---|---|
+| `yosys`, `verilator`, `icarus-verilog`, `make` (GNU make 4), `ruby` | Homebrew via `setup_eda_tools.sh` | Synthesis, lint, 4-state/SDF sim, formal, KLayout Ruby engine |
+| OpenROAD (includes OpenSTA and OpenRCX) | Built from source into `~/eda/openroad` | Floorplan, placement, CTS, routing, STA, RCX |
+| KLayout v0.30.12 | Built from source into `~/eda/klayout-bin` | DRC, LVS, ERC, GDSII |
+| OpenROAD-flow-scripts + IHP SG13G2 & ASAP7 platforms | Sparse clone into `~/eda/orfs` | Flow Makefile, LEF/Liberty/GDS, DRC/LVS decks |
+| IHP SG13G2 stdcell Verilog | Downloaded into `~/eda/ihp-verilog` | Gate-level SDF simulation models |
+| `gmsh`, `palace` | Optional external install on `PATH` | 3D meshing and full-wave EM in `ui_layout_3d` / `rf_em_codesign` |
+| OpenVAF-Reloaded | Optional external checkout (`acutesim_engine/tests/build_osdi.sh`) | Compiling OSDI compact models (`bsim4.osdi`, `bsim3.osdi`) |
+
+Flow and SoC test gates skip automatically when external EDA tools are absent.
+
+## MCP Server
 
 ```bash
 ./build/openvlsi-mcp --workspace ~/designs/openvlsi.libs
 ```
 
-Speaks MCP over stdio; every command is a tool (`library_create`, `cell_create`, `view_create`, `prop_set`, ...). The
-full list is in [docs/api.md](docs/api.md).
+Exposes the command registry (`library_create`, `cell_create`, `view_create`, `schematic_check`, `verify_drc`, `verify_lvs`, `verify_extract`, `flow_run`, `workflow_run`, ...) as MCP tools over stdio. See [docs/api.md](docs/api.md) for the full command reference.
+
+## Current Limitations
+
+- macOS on Apple Silicon is the primary target platform.
+- Built-in `ihp-sg13g2` ships without SPICE compact models; extend the kit with `kit_create` and `kit_set` to attach simulation `.lib` files.
+- `formal_prove` and `dft_patterns` support single-clock posedge synchronous domains.
+- Compiled OSDI models such as `bsim4.osdi` require building via OpenVAF-Reloaded.
 
 ## Documentation
 
-[guide](docs/guide.md) · [API](docs/api.md) · [industry crosswalk](docs/industry-crosswalk.md) ·
-[SI & parasitics textbook](docs/si-parasitics-textbook.md) · [M1-class SoC textbook](docs/soc-m1-textbook.md) ·
-[kits](docs/kits.md) · [menus](docs/menus.md) · [lessons](docs/lessons.md) · [shuttles](docs/shuttles.md) ·
-[open tools](docs/open-tools.md) · [rebuild status](docs/rebuild.md) · [suite map](docs/suite.md)
+[Guide](docs/guide.md) | [API Reference](docs/api.md) | [Industry Crosswalk](docs/industry-crosswalk.md) |
+[SI & Parasitics Textbook](docs/si-parasitics-textbook.md) | [M1-Class SoC Textbook](docs/soc-m1-textbook.md) |
+[Kits](docs/kits.md) | [Menus](docs/menus.md) | [Lessons](docs/lessons.md) | [Shuttles](docs/shuttles.md) |
+[Open Tools](docs/open-tools.md) | [Rebuild Status](docs/rebuild.md) | [Suite Map](docs/suite.md)
 
 ## Contributing
 
-Engine changes go to TreeSPICE first, then bump the `acutesim_engine` submodule here. New tests are added under
-`tests/` and registered in `CMakeLists.txt`. Process-specific numbers belong in a kit, never in code.
+Simulator engine changes go to [TreeSPICE](https://github.com/OpenVLSIcreator/TreeSPICE) first, followed by bumping the `acutesim_engine` submodule here. Register new tests under `tests/` in `CMakeLists.txt`. Process-specific values belong in `kits/`.
 
 ## License
 
