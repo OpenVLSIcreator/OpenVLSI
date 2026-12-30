@@ -59,9 +59,11 @@ struct LibReader {
         throw std::runtime_error("Liberty: unterminated, expected '" + std::string(1, end) + "'");
     }
     static std::string unquote(std::string v) {
-        v.erase(0, v.find_first_not_of(" \t\r\n"));
-        v.erase(v.find_last_not_of(" \t\r\n") + 1);
-        if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+        const size_t first = v.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) return {};
+        v = v.substr(first, v.find_last_not_of(" \t\r\n") - first + 1);
+        if (v.size() >= 2 && v.front() == '"' && v.back() == '"' && v.find('"', 1) == v.size() - 1)
+            v = v.substr(1, v.size() - 2);
         return v;
     }
     LibGroup group() {  // at "type (arg) {"

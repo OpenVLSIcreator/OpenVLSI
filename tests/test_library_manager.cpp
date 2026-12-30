@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
                                              "flow_stop", "flow_list", "flow_report", "test_run", "test_firmware", "test_status", "test_stop",
                                              "test_list", "test_signals", "test_coverage", "flow_cell_alternatives", "flow_eco", "flow_floorplan", "test_value", "test_spice", "test_shmoo", "verify_drc", "verify_lvs", "verify_status", "verify_list", "verify_markers", "verify_lvs_report", "verify_erc", "netlist_verilog", "library_views", "config_get", "api_info", "api_list",
                                              "rtl_design_get", "rtl_design_list", "rtl_lint", "rtl_memories", "rtl_read", "rtl_write", "timing_analyze", "timing_report", "power_analyze", "power_report", "power_map", "flow_artifacts", "jobs_list", "job_log", "job_stop", "lib_characterize", "lib_variation", "lib_characterize_result", "flow_explore", "flow_explore_report", "flow_explore_list", "formal_equivalence", "formal_prove", "formal_result", "formal_list", "dft_patterns", "dft_result", "dft_list", "flow_inspect", "flow_modules", "flow_heat_map", "flow_slacks", "flow_clock_tree", "flow_continue", "flow_stage",
-                                             "shuttle_list", "shuttle_get", "project_get", "ship_checklist", "ship_package"},
+                                             "shuttle_list", "shuttle_get", "project_get", "ship_checklist", "ship_package", "workflow_templates", "workflow_validate"},
               "exactly the commands that only read are marked read-only");
 
         app::Ciw ciw(session);

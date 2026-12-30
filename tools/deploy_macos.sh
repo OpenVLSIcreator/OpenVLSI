@@ -70,4 +70,12 @@ machos | while read -r f; do
         install_name_tool -delete_rpath "$r" "$f"
     done
 done
+# Ensure every executable in Contents/MacOS (OpenVLSI, openvlsi-mcp, treespice) resolves @rpath into Contents/Frameworks
+for exe in "$app"/Contents/MacOS/*; do
+    [ -f "$exe" ] || continue
+    file -b "$exe" | grep -q '^Mach-O' || continue
+    if ! otool -l "$exe" 2>/dev/null | awk '/cmd LC_RPATH/ { getline; getline; print $2 }' | grep -qx '@executable_path/../Frameworks'; then
+        install_name_tool -add_rpath '@executable_path/../Frameworks' "$exe"
+    fi
+done
 codesign --force --deep --sign - "$app"

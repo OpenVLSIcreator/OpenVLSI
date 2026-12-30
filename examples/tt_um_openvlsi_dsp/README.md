@@ -33,6 +33,7 @@ All checks ran against the persisted `sky130hd` run (`tt_um_openvlsi_mac_dsp/run
 | DRC (`FEOL=true`) | KLayout (`sky130hd.lydrc`) | **0 violations** |
 | LVS & ERC | KLayout (`sky130hd.lylvs`) | **Matched: 465/465 devices, 1,754/1,754 nets, 0 ERC violations** |
 | Formal Equivalence | `formal_equivalence` (RTL vs routed `6_final.v`) | **Equivalent: 252 points, 114/114 registers matched, 0 differ (`0.50 s`)** |
+| Stuck-At ATPG | `dft_patterns` (`faults="stuck"`) | **100.0% test coverage (`99.05%` fault coverage, 6,130 detected + 564 chain test + 64 untestable, 117 patterns, 24/24 fault-injection verified, `4.7 s`)** |
 | Shuttle Checklist | `ship_checklist` (`tinytapeout-sky130`) | **Ready (`19/19` requirements `met`, 38 valid Sky130 layers)** |
 | Submission Package | `ship_package` (`draft=false`) | 15 files (`gds`, `lef`, `cdl`, `v`, `info.yaml`, `docs/info.md`, reports), `shasum -a 256 -c SHA256SUMS` 15/15 OK |
 
@@ -56,8 +57,9 @@ Both runs compiled the exact same `src/tt_um_openvlsi_mac_dsp.v` on `sky130hd` w
 ### What Required a Separate System Beyond Upstream Patches
 
 1. **Unified OA database and command bus (`oadb/` + `cmd/` + `mcp/`):** Yosys, OpenROAD, KLayout, Verilator, Icarus, and SPICE each use separate file formats and CLI flags. OpenVLSI stores schematics, layouts, constraints, simulation results, DRC/LVS/timing reports, and shuttle metadata in one SQLite library with undoable typed commands mirrored identically in the GUI and `openvlsi-mcp`.
-2. **Real bug caught during this build:** Running `ship_checklist(shuttle="tinytapeout-sky130")` on the real SkyWater 130nm GDS immediately flagged layer `236/0` present in 60 `sky130_fd_sc_hd` standard-cell geometries because ORFS's `sky130hd.lyp` omits `236/0` while Tiny Tapeout's official `precheck/tech_data.py` explicitly allows `(236, 0)`. Adding `236/0` to `kits/sky130hd/kit.json` fixed Sky130 shuttle validation.
-3. **Current Sky130 limitation found during this build:** `dft_patterns` (stuck-at ATPG, which passes at 100% coverage on `ihp-sg13g2`) currently fails scan-chain tracing on `sky130hd` `sky130_fd_sc_hd__sdfxtp_1` cells (`acc[0]$_SDFFE_PN0P_'s scan input comes from x2[2], neither a port nor another register`). `run_openvlsi_tinytapeout.py` records this gracefully and completes the Tiny Tapeout package.
+2. **Real bugs caught and fixed during this build:**
+   - Running `ship_checklist(shuttle="tinytapeout-sky130")` on the SkyWater 130nm GDS flagged layer `236/0` present in 60 `sky130_fd_sc_hd` standard-cell geometries because ORFS's `sky130hd.lyp` omits `236/0` while Tiny Tapeout's official `precheck/tech_data.py` explicitly allows `(236, 0)`. Adding `236/0` to `kits/sky130hd/kit.json` fixed Sky130 shuttle validation.
+   - Running `dft_patterns` on `sky130hd` exposed a quote-stripping bug in `flow::LibReader::unquote` on multi-argument Liberty headers (`ff ("IQ","IQ_N")`), which broke register `Q` pin matching on `sky130_fd_sc_hd__sdfxtp_1` scan cells. Fixing `flow/liberty.h` brought SkyWater 130nm stuck-at ATPG to `100.0%` test coverage (`99.05%` fault coverage, 117 patterns, 24/24 fault-injection checks passing).
 
 ## Side-by-Side Comparison: TreeSPICE vs `ngspice-47 (KLU)`
 

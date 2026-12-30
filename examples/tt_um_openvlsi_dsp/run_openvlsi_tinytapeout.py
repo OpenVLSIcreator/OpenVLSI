@@ -126,14 +126,10 @@ def main():
         ))
         metrics["results"]["formal_equivalence"] = feq
 
-        # 7. Stuck-at ATPG patterns (supported on ihp-sg13g2; record gracefully on sky130hd)
-        try:
-            dft = timed(metrics, "dft_patterns", lambda: ov.dft_patterns(
-                run=run_id, faults="stuck", wait=True
-            ))
-        except Exception as e:
-            dft = {"error": str(e)}
-            print(f"  [NOTE] dft_patterns skipped on sky130hd: {e}", flush=True)
+        # 7. Stuck-at ATPG patterns
+        dft = timed(metrics, "dft_patterns", lambda: ov.dft_patterns(
+            run=run_id, faults="stuck", wait=True
+        ))
         metrics["results"]["dft_patterns"] = dft
 
         # 8. Tiny Tapeout SkyWater 130 (tinytapeout-sky130) Project Facts + Checklist + Submission Package
@@ -183,7 +179,7 @@ def main():
           f"drc={rep.get('drc_violations')}, lvs={rep.get('lvs_matched')}, erc={rep.get('erc_violations')}", flush=True)
     print(f"Formal prove: {[(p.get('name'), p.get('state')) for p in fprove.get('properties', [])]}", flush=True)
     print(f"Formal equiv: equivalent={feq.get('equivalent')}, matched={feq.get('registers_matched')}", flush=True)
-    print(f"ATPG: coverage={dft.get('coverage')}, patterns={dft.get('patterns')}", flush=True)
+    print(f"ATPG: test_coverage={dft.get('test_coverage')}, fault_coverage={dft.get('fault_coverage')}, patterns={dft.get('patterns')}", flush=True)
     print(f"Tiny Tapeout Sky130 checklist ready={chk.get('ready')}", flush=True)
     for item in chk.get("requirements", []):
         if item.get("state") != "met":

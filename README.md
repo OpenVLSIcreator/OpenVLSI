@@ -65,6 +65,16 @@ Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automa
 | `soc/` | RV32I model and firmware co-simulation |
 | `kits/` | Process kits as data |
 
+## Download (macOS Apple Silicon)
+
+Prebuilt self-contained macOS (`arm64`) bundles containing `OpenVLSI.app`, `treespice`, and `openvlsi-mcp` (no Homebrew or Qt install required for analog schematic capture, TreeSPICE simulation, layout editing, 3D/EM, physics visualizer, and Academy) are published on [GitHub Releases](https://github.com/OpenVLSIcreator/OpenVLSI/releases).
+
+After dragging `OpenVLSI.app` to `/Applications`, clear the macOS Gatekeeper quarantine flag on the ad-hoc signed bundle once:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/OpenVLSI.app
+```
+
 ## Getting the Code
 
 ```bash

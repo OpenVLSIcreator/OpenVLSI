@@ -131,8 +131,9 @@ if(APPLE AND MACDEPLOYQT)
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/deploy
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/deploy
         COMMAND cp -R $<TARGET_BUNDLE_DIR:OpenVLSI> ${CMAKE_BINARY_DIR}/deploy/
+        COMMAND cp $<TARGET_FILE:openvlsi-mcp> ${CMAKE_BINARY_DIR}/deploy/OpenVLSI.app/Contents/MacOS/
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/deploy_macos.sh ${MACDEPLOYQT} ${CMAKE_BINARY_DIR}/deploy/OpenVLSI.app
-        DEPENDS OpenVLSI VERBATIM)
+        DEPENDS OpenVLSI openvlsi-mcp VERBATIM)
 endif()
 
 # ── Flow backends (Yosys / OpenROAD / KLayout drivers, report parsers) and the RV32I SoC ─────────────────────────
