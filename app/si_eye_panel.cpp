@@ -119,14 +119,19 @@ protected:
         p.setPen(QColor("#28344a"));
         p.drawRect(plot);
 
-        constexpr int kSpp = 32;
-        const int win = 2 * kSpp;  // 2 UI eye display
+        int spp = 32;
+        if (m_.timePs.size() >= 2 && m_.uiPs > 0.0) {
+            const double dt = m_.timePs[1] - m_.timePs[0];
+            if (dt > 1e-6) spp = std::clamp(int(std::round(m_.uiPs / dt)), 8, 256);
+        }
+        const int win = 2 * spp;  // 2 UI eye display
         const int total = static_cast<int>(m_.postWaveV.size());
-        if (total < win * 3) return;
+        if (total < win) return;
+        const int firstStart = (total >= 5 * spp) ? (2 * spp) : 0;
 
         auto drawEye = [&](const std::vector<double>& w, const QColor& col) {
-            p.setPen(QPen(col, 1.1));
-            for (int start = 3 * kSpp; start + win < total; start += kSpp) {
+            p.setPen(QPen(col, 1.3));
+            for (int start = firstStart; start + win <= total; start += spp) {
                 QPainterPath path;
                 for (int i = 0; i <= win; ++i) {
                     const double x = plot.left() + (double(i) / double(win)) * plot.width();
@@ -568,7 +573,7 @@ bool computeEyeFromSpiceRaw(const QString& preRawPath,
     const double tEnd = std::min(tPre.back(), tPost.back());
     const double tStart = std::max(tPre.front(), tPost.front());
     const double span = std::max(1.0, tEnd - tStart);
-    const int nPts = std::clamp(int(std::round(span / (uiPs / 16.0))), 64, 4096);
+    const int nPts = std::clamp(int(std::round(span / (uiPs / 32.0))), 64, 4096);
 
     auto interp = [](const std::vector<double>& ts, const std::vector<double>& vs, double t) -> double {
         if (t <= ts.front()) return vs.front();

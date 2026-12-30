@@ -337,6 +337,9 @@ bool scaffoldManualSocHierarchy(oadb::Workspace& ws,
                                 QString* summaryOut) {
     if (libraryName.empty() || !oadb::validName(libraryName)) return false;
     oadb::Library& lib = ensureLibrary(ws, libraryName);
+    if (!lib.libraryProp("tech").has_value()) {
+        lib.setLibraryProp("tech", "\"sg13g2\"");
+    }
 
     QStringList blocks = {
         QStringLiteral("cpu_cluster"),
