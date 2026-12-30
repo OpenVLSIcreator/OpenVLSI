@@ -1,0 +1,22 @@
+{
+  "tool": "TinyTapeout/tt-support-tools + LibreLane 3.1.0 (Docker)",
+  "pdk": "sky130A",
+  "top_module": "tt_um_openvlsi_mac_dsp",
+  "tile": "1x1 (161.00 x 111.52 um, met4 max)",
+  "clock_period_ns": 25.0,
+  "clock_hz": 40000000,
+  "stdcell_count": 1599,
+  "utilization": 0.676529,
+  "wirelength_um": 27674,
+  "route_drc_errors": 0,
+  "magic_drc_errors": 0,
+  "lvs_errors": 0,
+  "antenna_violating_nets": 0,
+  "antenna_violating_pins": 0,
+  "setup_ws_nom_tt_025C_1v80_ns": 14.99323196922817,
+  "setup_ws_max_ss_100C_1v60_ns": 5.692156240802496,
+  "hold_ws_min_ff_n40C_1v95_ns": 0.10758533257675333,
+  "precheck_passed": 19,
+  "precheck_total": 19,
+  "precheck_exit_code": 0
+}

@@ -238,14 +238,22 @@ QList<TtCommandSpec> buildTtCommands(const QString& projectDir, const QString& p
     if (includeHarden) cmds.append(toolCmd("harden", {"--pdk", safePdk, "--harden"}));
     if (includePng) cmds.append(toolCmd("create_png", {"--pdk", safePdk, "--create-png"}));
 
-    // Official precheck.py invocation
+    // Official precheck.py expects --gds <file.gds> --tech <pdk> run from tt/precheck so ../tech/<pdk> resolves.
+    QString gdsPath = QDir(absProj).filePath("tt_submission/project.gds");
+    QFile infoFile(QDir(absProj).filePath("info.yaml"));
+    if (infoFile.open(QIODevice::ReadOnly)) {
+        const TtInfoYaml parsed = parseTtInfoYaml(QString::fromUtf8(infoFile.readAll()));
+        if (!parsed.topModule.isEmpty()) gdsPath = QDir(absProj).filePath("tt_submission/" + parsed.topModule + ".gds");
+    }
+    const QString precheckDir = QDir(tools).filePath("precheck");
     if (useDocker) {
-        QStringList dargs = {"run", "--rm", "-v", absProj + ":/work", "-w", "/work"};
+        const QString gdsInDocker = "/work/tt_submission/" + QFileInfo(gdsPath).fileName();
+        QStringList dargs = {"run", "--rm", "-v", absProj + ":/work", "-w", "/work/tt/precheck"};
         if (!tools.startsWith(absProj + "/")) dargs << "-v" << (tools + ":/work/tt:ro");
-        dargs << img << "python3" << "/work/tt/precheck/precheck.py" << "--pdk" << safePdk;
-        cmds.append({"precheck", "docker", dargs, absProj});
+        dargs << img << "python3" << "/work/tt/precheck/precheck.py" << "--gds" << gdsInDocker << "--tech" << safePdk;
+        cmds.append({"precheck", "docker", dargs, precheckDir});
     } else {
-        cmds.append({"precheck", "python3", {QDir(tools).filePath("precheck/precheck.py"), "--pdk", safePdk}, absProj});
+        cmds.append({"precheck", "python3", {QDir(precheckDir).filePath("precheck.py"), "--gds", gdsPath, "--tech", safePdk}, precheckDir});
     }
     return cmds;
 }

@@ -54,7 +54,9 @@ project:
               nativeCmds[1].args.contains("--create-user-config") &&
               nativeCmds[2].args.contains("--harden") &&
               nativeCmds[3].args.contains("--create-png") &&
-              nativeCmds[4].step == "precheck",
+              nativeCmds[4].step == "precheck" &&
+              nativeCmds[4].args.contains("--gds") &&
+              nativeCmds[4].args.contains("--tech"),
           "buildTtCommands generates clone/config/harden/png/precheck native sequence");
 
     const auto dockerCmds = flow::buildTtCommands(tmp.path(), "ihp-sg13g2", tmp.filePath("tt"), true, false, true);
