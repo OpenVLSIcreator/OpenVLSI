@@ -16,9 +16,12 @@
 
 class QCheckBox;
 class QComboBox;
+class QCompleter;
+class QEvent;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QStringListModel;
 
 namespace app {
 
@@ -46,6 +49,7 @@ public:
     explicit Ciw(Session& session, QWidget* parent = nullptr);
     // `name` or `name {json object}`; false (and the reason in the log) when it does not parse or the command fails
     bool runLine(const QString& line);
+    const QStringList& commandHistory() const { return history_; }
     // Where tools open: the shell's tabs. Unset, each is a window of its own.
     void setHost(std::function<void(QWidget*)> host) { host_ = std::move(host); }
     void setForms(std::function<bool(const QString&, const QJsonObject&)> forms) { forms_ = std::move(forms); }  // a command's form, filled in as far as it goes; whether it ran
@@ -81,7 +85,11 @@ signals:
     void echoFormatChanged(app::EchoFormat format);
     void recordUiActionsChanged(bool enabled);
 
+protected:
+    bool eventFilter(QObject* obj, QEvent* event) override;
+
 private:
+    void refreshCompleter();
     QList<JournalEntry> scriptEntries() const;
     void append(const QString& html);
     void present(QWidget* tool);
@@ -99,6 +107,11 @@ private:
     QPushButton* saveButton_ = nullptr;
     QPlainTextEdit* log_;
     QLineEdit* input_;
+    QCompleter* completer_ = nullptr;
+    QStringListModel* completerModel_ = nullptr;
+    QStringList history_;
+    int historyIndex_ = -1;
+    QString historyDraft_;
     LibraryManager* libraryManager_ = nullptr;
     std::map<QString, QPointer<QWidget>> editors_;  // "lib/cell/view": a ViewEditor or an AdeExplorer
     std::map<QString, QPointer<FlowRunView>> flowViews_;

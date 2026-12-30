@@ -4,6 +4,8 @@
 #include "app/theme.h"
 #include "app/ui_commands.h"
 
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -32,9 +34,15 @@ PatternsView::PatternsView(Session& session, const QString& run, QWidget* parent
     verdict_->setAccessibleName("Verdict");
     verdict_->setWordWrap(true);
     stop_ = new QPushButton("Stop", central);
+    openTb_ = new QPushButton("Open Testbench", central);
+    openTb_->setEnabled(false);
+    copyStil_ = new QPushButton("Copy STIL Path", central);
+    copyStil_->setEnabled(false);
     top->addWidget(title_);
     top->addSpacing(14);
     top->addWidget(verdict_, 1);
+    top->addWidget(openTb_);
+    top->addWidget(copyStil_);
     top->addWidget(stop_);
     layout->addLayout(top);
     summary_ = new QLabel(central);
@@ -60,7 +68,16 @@ PatternsView::PatternsView(Session& session, const QString& run, QWidget* parent
         const cmd::Result r = session_.call("job_stop", {{"job", "patterns/" + run_}});
         if (!r.ok) verdict_->setText(r.error);
     });
-    bindActions(this, {{"Stop", "job_stop"}});
+    connect(openTb_, &QPushButton::clicked, this, [this] {
+        if (tbPath_.isEmpty()) return;
+        const cmd::Result r = session_.call("rtl_open", {{"file", tbPath_}});
+        if (!r.ok) verdict_->setText(r.error);
+    });
+    connect(copyStil_, &QPushButton::clicked, this, [this] {
+        if (stilPath_.isEmpty()) return;
+        if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(stilPath_);
+    });
+    bindActions(this, {{"Stop", "job_stop"}, {"Open Testbench", "rtl_open"}});
     poll_ = new QTimer(this);
     poll_->setInterval(1000);
     connect(poll_, &QTimer::timeout, this, [this] { refresh(); });
@@ -97,16 +114,25 @@ void PatternsView::refresh() {
     const QLocale l;
     if (slow) title_->setText(QString("Test patterns for %1, at speed: %2 ns from launch to capture").arg(o["flow_run"].toString()).arg(o["period_ns"].toDouble()));
     if (shorts) title_->setText(QString("Test patterns for %1: neighbours shorted, by its layout").arg(o["flow_run"].toString()));
+    QStringList clocks;
+    for (const auto& ck : o["clocks"].toArray()) clocks << ck.toString();
+    const QString clockNote = clocks.size() > 1 ? QString("%1 clock domains (%2). ").arg(clocks.size()).arg(clocks.join(", "))
+                                                : (clocks.size() == 1 ? QString("Clock: %1. ").arg(clocks.front()) : QString());
+    tbPath_ = o["testbench"].toString();
+    stilPath_ = o["stil"].toString();
+    openTb_->setEnabled(!tbPath_.isEmpty());
+    copyStil_->setEnabled(!stilPath_.isEmpty());
     summary_->setText(QString((shorts ? "%1 ways that two neighbours, shorted, pull one to 0 or 1: %2 shown by the patterns, %3 by the chains," : slow ? "%1 slow rises and falls: %2 shown by the patterns, %3 by the chains," : "%1 stuck-at faults: %2 shown by the patterns, %3 by the chains and resets themselves,") + QString(" %4 that no pattern can show%10, %5 undecided. %6 registers in %7 %8, %9 clock cycles in all. "))
                           .arg(l.toString(o["faults"].toInt()), l.toString(o["detected"].toInt()), l.toString(o["by_chain_test"].toInt()), l.toString(o["untestable"].toInt()), l.toString(o["undecided"].toInt()),
                                l.toString(o["registers"].toInt()), QString::number(o["chains"].toInt()), o["chains"].toInt() == 1 ? "chain" : "chains", l.toString(qlonglong(o["cycles"].toDouble())),
                                o["untestable_behind_memory"].toInt() ? QString(" (%1 of them behind a memory, whose contents the scan does not set)").arg(l.toString(o["untestable_behind_memory"].toInt())) : QString()) +
+                      clockNote +
                       (shorts ? QString("Of the %1 closest pairs; not counted are %2 ways that would feed a net back to itself, and %3 on the clock or the scan's own wires. ")
                                     .arg(l.toString(o["bridges"].toObject()["pairs"].toInt()), l.toString(o["bridges"].toObject()["loops"].toInt()), l.toString(o["bridges"].toObject()["clock_or_scan"].toInt()))
                               : QString()) +
                       (checked.isEmpty() ? QString("Not checked on the netlist.")
                                          : QString("Checked on the routed netlist in Icarus: the good chip passes, and each of %1 faults forced on it fails.").arg(checked["faults_forced"].toInt())) +
-                      "\nTestbench: " + o["testbench"].toString() + (o.contains("stil") ? "\nFor a tester (STIL): " + o["stil"].toString() : QString()));
+                      "\nTestbench: " + tbPath_ + (stilPath_.isEmpty() ? QString() : "\nFor a tester (STIL): " + stilPath_));
     PlotTrace trace{"coverage, % of all faults", t.pass, {}, {}};
     const QJsonArray curve = o["curve"].toArray();
     for (int k = 0; k < curve.size(); ++k) trace.x.push_back(k), trace.y.push_back(curve[k].toDouble() * 100);

@@ -9,6 +9,7 @@
 #include <functional>
 
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTimer;
 class QTreeWidget;
@@ -31,8 +32,10 @@ public:
     bool simulateLayout(const QString& library, const QString& cell, const QJsonObject& bench);  // {}: the one last simulated. ade_layout_compare, its result followed in ADE
 
 private:
+    void applyFilter();
     Session& session_;
     Actions actions_;
+    QLineEdit* filter_;
     QTreeWidget* tree_;
     QLabel* details_;
     QTimer* poll_;

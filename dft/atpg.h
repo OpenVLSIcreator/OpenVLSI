@@ -35,9 +35,11 @@ struct Register {
     int q = -1, next = -1;        // nets: what it holds, what it takes at the clock
     int scanIn = -1;              // the net at its scan input
     bool clockRises = true;
+    int clockIndex = 0;           // index into Circuit::clocks
     int resetsTo = -1;            // what its reset (an input in held) leaves; -1: it has none
 };
 struct Circuit {
+    struct ClockDomain { int net = -1; bool rises = true; };
     std::vector<std::string> nets;
     std::vector<Gate> gates;               // in order: a gate after those that drive it
     std::vector<int> driver;               // net -> gate, -1 none
@@ -50,7 +52,7 @@ struct Circuit {
     std::vector<int> swallowed;            // and nets a memory reads: what goes in is not seen
     // The chains: registers from scan input to scan output; inverted[k]: whether register k holds the inverse of what was shifted in, counted
     // along the chain
-    struct Chain { int in = -1, out = -1; std::vector<int> registers; std::vector<bool> inverted; bool outInverted = false; };
+    struct Chain { int in = -1, out = -1, clock = -1; std::vector<int> registers; std::vector<bool> inverted; bool outInverted = false; };
     std::vector<Chain> chains;
     // The kinds of clock gate it has. A register behind one keeps its value while the gate is off: its data side reads the gate's "clock on", which is a gate of the
     // circuit's own (enable or test), not a pin of the chip's
@@ -58,11 +60,18 @@ struct Circuit {
     std::vector<ClockGate> clockGates;
     std::set<int> internal;                // nets of this circuit that are none of the netlist's: a constant, a register's data side, a clock gate's "on"
     int clock = -1, scanEnable = -1;
+    std::vector<ClockDomain> clocks;       // all clock domains (clocks[0].net == clock when non-empty)
     bool scanEnableHigh = true;
     std::vector<bool> shiftPath;           // gate -> it only carries the clock, the scan enable or the scan data: the chain test covers it
+    bool isClock(int net) const {
+        if (net == clock) return true;
+        for (const auto& ck : clocks)
+            if (ck.net == net) return true;
+        return false;
+    }
 };
-// From Yosys's JSON of the netlist and the Liberty files of its cells; throws on what is not a full-scan, one-clock design
-Circuit readCircuit(const QJsonObject& yosysJson, const std::string& top, const std::vector<std::string>& liberty, const std::string& clock, const std::string& scanEnable);
+// From Yosys's JSON of the netlist and the Liberty files of its cells; supports single-clock and multi-clock full-scan designs
+Circuit readCircuit(const QJsonObject& yosysJson, const std::string& top, const std::vector<std::string>& liberty, const std::string& clock, const std::string& scanEnable, const std::vector<std::string>& extraClocks = {});
 
 struct Fault {
     int net = -1;               // the net at the site

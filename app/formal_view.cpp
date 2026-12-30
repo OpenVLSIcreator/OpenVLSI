@@ -9,6 +9,7 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSplitter>
@@ -47,6 +48,12 @@ FormalView::FormalView(Session& session, const QString& run, QWidget* parent) : 
     top->addWidget(source_);
     top->addWidget(equivBtn);
     layout->addLayout(top);
+    filter_ = new QLineEdit(central);
+    filter_->setPlaceholderText("Filter properties or points…");
+    filter_->setClearButtonEnabled(true);
+    filter_->setAccessibleName("Filter formal results");
+    connect(filter_, &QLineEdit::textChanged, this, [this] { applyFilter(); });
+    layout->addWidget(filter_);
     auto* split = new QSplitter(Qt::Vertical, central);
     table_ = new QTableWidget(split);
     table_->setAccessibleName("Results");
@@ -60,6 +67,8 @@ FormalView::FormalView(Session& session, const QString& run, QWidget* parent) : 
     split->setChildrenCollapsible(false);
     split->setStretchFactor(0, 2);
     split->setStretchFactor(1, 3);
+    table_->setMinimumHeight(140);
+    split->setSizes({200, 300});
     layout->addWidget(split, 1);
     setCentralWidget(central);
     const auto showSource = [this] {
@@ -91,6 +100,24 @@ FormalView::FormalView(Session& session, const QString& run, QWidget* parent) : 
 }
 
 QString FormalView::verdict() const { return verdict_->text(); }
+
+void FormalView::applyFilter() {
+    const QString needle = filter_ ? filter_->text().trimmed() : QString();
+    for (int r = 0; r < table_->rowCount(); ++r) {
+        if (needle.isEmpty()) {
+            table_->setRowHidden(r, false);
+            continue;
+        }
+        bool match = false;
+        for (int c = 0; c < table_->columnCount(); ++c) {
+            if (const auto* item = table_->item(r, c); item && item->text().contains(needle, Qt::CaseInsensitive)) {
+                match = true;
+                break;
+            }
+        }
+        table_->setRowHidden(r, !match);
+    }
+}
 
 void FormalView::showWaves(int row) {
     const auto* item = table_->item(row, 0);
@@ -171,9 +198,14 @@ void FormalView::refresh() {
         const QJsonArray all = o["properties"].toArray();
         int good = 0;
         for (const auto& v : all) good += v.toObject()["state"] == "proven" || v.toObject()["state"] == "covered";
-        say(QString("%1 of %2 hold").arg(good).arg(all.size()), good == all.size() ? t.pass : t.fail);
+        QStringList clocks;
+        for (const auto& ck : o["clocks"].toArray()) clocks << ck.toString();
+        const QString clkNote = o["multiclock"].toBool()
+                                    ? QString("  (multi-clock: %1)").arg(clocks.isEmpty() ? o["clock"].toString() : clocks.join(", "))
+                                    : (clocks.isEmpty() ? QString() : QString("  (%1)").arg(clocks.join(", ")));
+        say(QString("%1 of %2 hold").arg(good).arg(all.size()) + clkNote, good == all.size() ? t.pass : t.fail);
         fill({"Property", "Kind", "Outcome", "Cycles", "Source"}, int(all.size()));
-        int first = -1;
+        int firstFail = -1, firstWitness = -1;
         for (int k = 0; k < all.size(); ++k) {
             const QJsonObject x = all[k].toObject();
             const QString st = x["state"].toString();
@@ -187,10 +219,13 @@ void FormalView::refresh() {
             cell(k, 3, x.contains("vcd") ? QString::number(x["cycles"].toInt()) : QString());
             const QString source = x["source"].toString();
             cell(k, 4, QFileInfo(source.section(':', 0, 0)).fileName() + ":" + source.section(':', 1).section('.', 0, 0));
-            if (first < 0 && st == "fails") first = k;
+            if (firstFail < 0 && st == "fails") firstFail = k;
+            if (firstWitness < 0 && x.contains("vcd")) firstWitness = k;
         }
-        if (first >= 0 && table_->currentRow() < 0) table_->setCurrentCell(first, 0);  // what went wrong, at once
+        const int pick = firstFail >= 0 ? firstFail : firstWitness;
+        if (pick >= 0 && table_->currentRow() < 0) table_->setCurrentCell(pick, 0);  // show failure or witness waveform at once
     }
+    applyFilter();
     table_->resizeColumnsToContents();
 }
 

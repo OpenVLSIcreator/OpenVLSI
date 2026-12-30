@@ -62,7 +62,13 @@ QJsonObject patterns(const QJsonObject& a, RunRecord& job) {
     std::ofstream(job.dir / "read.ys") << script << "read_verilog -sv \"" << s(a, "netlist") << "\"\nhierarchy -check -top " << top << "\nwrite_json netlist.json\ndesign -reset\n" << models << "write_verilog -noattr cells.v\ndesign -reset\n" << boxes << (boxes.empty() ? "" : "write_verilog -noattr -blackboxes boxes.v\n");
     std::ofstream(job.dir / "boxes.v") << "\n";  // none, unless Yosys writes them
     tool(tools.yosys, {"-q", "-l", "read.log", "read.ys"}, job, job.dir);
-    const dft::Circuit c = dft::readCircuit(readJson(job.dir / "netlist.json"), top, liberty, s(a, "clock"), s(a, "scan_enable"));
+    std::vector<std::string> extraClocks;
+    for (const auto& ck : a["clocks"].toArray()) {
+        const std::string name = ck.toString().toStdString();
+        if (!name.empty() && name != s(a, "clock") && std::find(extraClocks.begin(), extraClocks.end(), name) == extraClocks.end())
+            extraClocks.push_back(name);
+    }
+    const dft::Circuit c = dft::readCircuit(readJson(job.dir / "netlist.json"), top, liberty, s(a, "clock"), s(a, "scan_enable"), extraClocks);
 
     // A clock gate's Liberty gives it no function Yosys could write: its model, open while the clock is low
     std::ofstream gateModels(job.dir / "clock_gates.v");
@@ -241,7 +247,9 @@ QJsonObject patterns(const QJsonObject& a, RunRecord& job) {
     size_t longest = 0;
     for (const auto& ch : c.chains) longest = std::max(longest, ch.registers.size());
     const double cycles = double(found.patterns.size() + 1) * double(longest + (fast ? 2 : 1));
-    QJsonObject out{{"kind", fast ? "transition" : shorts ? "bridge" : "stuck"}, {"period_ns", fast ? QJsonValue(period) : QJsonValue()}, {"faults", total}, {"detected", count[dft::Fault::detected]}, {"by_chain_test", count[dft::Fault::chain]}, {"untestable", count[dft::Fault::untestable]}, {"untestable_behind_memory", shadowed}, {"undecided", count[dft::Fault::aborted] + count[dft::Fault::open]},
+    QJsonArray clocksOut;
+    for (const auto& dom : c.clocks) clocksOut.append(q(c.inputName.at(dom.net)));
+    QJsonObject out{{"kind", fast ? "transition" : shorts ? "bridge" : "stuck"}, {"period_ns", fast ? QJsonValue(period) : QJsonValue()}, {"clocks", clocksOut}, {"faults", total}, {"detected", count[dft::Fault::detected]}, {"by_chain_test", count[dft::Fault::chain]}, {"untestable", count[dft::Fault::untestable]}, {"untestable_behind_memory", shadowed}, {"undecided", count[dft::Fault::aborted] + count[dft::Fault::open]},
             {"fault_coverage", seen / total}, {"test_coverage", testable > 0 ? seen / testable : 0.0}, {"patterns", qint64(found.patterns.size())}, {"registers", qint64(c.registers.size())}, {"chains", qint64(c.chains.size())},
             {"longest_chain", qint64(longest)}, {"cycles", cycles}, {"not_seen", missed}, {"curve", curve}, {"checked", checked}, {"testbench", q((job.dir / "patterns.v").string())}, {"vectors", q((job.dir / "patterns.mem").string())}, {"stil", q((job.dir / "patterns.stil").string())}};
     if (shorts) out["bridges"] = bridged;
@@ -259,7 +267,8 @@ void addDftCommands(Registry& r) {
                                                                                                                      "a period apart after the scan (launch on capture), the inputs held. bridge: two nets that run beside each other in the layout "
                                                                                                                      "shorted together, each pulled to 0 or to 1 by the other"}}},
                    {"pairs", param("integer", "bridge: at most this many pairs, those with the most coupling first (default 1000)")},
-                   {"period_ns", param("number", "transition: from launch to capture (default the run's clock period)")}, {"scan_enable", param("string", "the scan enable input (default scan_enable_0, the flow's)")}, {"clock", param("string", "the clock input (default the run's)")},
+                   {"period_ns", param("number", "transition: from launch to capture (default the run's clock period)")}, {"scan_enable", param("string", "the scan enable input (default scan_enable_0, the flow's)")}, {"clock", param("string", "the primary clock input (default the run's)")},
+                   {"clocks", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "all clock inputs for multi-clock scan designs (default: clock, or the run's clocks)"}}},
                    {"random_blocks", param("integer", "at most this many blocks of 64 random patterns (default 32)")}, {"backtracks", param("integer", "how long to search for one fault before it goes to the SAT solver (default 200)")},
                    {"check", param("boolean", "run them on the netlist in Icarus (default true)")}, {"sample", param("integer", "faults to force in that check (default 24)")},
                    {"wait", param("boolean", "wait for the result (default true); false starts it in the background (jobs_list, dft_result, job_stop)")}}),
@@ -279,6 +288,14 @@ void addDftCommands(Registry& r) {
                a["netlist"] = q(netlist.string());
                a["top"] = rec["top"];
                if (!a.contains("clock")) a["clock"] = rec["clock_port"];
+               if (!a.contains("clocks") && rec.contains("clocks") && rec["clocks"].isArray()) a["clocks"] = rec["clocks"];
+               if (a.contains("clocks")) {
+                   const QJsonArray cks = a["clocks"].toArray();
+                   if (cks.isEmpty()) throw std::invalid_argument("clocks must not be empty");
+                   for (const auto& ck : cks)
+                       if (!std::regex_match(ck.toString().toStdString(), plain)) throw std::invalid_argument("clock '" + ck.toString().toStdString() + "' is not a plain identifier");
+                   if (!given.contains("clock")) a["clock"] = cks[0];
+               }
                if (!a.contains("scan_enable")) a["scan_enable"] = "scan_enable_0";
                for (const char* k : {"clock", "scan_enable"})
                    if (!std::regex_match(s(a, k), plain)) throw std::invalid_argument(std::string(k) + " is an input's plain name");

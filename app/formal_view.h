@@ -6,6 +6,7 @@
 #include <QMainWindow>
 
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class QTimer;
@@ -26,11 +27,13 @@ public:
 
 private:
     void showWaves(int row);
+    void applyFilter();
     Session& session_;
     QString run_, shown_;
     QLabel* title_;
     QLabel* verdict_;
     QLabel* cursor_;
+    QLineEdit* filter_;
     QPushButton* stop_;
     QPushButton* source_;
     QTableWidget* table_;

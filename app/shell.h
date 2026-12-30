@@ -76,6 +76,7 @@ public:
     void newView(const QString& type, const QJsonObject& where);
     bool runForm(const QString& command, const QJsonObject& prefill = {});  // no parameters: runs it; else its form
     void showConsole(bool on);
+    void resetLayout();
     QString stageName() const;
     bool sidePanelVisible() const;
     void setSidePanelVisible(bool on);
@@ -103,12 +104,16 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* e) override;
+    bool eventFilter(QObject* obj, QEvent* event) override;
 
 private:
     std::map<QString, QPointer<Console>> consoles_;  // "tcl", "python"
     void host(QWidget* tool);
     void adopt(QWidget* tool);
     void closeTab(int index);
+    void showTabContextMenu(const QPoint& pos);
+    void saveLayout();
+    void restoreLayout();
     bool discard_ = false;
     bool mayClose(QWidget* tool);
     void rebuildMenus();
@@ -149,6 +154,7 @@ private:
     OnboardingWidget* onboarding_ = nullptr;
     QVBoxLayout* recentList_;
     QLabel *crumb_, *startWorkspace_;
+    QToolButton *statusCmd_ = nullptr, *statusJobs_ = nullptr, *statusApi_ = nullptr;
     std::vector<QToolButton*> stages_;
     QToolButton *consoleButton_, *search_;
     QJsonArray menuItems_;

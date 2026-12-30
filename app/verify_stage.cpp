@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
 #include <QTimer>
@@ -67,6 +68,12 @@ VerifyPanel::VerifyPanel(Session& session, Actions actions, QWidget* parent) : Q
     formal->addWidget(prove);
     formal->addWidget(equal);
     layout->addLayout(formal);
+    filter_ = new QLineEdit(this);
+    filter_->setPlaceholderText("Filter verification runs…");
+    filter_->setClearButtonEnabled(true);
+    filter_->setAccessibleName("Filter verification runs");
+    connect(filter_, &QLineEdit::textChanged, this, [this] { applyFilter(); });
+    layout->addWidget(filter_);
     tree_ = new QTreeWidget(this);
     tree_->setHeaderHidden(true);
     new EmptyHint(tree_, "Checks of your layouts are listed here. Open a layout, then run the design rules (DRC) or compare it with its schematic (LVS).");
@@ -91,6 +98,22 @@ VerifyPanel::VerifyPanel(Session& session, Actions actions, QWidget* parent) : Q
 }
 
 QString VerifyPanel::details() const { return details_->text(); }
+
+void VerifyPanel::applyFilter() {
+    const QString needle = filter_ ? filter_->text().trimmed() : QString();
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* group = tree_->topLevelItem(i);
+        const bool groupMatches = needle.isEmpty() || group->text(0).contains(needle, Qt::CaseInsensitive);
+        bool anyChildVisible = false;
+        for (int j = 0; j < group->childCount(); ++j) {
+            QTreeWidgetItem* child = group->child(j);
+            const bool show = groupMatches || child->text(0).contains(needle, Qt::CaseInsensitive);
+            child->setHidden(!show);
+            anyChildVisible = anyChildVisible || show;
+        }
+        group->setHidden(!groupMatches && !anyChildVisible);
+    }
+}
 
 void VerifyPanel::refresh() {
     const cmd::Result r = session_.call("verify_list");
@@ -147,6 +170,7 @@ void VerifyPanel::refresh() {
         item->setForeground(0, state == "running" ? t.via : good ? t.pass : t.fail);
         if (run == keep) tree_->setCurrentItem(item);
     }
+    applyFilter();
 }
 
 bool VerifyPanel::extract(const QString& run, bool resistance, bool coupling) {

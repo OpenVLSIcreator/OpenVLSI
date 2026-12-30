@@ -38,12 +38,15 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QScrollArea>
 #include <QMenu>
 #include <QMenuBar>
@@ -386,7 +389,10 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
     tabs_->setElideMode(Qt::ElideMiddle);
+    tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+    tabs_->tabBar()->installEventFilter(this);
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &Shell::closeTab);
+    connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, &Shell::showTabContextMenu);
 
     // The start page: where a session begins, with quick actions, recent views, and in-app onboarding
     auto* startScroll = new QScrollArea(tabs_);
@@ -754,6 +760,13 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     viewMenu_ = new QMenu("&Window", this);
     viewMenu_->addAction("Side Panel", QKeySequence("Ctrl+B"), this, [this] { panels_->setVisible(!panels_->isVisible()); });
     viewMenu_->addAction("View Settings…", this, [this] { showViewSettings(); });
+    viewMenu_->addAction("Next Tab", QKeySequence("Ctrl+]"), this, [this] {
+        if (tabs_->count() > 1) tabs_->setCurrentIndex((tabs_->currentIndex() + 1) % tabs_->count());
+    });
+    viewMenu_->addAction("Previous Tab", QKeySequence("Ctrl+["), this, [this] {
+        if (tabs_->count() > 1) tabs_->setCurrentIndex((tabs_->currentIndex() + tabs_->count() - 1) % tabs_->count());
+    });
+    viewMenu_->addAction("Reset Layout", this, [this] { resetLayout(); });
     viewMenu_->addSeparator();
     for (int k = 0; k < (int)kStageNames.size(); ++k) {
         const QString name = kStageNames[k];
@@ -805,15 +818,73 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                          },
                          true});
 
+    session_.addCommand({"ui_layout_reset", "Resets the main window splitters and side/bottom panels to their default layout.",
+                         cmd::object({}),
+                         [this](cmd::Context&, const QJsonObject&) {
+                             resetLayout();
+                             return QJsonValue(true);
+                         },
+                         true});
     addUiCommands(session_, *this);
     api_ = new ApiServer(session_, this);
     if (!api_->listening()) qWarning("OpenVLSI API: %s", qPrintable(api_->error()));
+
+    // Compact live status bar: last command outcome, running jobs counter, and local API endpoint
+    statusBar()->setSizeGripEnabled(false);
+    auto makeStatusButton = [this](const QString& text, const QString& tip) {
+        auto* b = new QToolButton(statusBar());
+        b->setAutoRaise(true);
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setCursor(Qt::PointingHandCursor);
+        return b;
+    };
+    statusCmd_ = makeStatusButton("Ready", "Last command outcome (click to open Commands)");
+    statusCmd_->setAccessibleName("Last command status");
+    connect(statusCmd_, &QToolButton::clicked, this, [this] {
+        showConsole(true);
+        bottom_->setCurrentWidget(ciw_);
+    });
+    statusJobs_ = makeStatusButton("Jobs: idle", "Background EDA jobs (click to open Jobs)");
+    statusJobs_->setAccessibleName("Running jobs status");
+    connect(statusJobs_, &QToolButton::clicked, this, [this] { showJobs(); });
+    const QString apiShort = api_->listening() ? QFileInfo(api_->endpoint()).fileName() : QString("off");
+    statusApi_ = makeStatusButton("API: " + apiShort,
+                                  api_->listening() ? ("Local JSON/MCP socket: " + api_->endpoint() + " (click to copy)") : QString("Local API server is not listening"));
+    statusApi_->setAccessibleName("API endpoint status");
+    connect(statusApi_, &QToolButton::clicked, this, [this] {
+        if (!api_ || !api_->listening()) return;
+        if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(api_->endpoint());
+        statusBar()->showMessage("Copied API endpoint: " + api_->endpoint(), 2500);
+    });
+    statusBar()->addWidget(statusCmd_, 1);
+    statusBar()->addPermanentWidget(statusJobs_);
+    statusBar()->addPermanentWidget(statusApi_);
+    connect(&session_, &Session::called, this, [this](const QString& name, const QJsonObject&, const cmd::Result& r, bool readOnly) {
+        if (!statusCmd_ || (readOnly && session_.depth() > 0)) return;
+        const Theme& t = Theme::current();
+        if (r.ok) {
+            statusCmd_->setText("✓ " + name);
+            statusCmd_->setStyleSheet(QString("color: %1;").arg(t.muted.name()));
+        } else {
+            QString err = r.error;
+            if (err.size() > 90) err = err.left(87) + "…";
+            statusCmd_->setText("✗ " + name + ": " + err);
+            statusCmd_->setStyleSheet(QString("color: %1;").arg(t.fail.name()));
+        }
+    });
+    connect(jobs_, &JobsPanel::runningChanged, this, [this](int n) {
+        if (!statusJobs_) return;
+        const Theme& t = Theme::current();
+        statusJobs_->setText(n ? QString("Jobs: %1 running").arg(n) : QString("Jobs: idle"));
+        statusJobs_->setStyleSheet(QString("color: %1;").arg(n ? t.via.name() : t.muted.name()));
+    });
     bindActions(this, {{"New Library…", "library_create"}, {"New Cell…", "cell_create"}, {"New View…", "view_create"}, {"Open Cellview…", "editor_open"},
                        {"Import Netlist…", "netlist_import"}, {"Import GDS…", "layout_import_gds"}, {"Export GDS…", "layout_export_gds"}, {"Install PDK…", "pdk_install"}, {"Install PDK Cells…", "pdk_install_cells"},
                        {"Install Kit Devices…", "kit_install"}, {"New Process Kit…", "kit_create"}, {"Edit Process Kit…", "kit_view"}, {"Check Process Kit…", "kit_check"},
                        {"Close Tab", "ui_tab_close"}, {"Quit", "ui_quit"}, {"Command Palette", "api_list"}, {"Command Window", "ui_console"}, {"Jobs", "ui_jobs"}, {"Tcl Console", "console_open"}, {"Python Console", "console_open"}, {"Run DRC…", "verify_drc"},
                        {"Run LVS…", "verify_lvs"}, {"Ship It…", "ship_view"}, {"Netlist as Verilog…", "netlist_verilog"}, {"Characterize Cell…", "lib_characterize"}, {"Characterize Variation…", "lib_variation"}, {"EDA Tools…", "ui_help"}, {"Keyboard Shortcuts…", "ui_shortcuts"},
-                       {"Welcome & Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Design", "ui_stage"},
+                       {"Welcome & Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Reset Layout", "ui_layout_reset"}, {"Design", "ui_stage"},
                        {"RTL", "ui_stage"}, {"Simulate", "ui_stage"}, {"Implement", "ui_stage"}, {"Verify", "ui_stage"}, {"Test", "ui_stage"}, {"Library Manager", "ui_library_manager"},
                        {"Match the system", "ui_theme"}, {"Light", "ui_theme"}, {"Dark", "ui_theme"}});
     // A document in a tab of its own (the guide, the command reference, ...): one tab a title, shown again when asked again
@@ -930,10 +1001,18 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
             const QString l = param.startsWith("master") ? lib({"masterLibrary", "master_library", "library"}) : lib({"library"});
             const QString c = param.startsWith("master") ? cur[param == "masterView" ? "master" : "master_cell"].toString() : cur["cell"].toString();
             for (const auto& v : session_.call("library_views", {{"library", l}}).value.toObject()[c].toArray()) out.values << v.toObject()["view"].toString();
+        } else if (param == "design") {
+            out.values = names(session_.call("rtl_design_list"), "design");
         } else if (param == "flow_run") {
             out.values = names(session_.call("flow_list"), "run");
         } else if (param == "run") {
-            out.values = names(session_.call(command.startsWith("test_") ? "test_list" : command.startsWith("ship_") ? "flow_list" : "verify_list"), "run");
+            const char* src = command.startsWith("test_") ? "test_list"
+                            : command.startsWith("formal_") ? "formal_list"
+                            : command == "dft_patterns" ? "flow_list"
+                            : command.startsWith("dft_") ? "dft_list"
+                            : command.startsWith("ship_") ? "flow_list"
+                            : "verify_list";
+            out.values = names(session_.call(src), "run");
         } else if ((param == "device" || (param == "type" && command.startsWith("layout_pcell_"))) && !cur["library"].toString().isEmpty()) {
             const QString make = command == "layout_pcell_res" ? "resistor" : command == "layout_pcell_cap" ? "capacitor" : command == "layout_device" ? QString() : "transistor";
             for (const auto& d : session_.call("layout_devices", {{"library", cur["library"].toString()}}).value.toArray())
@@ -1019,6 +1098,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     resize(std::min(1360, avail.width()), std::min(860, avail.height()));
     showStage(0);
     showConsole(QSettings().value("console", true).toBool());
+    restoreLayout();
     refreshIcons();
     refreshStart();
     rebuildMenus();
@@ -1146,6 +1226,82 @@ void Shell::closeTab(int index) {
     if (!w || w == start_ || !mayClose(w)) return;
     tabs_->removeTab(index);
     w->deleteLater();
+}
+
+void Shell::showTabContextMenu(const QPoint& pos) {
+    const int idx = tabs_->tabBar()->tabAt(pos);
+    if (idx < 0) return;
+    QMenu menu(this);
+    QAction* closeOne = menu.addAction("Close Tab", this, [this, idx] { closeTab(idx); });
+    closeOne->setEnabled(idx > 0);
+    QAction* closeOthers = menu.addAction("Close Other Tabs", this, [this, idx] {
+        for (int k = tabs_->count() - 1; k > 0; --k)
+            if (k != idx) closeTab(k);
+    });
+    closeOthers->setEnabled(tabs_->count() > (idx > 0 ? 2 : 1));
+    QAction* closeRight = menu.addAction("Close Tabs to the Right", this, [this, idx] {
+        for (int k = tabs_->count() - 1; k > idx; --k) closeTab(k);
+    });
+    closeRight->setEnabled(idx + 1 < tabs_->count());
+    QAction* closeAll = menu.addAction("Close All Tabs", this, [this] {
+        for (int k = tabs_->count() - 1; k > 0; --k) closeTab(k);
+    });
+    closeAll->setEnabled(tabs_->count() > 1);
+    const QString crumb = idx > 0 ? crumbOf(tabs_->widget(idx)) : session_.workspaceFile();
+    if (!crumb.isEmpty()) {
+        menu.addSeparator();
+        menu.addAction("Copy Path", this, [crumb] {
+            if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(crumb);
+        });
+    }
+    menu.exec(tabs_->tabBar()->mapToGlobal(pos));
+}
+
+bool Shell::eventFilter(QObject* obj, QEvent* event) {
+    if (obj == tabs_->tabBar() && event->type() == QEvent::MouseButtonRelease) {
+        auto* me = static_cast<QMouseEvent*>(event);
+        if (me->button() == Qt::MiddleButton) {
+            const int idx = tabs_->tabBar()->tabAt(me->pos());
+            if (idx > 0) {
+                closeTab(idx);
+                return true;
+            }
+        }
+    }
+    return QMainWindow::eventFilter(obj, event);
+}
+
+void Shell::saveLayout() {
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
+    QSettings s;
+    s.setValue("shell/geometry", saveGeometry());
+    if (outer_) s.setValue("shell/outerSplitter", outer_->saveState());
+    if (inner_) s.setValue("shell/innerSplitter", inner_->saveState());
+    if (panels_) s.setValue("shell/sidePanel", !panels_->isHidden());
+}
+
+void Shell::restoreLayout() {
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
+    QSettings s;
+    if (const QByteArray geom = s.value("shell/geometry").toByteArray(); !geom.isEmpty()) restoreGeometry(geom);
+    if (outer_)
+        if (const QByteArray st = s.value("shell/outerSplitter").toByteArray(); !st.isEmpty()) outer_->restoreState(st);
+    if (inner_)
+        if (const QByteArray st = s.value("shell/innerSplitter").toByteArray(); !st.isEmpty()) inner_->restoreState(st);
+    if (panels_ && s.contains("shell/sidePanel")) panels_->setVisible(s.value("shell/sidePanel", true).toBool());
+}
+
+void Shell::resetLayout() {
+    if (panels_) panels_->show();
+    if (learn_) learn_->hide();
+    showConsole(true);
+    if (outer_) outer_->setSizes({250, 1000, 0});
+    if (inner_) inner_->setSizes({640, 170});
+    QSettings s;
+    s.remove("shell/geometry");
+    s.remove("shell/outerSplitter");
+    s.remove("shell/innerSplitter");
+    s.remove("shell/sidePanel");
 }
 
 void Shell::rebuildMenus() {
@@ -1494,6 +1650,7 @@ CommandPalette* Shell::newPalette() {
     entries.push_back(CommandPalette::Entry::setting("Toggle Side Panel", "Show or hide the left stage navigator", [this] { session_.call("ui_panel", {{"visible", !sidePanelVisible()}}); }));
     entries.push_back(CommandPalette::Entry::setting("Toggle Command Window", "Show or hide the bottom Commands, Jobs, and Work List panel", [this] { session_.call("ui_console", {{"visible", !consoleVisible()}}); }));
     entries.push_back(CommandPalette::Entry::setting("View Settings", "Configure visibility, selectability, colour, brightness, and hierarchy levels", [this] { session_.call("view_settings_show"); }));
+    entries.push_back(CommandPalette::Entry::setting("Reset Layout", "Restore default side panel, tab area, and command window proportions", [this] { session_.call("ui_layout_reset"); }));
     return new CommandPalette(std::move(entries), this);
 }
 
@@ -1508,6 +1665,7 @@ void Shell::openPalette() {
 void Shell::closeEvent(QCloseEvent* e) {
     for (int k = 0; k < tabs_->count(); ++k)
         if (!mayClose(tabs_->widget(k))) return e->ignore();
+    saveLayout();
     QMainWindow::closeEvent(e);
     qApp->quit();
 }

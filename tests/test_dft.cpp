@@ -1,6 +1,8 @@
 // The test pattern engine (dft/atpg) against exhaustive truth: small scan circuits where every input and state can be tried, so that each fault is
 // known to be testable or not. What the engine calls untestable must be, what it says a pattern shows must be shown, and nothing testable may be missed.
 #include "dft/atpg.h"
+#include "flow/rtl_flow.h"
+#include "flow/subprocess.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -31,6 +33,10 @@ static const char* kLiberty = R"~(library (tiny) {
     pin (GCK) { direction : output; clock_gate_out_pin : true; state_function : "CK * on"; } }
   cell (DFF) { ff (IQ, IQN) { clocked_on : "CK"; next_state : "D"; } pin (CK) { direction : input; } pin (D) { direction : input; } pin (Q) { direction : output; function : "IQ"; } }
   cell (SDFFR) { ff (IQ, IQN) { clocked_on : "CK"; next_state : "(SE*SI)+(!SE*D)"; clear : "!RN"; }
+    pin (CK) { direction : input; } pin (D) { direction : input; } pin (SE) { direction : input; } pin (SI) { direction : input; } pin (RN) { direction : input; }
+    pin (Q) { direction : output; function : "IQ"; } pin (QN) { direction : output; function : "IQN"; }
+    test_cell () { pin (Q) { signal_type : test_scan_out; } pin (SI) { signal_type : test_scan_in; } pin (SE) { signal_type : test_scan_enable; } } }
+  cell (SDFFRN) { ff (IQ, IQN) { clocked_on : "!CK"; next_state : "(SE*SI)+(!SE*D)"; clear : "!RN"; }
     pin (CK) { direction : input; } pin (D) { direction : input; } pin (SE) { direction : input; } pin (SI) { direction : input; } pin (RN) { direction : input; }
     pin (Q) { direction : output; function : "IQ"; } pin (QN) { direction : output; function : "IQN"; }
     test_cell () { pin (Q) { signal_type : test_scan_out; } pin (SI) { signal_type : test_scan_in; } pin (SE) { signal_type : test_scan_enable; } } }
@@ -432,6 +438,114 @@ int main() {
     check(refused([](Builder& b) { const int x = b.bit("x"), y = b.bit("yy"); b.cell("INV", "l1", {{"A", x}}, {{"Y", y}}); b.cell("INV", "l2", {{"A", y}}, {{"Y", x}}); }, "loop"), "a loop is refused");
     check(refused([](Builder& b) { QJsonObject c = b.cells["r1"].toObject(), j = c["connections"].toObject(); j["CK"] = QJsonArray{6}; c["connections"] = j; b.cells["r1"] = c; }, "not on the one edge"), "a register on another clock is refused");
     check(refused([](Builder& b) { QJsonObject c = b.cells["r2"].toObject(), j = c["connections"].toObject(); j["SI"] = QJsonArray{6}; c["connections"] = j; b.cells["r2"] = c; b.ports.remove("so"); }, "reaches no output"), "a chain with no way out is refused");
+
+    // ── Multi-clock scan design: posedge clk_a (chain 0) + negedge clk_b (chain 1) with cross-domain logic ──
+    {
+        Builder b;
+        const int clkA = b.input("clk_a"), clkB = b.input("clk_b"), se = b.input("se"), rn = b.input("rst_n");
+        const int siA = b.input("si_a"), siB = b.input("si_b"), a0 = b.input("a0"), a1 = b.input("a1");
+        const int q0 = b.bit("q0"), q1 = b.bit("q1"), q2 = b.bit("q2"), q3 = b.bit("q3");
+        const int n0 = b.bit("n0"), n1 = b.bit("n1"), n2 = b.bit("n2"), n3 = b.bit("n3"), yOut = b.bit("y_out");
+        b.cell("XOR2", "u0", {{"A", a0}, {"B", q2}}, {{"Y", n0}});
+        b.cell("NAND2", "u1", {{"A", q0}, {"B", a1}}, {{"Y", n1}});
+        b.cell("NOR2", "u2", {{"A", q1}, {"B", a0}}, {{"Y", n2}});
+        b.cell("XOR2", "u3", {{"A", q2}, {"B", q0}}, {{"Y", n3}});
+        b.cell("NAND2", "u4", {{"A", q1}, {"B", q3}}, {{"Y", yOut}});
+        b.cell("SDFFR", "r0", {{"CK", clkA}, {"D", n0}, {"SE", se}, {"SI", siA}, {"RN", rn}}, {{"Q", q0}, {"QN", b.bit("qn0")}});
+        b.cell("SDFFR", "r1", {{"CK", clkA}, {"D", n1}, {"SE", se}, {"SI", q0}, {"RN", rn}}, {{"Q", q1}, {"QN", b.bit("qn1")}});
+        b.cell("SDFFRN", "r2", {{"CK", clkB}, {"D", n2}, {"SE", se}, {"SI", siB}, {"RN", rn}}, {{"Q", q2}, {"QN", b.bit("qn2")}});
+        b.cell("SDFFRN", "r3", {{"CK", clkB}, {"D", n3}, {"SE", se}, {"SI", q2}, {"RN", rn}}, {{"Q", q3}, {"QN", b.bit("qn3")}});
+        b.output("so_a", q1);
+        b.output("so_b", q3);
+        b.output("y_out", yOut);
+
+        const dft::Circuit mc = dft::readCircuit(b.json(), "top", {lib}, "clk_a", "se", {"clk_b"});
+        check(mc.clocks.size() == 2 && mc.clocks[0].rises && !mc.clocks[1].rises && mc.chains.size() == 2,
+              "multi-clock readCircuit discovers 2 domains (posedge clk_a, negedge clk_b) and 2 chains");
+        const dft::Result stuck = dft::generate(mc, {4, 200, {}, 7, {}, nullptr, {}});
+        int detected = 0, chain = 0, open = 0;
+        for (const auto& f : stuck.faults) {
+            detected += f.state == dft::Fault::detected;
+            chain += f.state == dft::Fault::chain;
+            open += f.state == dft::Fault::open || f.state == dft::Fault::aborted;
+        }
+        check(detected > 20 && chain > 0 && open == 0 && !stuck.patterns.empty(),
+              "multi-clock stuck-at ATPG achieves full testable coverage (" + std::to_string(detected) + " detected, " + std::to_string(chain) + " chain)");
+
+        // Transition (at-speed) across both domains
+        dft::AtSpeed two = dft::atSpeed(mc);
+        const dft::Result slow = dft::generate(two.circuit, {4, 200, {}, 7, two.faults, nullptr, {}});
+        int slowDet = 0;
+        for (const auto& f : slow.faults) slowDet += f.state == dft::Fault::detected;
+        check(slowDet > 10 && !slow.patterns.empty(), "multi-clock at-speed transition ATPG generates patterns (" + std::to_string(slowDet) + " detected)");
+
+        // STIL output contains both clocks, opposite polarities, and per-chain ScanMasterClock
+        const std::string stilTxt = dft::stil(mc, stuck.patterns, "top", 10.0);
+        check(stilTxt.find("ScanMasterClock \"clk_a\"") != std::string::npos &&
+                  stilTxt.find("ScanMasterClock \"clk_b\"") != std::string::npos &&
+                  stilTxt.find("\"clk_a\" = P; \"clk_b\" = P;") != std::string::npos &&
+                  stilTxt.find("\"clk_b\" { 01 { '0ns' D/U; } P { '0ns' U;") != std::string::npos,
+              "multi-clock STIL emits per-chain ScanMasterClock, dual clock waveforms, and shift pulses");
+
+        // Live Icarus Verilog verification of generated multi-clock testbench (good netlist + forced fault)
+        const auto tools = acutesim::compute::orchestration::RtlFlowTools::detect();
+        if (!tools.iverilog.empty() && !tools.vvp.empty()) {
+            const fs::path mcDir = dir / "mc_sim";
+            fs::create_directories(mcDir);
+            std::ofstream(mcDir / "dut.v") << R"~(
+module XOR2(input A, input B, output Y); assign Y = A ^ B; endmodule
+module NAND2(input A, input B, output Y); assign Y = ~(A & B); endmodule
+module NOR2(input A, input B, output Y); assign Y = ~(A | B); endmodule
+module SDFFR(input CK, input D, input SE, input SI, input RN, output reg Q, output QN);
+  assign QN = ~Q;
+  always @(posedge CK or negedge RN) if (!RN) Q <= 1'b0; else Q <= SE ? SI : D;
+endmodule
+module SDFFRN(input CK, input D, input SE, input SI, input RN, output reg Q, output QN);
+  assign QN = ~Q;
+  always @(negedge CK or negedge RN) if (!RN) Q <= 1'b0; else Q <= SE ? SI : D;
+endmodule
+module top(input clk_a, input clk_b, input se, input rst_n, input si_a, input si_b, input a0, input a1, output so_a, output so_b, output y_out);
+  wire q0, q1, q2, q3, qn0, qn1, qn2, qn3, n0, n1, n2, n3;
+  XOR2 u0(.A(a0), .B(q2), .Y(n0));
+  NAND2 u1(.A(q0), .B(a1), .Y(n1));
+  NOR2 u2(.A(q1), .B(a0), .Y(n2));
+  XOR2 u3(.A(q2), .B(q0), .Y(n3));
+  NAND2 u4(.A(q1), .B(q3), .Y(y_out));
+  SDFFR r0(.CK(clk_a), .D(n0), .SE(se), .SI(si_a), .RN(rst_n), .Q(q0), .QN(qn0));
+  SDFFR r1(.CK(clk_a), .D(n1), .SE(se), .SI(q0), .RN(rst_n), .Q(q1), .QN(qn1));
+  SDFFRN r2(.CK(clk_b), .D(n2), .SE(se), .SI(si_b), .RN(rst_n), .Q(q2), .QN(qn2));
+  SDFFRN r3(.CK(clk_b), .D(n3), .SE(se), .SI(q2), .RN(rst_n), .Q(q3), .QN(qn3));
+  assign so_a = q1;
+  assign so_b = q3;
+endmodule
+)~";
+            auto runIv = [&](const dft::Fault* fault) {
+                const dft::Bench bench = dft::testbench(mc, stuck.patterns, "top", fault, 0.0);
+                std::ofstream(mcDir / "patterns.v") << bench.verilog;
+                std::ofstream(mcDir / "patterns.mem") << bench.patterns;
+                acutesim::orchestration::Subprocess iv(tools.iverilog, {"-g2012", "-o", "sim.vvp", "-s", "openvlsi_patterns", "patterns.v", "dut.v"});
+                iv.setWorkingDirectory(mcDir.string());
+                const auto r1 = iv.run();
+                if (r1.exit_code != 0) return std::string("COMPILE_ERR: ") + r1.stderr_output;
+                acutesim::orchestration::Subprocess vv(tools.vvp, {"-n", "sim.vvp"});
+                vv.setWorkingDirectory(mcDir.string());
+                return vv.run().stdout_output;
+            };
+            const std::string goodOut = runIv(nullptr);
+            const dft::Fault* fA = nullptr;
+            const dft::Fault* fB = nullptr;
+            for (const auto& f : stuck.faults) {
+                if (f.gate < 0 && f.state == dft::Fault::detected) {
+                    if (!fA && mc.nets[size_t(f.net)] == "n0") fA = &f;
+                    if (!fB && mc.nets[size_t(f.net)] == "n2") fB = &f;
+                }
+            }
+            const std::string failA = fA ? runIv(fA) : "";
+            const std::string failB = fB ? runIv(fB) : "";
+            check(goodOut.find("PASS ") != std::string::npos && failA.find("FAIL ") != std::string::npos && failB.find("FAIL ") != std::string::npos,
+                  "multi-clock Icarus simulation passes good netlist and catches faults in both clk_a and clk_b domains");
+        }
+    }
 
     fs::remove_all(dir);
     std::printf(g_fail ? "FAILED (%d)\n" : "OK\n", g_fail);

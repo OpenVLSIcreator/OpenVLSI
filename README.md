@@ -14,7 +14,7 @@ Verified 2-stage Miller op-amp on extended `ihp-sg13g2`: 79.7 dB `Aol`, 31.2 MHz
 | ![Op-amp schematic with matching and mirror constraints](docs/images/analog_schematic.png) | ![Op-amp open-loop AC Bode plot](docs/images/analog_bode.png) | ![Op-amp 2D layout with shielded routing](docs/images/analog_layout_2d.png) |
 
 ### Digital RTL-to-GDSII
-Integrated Yosys, OpenROAD, OpenSTA, OpenRCX, KLayout, Icarus Verilog, and Verilator pipeline supporting RTL lint, 4-state simulation, line/branch/condition/toggle coverage, crosstalk-aware STA, power analysis, single-clock formal property checking (`formal_prove`), and stuck-at ATPG (`dft_patterns`).
+Integrated Yosys, OpenROAD, OpenSTA, OpenRCX, KLayout, Icarus Verilog, and Verilator pipeline supporting RTL lint, 4-state simulation, line/branch/condition/toggle coverage, crosstalk-aware STA, power analysis, single-clock and multi-clock/mixed-edge formal property checking (`formal_prove`), and single-clock and multi-clock stuck-at/transition/bridge ATPG (`dft_patterns`).
 
 | RTL-to-GDSII Implementation Flow | 4-State Simulation Waveforms | Coverage Report |
 |---|---|---|
@@ -127,7 +127,6 @@ Exposes the command registry (`library_create`, `cell_create`, `view_create`, `s
 
 - macOS on Apple Silicon is the primary target platform.
 - Built-in `ihp-sg13g2` ships without SPICE compact models; extend the kit with `kit_create` and `kit_set` to attach simulation `.lib` files.
-- `formal_prove` and `dft_patterns` support single-clock posedge synchronous domains.
 - Compiled OSDI models such as `bsim4.osdi` require building via OpenVAF-Reloaded.
 
 ## Documentation

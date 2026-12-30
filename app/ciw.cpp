@@ -24,6 +24,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QCompleter>
 #include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
@@ -31,6 +32,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -38,6 +40,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSignalBlocker>
+#include <QStringListModel>
 #include <QVBoxLayout>
 
 namespace app {
@@ -130,7 +133,14 @@ Ciw::Ciw(Session& session, QWidget* parent) : QMainWindow(parent), session_(sess
     log_->setFont(QFont("Menlo"));
     log_->setAccessibleName("Command log");
     input_ = new QLineEdit(central);
-    input_->setPlaceholderText("command {json arguments}, e.g. cell_list {\"library\": \"analog\"}");
+    input_->setPlaceholderText("command {json arguments}, e.g. cell_list {\"library\": \"analog\"}  (Up/Down for history)");
+    completerModel_ = new QStringListModel(this);
+    completer_ = new QCompleter(completerModel_, this);
+    completer_->setCaseSensitivity(Qt::CaseInsensitive);
+    completer_->setFilterMode(Qt::MatchContains);
+    completer_->setCompletionMode(QCompleter::PopupCompletion);
+    input_->setCompleter(completer_);
+    input_->installEventFilter(this);
     layout->addLayout(bar);
     layout->addWidget(log_);
     layout->addWidget(input_);
@@ -152,8 +162,13 @@ Ciw::Ciw(Session& session, QWidget* parent) : QMainWindow(parent), session_(sess
         else note("saved script: " + path);
     });
     connect(input_, &QLineEdit::returnPressed, this, [this] {
-        if (runLine(input_->text())) input_->clear();
+        const QString raw = input_->text().trimmed();
+        if (!raw.isEmpty() && (history_.isEmpty() || history_.back() != raw)) history_.append(raw);
+        historyIndex_ = -1;
+        historyDraft_.clear();
+        if (runLine(raw)) input_->clear();
     });
+    refreshCompleter();
 
     // every command any window runs, echoed with its outcome
     connect(&session_, &Session::called, this, [this](const QString& name, const QJsonObject& args, const cmd::Result& r, bool readOnly) {
@@ -861,6 +876,47 @@ Verifier* Ciw::verifier(const QString& lib, const QString& cell, const QString& 
 LayoutViewer* Ciw::layout(const QString& lib, const QString& cell, const QString& view) const {
     const auto it = editors_.find(lib + "/" + cell + "/" + view);
     return it == editors_.end() ? nullptr : qobject_cast<LayoutViewer*>(it->second.data());
+}
+
+void Ciw::refreshCompleter() {
+    if (!completerModel_) return;
+    QStringList names;
+    for (const cmd::Command* c : session_.registry().commands()) names << c->name;
+    names.sort(Qt::CaseInsensitive);
+    if (completerModel_->stringList() != names) completerModel_->setStringList(names);
+}
+
+bool Ciw::eventFilter(QObject* obj, QEvent* event) {
+    if (obj == input_) {
+        if (event->type() == QEvent::FocusIn) {
+            refreshCompleter();
+        } else if (event->type() == QEvent::KeyPress) {
+            auto* ke = static_cast<QKeyEvent*>(event);
+            if ((ke->key() == Qt::Key_Up || ke->key() == Qt::Key_Down) && !history_.isEmpty()) {
+                if (ke->key() == Qt::Key_Up) {
+                    if (historyIndex_ < 0) {
+                        historyDraft_ = input_->text();
+                        historyIndex_ = history_.size() - 1;
+                    } else if (historyIndex_ > 0) {
+                        --historyIndex_;
+                    }
+                    input_->setText(history_[historyIndex_]);
+                    return true;
+                }
+                if (historyIndex_ >= 0) {
+                    if (historyIndex_ + 1 < history_.size()) {
+                        ++historyIndex_;
+                        input_->setText(history_[historyIndex_]);
+                    } else {
+                        historyIndex_ = -1;
+                        input_->setText(historyDraft_);
+                    }
+                    return true;
+                }
+            }
+        }
+    }
+    return QMainWindow::eventFilter(obj, event);
 }
 
 bool Ciw::runLine(const QString& line) {

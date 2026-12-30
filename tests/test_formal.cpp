@@ -192,6 +192,26 @@ module clocks (input clk, input other, input a);
   always @(posedge clk) crossing: assert (y == x || y != x);
   always @(posedge clk) other_domain: assert (!y);
 endmodule
+module dual_cdc (input clk_a, input clk_b, input rst_n, input req, output reg ack);
+  reg [2:0] cnt_a;
+  reg sync1, sync2;
+  always @(posedge clk_a or negedge rst_n)
+    if (!rst_n) cnt_a <= 0;
+    else if (req && cnt_a < 4) cnt_a <= cnt_a + 1;
+  always @(negedge clk_b or negedge rst_n)
+    if (!rst_n) begin sync1 <= 0; sync2 <= 0; ack <= 0; end
+    else begin sync1 <= (cnt_a == 4); sync2 <= sync1; ack <= sync2; end
+`ifdef FORMAL
+  always @(posedge clk_a) if (rst_n) begin
+    p_bound: assert (cnt_a <= 4);
+    if (cnt_a == 6) p_vac: assert (req);
+  end
+  always @(negedge clk_b) if (rst_n) begin
+    c_ack: cover (ack);
+    p_no_ack: assert (!ack);
+  end
+`endif
+endmodule
 module trivial (input clk, input a); always @(posedge clk) assert (a || !a); endmodule
 module nothing (input clk, input a, output b); assign b = a; endmodule
 )~");
@@ -225,7 +245,22 @@ module nothing (input clk, input a, output b); assign b = a; endmodule
         const auto as = states(assumes);
         check(as == std::map<QString, QString>{{"exclusive", "proven"}, {"wrong", "fails"}}, "assumptions hold, and only they: " + assumes.error.toStdString() + as_text(as));
         check(states(prove("fifo", {{"properties", QJsonArray{"never_over"}}})) == std::map<QString, QString>{{"never_over", "proven"}} && !prove("fifo", {{"properties", QJsonArray{"no_such"}}}).ok, "only the ones named");
-        check(!prove("clocks").ok, "registers on a second clock are refused, not misjudged");
+        const cmd::Result mc1 = prove("clocks");
+        const auto mc1s = states(mc1);
+        check(mc1.ok && mc1.value.toObject()["multiclock"].toBool() &&
+                  mc1s == std::map<QString, QString>{{"crossing", "proven"}, {"other_domain", "fails"}},
+              "multi-clock domains auto-detect clk+other and soundly prove/disprove cross-domain properties: " + mc1.error.toStdString() + as_text(mc1s));
+        const cmd::Result mc2 = prove("dual_cdc");
+        const auto mc2s = states(mc2);
+        const QJsonObject mc2Obj = mc2.value.toObject();
+        check(mc2.ok && mc2Obj["multiclock"].toBool() && mc2Obj["clocks"].toArray().size() == 2 &&
+                  mc2s == std::map<QString, QString>{{"p_bound", "proven"}, {"p_vac", "vacuous"}, {"c_ack", "covered"}, {"p_no_ack", "fails"}},
+              "dual-clock posedge+negedge CDC with reset proves bound, flags vacuous, covers ack, and disproves !ack: " + mc2.error.toStdString() + as_text(mc2s));
+        for (const auto& v : mc2Obj["properties"].toArray())
+            if (v.toObject()["name"] == "c_ack") {
+                const flow::Vcd waves = flow::readVcd(v.toObject()["vcd"].toString().toStdString());
+                check(!waves.vars.empty(), "multi-clock cover witness VCD replays cleanly");
+            }
         check(!prove("nothing").ok && !prove("absent").ok, "nothing to prove, no such top");
         const cmd::Result free = prove("fifo", {{"reset", ""}, {"properties", QJsonArray{"never_over"}}});
         check(states(free)["never_over"] == "fails", "with no reset the count may start past 8");

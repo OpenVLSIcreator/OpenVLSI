@@ -102,21 +102,30 @@ std::vector<std::string> sources(const QJsonArray& list) {
     return out;
 }
 
-// The clock and reset: as given ("rst_n" active low is "!rst_n"), else the top's input of a usual name; "" none
+// The clock(s) and reset: as given ("rst_n" active low is "!rst_n"), else the top's input of a usual name; "" none
 struct Control {
     std::string clock, reset;
+    std::vector<std::string> clocks;
     bool resetHigh = true;
-    std::string simulate(const std::string& module = "") const {  // the state two reset cycles leave, as the initial one; what they leave unknown stays any value
-        if (reset.empty() || clock.empty()) return "";
-        return "sim -clock " + clock + (resetHigh ? " -reset " : " -resetn ") + reset + " -rstlen 2 -n 2 -w " + module + "\n";
+    std::string simulate(const std::string& module = "", int cycles = 2) const {  // the state reset cycles leave, as the initial one; what they leave unknown stays any value
+        if (reset.empty()) return "";
+        std::vector<std::string> list = clocks;
+        if (list.empty() && !clock.empty()) list.push_back(clock);
+        if (list.empty()) return "";
+        std::string cmd = "sim";
+        for (const auto& ck : list) cmd += " -clock " + ck;
+        cmd += (resetHigh ? " -reset " : " -resetn ") + reset + " -rstlen " + std::to_string(cycles) + " -n " + std::to_string(cycles) + " -w";
+        if (!module.empty()) cmd += " " + module;
+        return cmd + "\n";
     }
     QJsonValue shown() const { return reset.empty() ? QJsonValue() : q((resetHigh ? "" : "!") + reset); }
 };
-Control control(const Provers& p, const std::string& read, const std::string& top, const QJsonObject& a, const std::string& clock) {
+Control control(const Provers& p, const std::string& read, const std::string& top, const QJsonObject& a, const std::string& clock, std::set<std::string>* inputsOut = nullptr) {
     p.script("ports", read + "hierarchy -check -top " + top + "\ntee -q -o ports.txt select -list " + top + "/i:*\n");
     std::set<std::string> inputs;
     std::istringstream in(slurp(p.job.dir / "ports.txt"));
     for (std::string line; std::getline(in, line);) inputs.insert(line.substr(line.find('/') + 1));
+    if (inputsOut) *inputsOut = inputs;
     Control out;
     const auto known = [&](const std::string& name, const char* what) {
         identifier(name, what);
@@ -124,7 +133,18 @@ Control control(const Provers& p, const std::string& read, const std::string& to
         return name;
     };
     static const std::regex clockName("^(i_)?(clk|clock)(_i)?$", std::regex::icase), resetName("^(i_)?(a?rst|a?reset|rst_a|rst_s)(_?(n|b|ni|bi))?(_i)?$", std::regex::icase), low("(n|b|ni|bi)(_i)?$", std::regex::icase);
-    if (!clock.empty()) out.clock = known(clock, "clock");
+    if (a.contains("clocks")) {
+        for (const auto& v : a["clocks"].toArray()) {
+            const std::string ck = known(v.toString().toStdString(), "clock");
+            if (std::find(out.clocks.begin(), out.clocks.end(), ck) == out.clocks.end()) out.clocks.push_back(ck);
+        }
+    }
+    if (!clock.empty()) {
+        out.clock = known(clock, "clock");
+        if (std::find(out.clocks.begin(), out.clocks.end(), out.clock) == out.clocks.end()) out.clocks.insert(out.clocks.begin(), out.clock);
+    } else if (!out.clocks.empty()) {
+        out.clock = out.clocks.front();
+    }
     if (a.contains("reset")) {
         std::string r = s(a, "reset");
         if (!r.empty() && r[0] == '!') out.resetHigh = false, r.erase(0, 1);
@@ -134,6 +154,7 @@ Control control(const Provers& p, const std::string& read, const std::string& to
         if (out.clock.empty() && std::regex_match(name, clockName)) out.clock = name;
         if (!a.contains("reset") && out.reset.empty() && std::regex_match(name, resetName)) out.reset = name, out.resetHigh = !std::regex_search(name, low);
     }
+    if (!out.clock.empty() && std::find(out.clocks.begin(), out.clocks.end(), out.clock) == out.clocks.end()) out.clocks.insert(out.clocks.begin(), out.clock);
     return out;
 }
 
@@ -423,6 +444,65 @@ QJsonObject equivalence(const QJsonObject& a, RunRecord& job) {
 }
 
 // ── Properties ──
+struct ClockScan {
+    std::vector<std::string> inputClocks;
+    bool hasNegedge = false;
+    bool hasLatch = false;
+    bool hasOtherClock = false;
+};
+ClockScan scanClocks(const std::string& rtlil, const std::set<std::string>& inputs, const std::string& primary) {
+    ClockScan out;
+    std::set<std::string> allClocks;
+    std::istringstream in(rtlil);
+    std::string cellKind;
+    bool negPol = false;
+    std::string clkWire;
+    const auto flush = [&] {
+        if (cellKind.empty()) return;
+        const bool isLatch = cellKind == "$dlatch" || cellKind == "$adlatch" || cellKind == "$dlatchsr" || cellKind.rfind("$_DLATCH_", 0) == 0;
+        const bool isNegGate = cellKind == "$_DFF_N_" || cellKind.rfind("$_DFF_N", 0) == 0 || cellKind.rfind("$_DFFE_N", 0) == 0 || cellKind.rfind("$_SDFF_N", 0) == 0;
+        if (isLatch) out.hasLatch = true;
+        if (isNegGate || negPol) out.hasNegedge = true;
+        if (!clkWire.empty() && clkWire[0] == '\\') {
+            const std::string name = clkWire.substr(1);
+            if (name != "1'0" && name != "1'1") {
+                allClocks.insert(name);
+                if (inputs.count(name) && std::find(out.inputClocks.begin(), out.inputClocks.end(), name) == out.inputClocks.end())
+                    out.inputClocks.push_back(name);
+                if (!primary.empty() && name != primary) out.hasOtherClock = true;
+            }
+        } else if (!clkWire.empty() && clkWire != "1'0" && clkWire != "1'1") {
+            out.hasOtherClock = true;  // derived / internal clock net
+        }
+        cellKind.clear();
+        negPol = false;
+        clkWire.clear();
+    };
+    for (std::string line; std::getline(in, line);) {
+        if (line.rfind("  cell ", 0) == 0) {
+            flush();
+            const size_t sp = line.find(' ', 7);
+            if (sp != std::string::npos) cellKind = line.substr(7, sp - 7);
+        } else if (line == "  end") {
+            flush();
+        } else if (!cellKind.empty()) {
+            if (line == "    parameter \\CLK_POLARITY 0" || line == "    parameter \\CLK_POLARITY 1'0" ||
+                (cellKind == "$check" && (line == "    parameter \\TRG_POLARITY 0" || line == "    parameter \\TRG_POLARITY 1'0"))) {
+                negPol = true;
+            } else if (line.rfind("    connect \\CLK ", 0) == 0) {
+                clkWire = line.substr(17);
+            } else if (line.rfind("    connect \\C ", 0) == 0) {
+                clkWire = line.substr(15);
+            } else if (cellKind == "$check" && line.rfind("    connect \\TRG ", 0) == 0) {
+                clkWire = line.substr(17);
+            }
+        }
+    }
+    flush();
+    if (allClocks.size() > 1) out.hasOtherClock = true;
+    return out;
+}
+
 QJsonObject properties(const QJsonObject& a, RunRecord& job) {
     const Provers p = provers(job, a["timeout_s"].toInt(60));
     const std::string top = s(a, "top");
@@ -431,11 +511,25 @@ QJsonObject properties(const QJsonObject& a, RunRecord& job) {
     for (const auto& f : sources(a["verilog"].toArray())) read += " " + quoted(f);
     read += "\n";
     job.stage("reading the design");
-    const Control c = control(p, read, top, a, s(a, "clock"));
-    if (c.clock.empty()) throw std::invalid_argument(top + " has no input named as a clock: give clock");
-    // Each property is sampled by a register at the clock (async2sync's). The reset has run through those too: they begin empty again.
-    p.script("design", read + "hierarchy -check -top " + top + "\nproc; flatten; cutpoint -blackbox; memory; opt_clean; async2sync; chformal -lower; opt_clean\n" + c.simulate() +
-                 "select -set sampled t:$assert t:$assume %u t:$cover %u %ci1:+[EN] a:init %i\nsetattr -set init 1'0 @sampled\nwrite_rtlil design.il\n");
+    std::set<std::string> inputs;
+    Control c = control(p, read, top, a, s(a, "clock"), &inputs);
+    p.script("raw", read + "hierarchy -check -top " + top + "\nproc; flatten; cutpoint -blackbox; memory; opt_clean\nwrite_rtlil raw.il\n");
+    const ClockScan scan = scanClocks(slurp(job.dir / "raw.il"), inputs, c.clock);
+    for (const auto& ck : scan.inputClocks)
+        if (std::find(c.clocks.begin(), c.clocks.end(), ck) == c.clocks.end()) c.clocks.push_back(ck);
+    if (c.clock.empty() && !c.clocks.empty()) c.clock = c.clocks.front();
+    const bool multiClock = a["multiclock"].toBool(false) || c.clocks.size() > 1 || scan.hasNegedge || scan.hasLatch || scan.hasOtherClock;
+    if (c.clock.empty() && !multiClock) throw std::invalid_argument(top + " has no input named as a clock: give clock or clocks");
+    // Single-clock posedge designs stay on the fast async2sync path (1 AIGER frame = 1 clock cycle).
+    // Multi-clock, negedge, derived-clock, or latch designs lower through clk2fflogic (global event clock)
+    // so arbitrary asynchronous phase relationships are soundly explored and replayed with sim -multiclock.
+    if (multiClock) {
+        p.script("design", "read_rtlil raw.il\nclk2fflogic\nopt_clean\n" + c.simulate("", 4) +
+                               "select -set sampled t:$assert t:$assume %u t:$cover %u %ci1:+[EN] a:init %i\nsetattr -set init 1'0 @sampled\nwrite_rtlil design.il\n");
+    } else {
+        p.script("design", "read_rtlil raw.il\nasync2sync; chformal -lower; opt_clean\n" + c.simulate("", 2) +
+                               "select -set sampled t:$assert t:$assume %u t:$cover %u %ci1:+[EN] a:init %i\nsetattr -set init 1'0 @sampled\nwrite_rtlil design.il\n");
+    }
 
     // The properties, given plain names to choose them by
     struct Property {
@@ -483,16 +577,17 @@ QJsonObject properties(const QJsonObject& a, RunRecord& job) {
     // a cover is reached when its denial breaks; an assertion's own condition is checked for ever happening at all
     std::ofstream(job.dir / "cover.v") << "(* techmap_celltype = \"$cover\" *) module cover_denied (input A, input EN); \\$assert _TECHMAP_REPLACE_ (.A(~A), .EN(EN)); endmodule\n";
     std::ofstream(job.dir / "enable.v") << "(* techmap_celltype = \"$assert\" *) module enable_denied (input A, input EN); \\$cover _TECHMAP_REPLACE_ (.A(EN), .EN(1'b1)); endmodule\n";
-    job.stage("proving " + std::to_string(all.size()) + (all.size() == 1 ? " property" : " properties"));
+    job.stage("proving " + std::to_string(all.size()) + (all.size() == 1 ? " property" : " properties") + (multiClock ? " (multi-clock)" : ""));
     std::mutex m;
     inParallel(all.size(), [&](size_t k) {
         Property& x = all[k];
         const auto t0 = std::chrono::steady_clock::now();
         const std::string n = "p" + std::to_string(k + 1);
+        const std::string singleGuard = multiClock ? std::string()
+                                                   : "select -assert-none t:$_DFF_N_ t:$dff r:CLK_POLARITY=0 %i t:$dlatch\nselect -assert-none t:$dff t:$_DFF_P_ %u w:" + c.clock + " %co1:+[CLK,C] %d\n";
         const auto model = [&](const std::string& name, const std::string& map) {
             p.script(name, "read_rtlil named.il\nselect -set all t:$assert t:$cover\nselect -set others @all c:" + x.cell.substr(1) + " %d\ndelete @others\n" + map +
-                               "delete -output\nsetundef -undriven -anyseq\nmemory_map\ndffunmap\nopt_clean\n"
-                               "select -assert-none t:$_DFF_N_ t:$dff r:CLK_POLARITY=0 %i t:$dlatch\nselect -assert-none t:$dff t:$_DFF_P_ %u w:" + c.clock + " %co1:+[CLK,C] %d\n"
+                               "delete -output\nsetundef -undriven -anyseq\nmemory_map\ndffunmap\nopt_clean\n" + singleGuard +
                                "techmap; dffunmap; simplemap\nsetundef -undriven -anyseq\nopt_clean\nwrite_rtlil " + name + ".il\naigmap\nopt_clean\nwrite_aiger -I -B -zinit -no-startoffset -map " + name + ".aim " + name + ".aig\n");
         };
         try {
@@ -501,7 +596,8 @@ QJsonObject properties(const QJsonObject& a, RunRecord& job) {
             x.cycles = r.frames;
             if (r.state == Reached::reached) {
                 // the witness replayed on the design: a second opinion, and the waveform
-                p.script(n + "w", "read_rtlil " + n + ".il\nsim -clock " + c.clock + " -hdlname -timescale 1ns -summary " + n + ".json -vcd " + n + ".vcd -r " + n + ".aiw -map " + n + ".aim\n");
+                const std::string simMode = multiClock ? "-multiclock" : ("-clock " + c.clock);
+                p.script(n + "w", "read_rtlil " + n + ".il\nsim " + simMode + " -hdlname -timescale 1ns -summary " + n + ".json -vcd " + n + ".vcd -r " + n + ".aiw -map " + n + ".aim\n");
                 if (readJson(job.dir / (n + ".json"))["assertions"].toArray().isEmpty()) throw std::runtime_error("the prover's trace does not break it when replayed (" + n + ".vcd)");
                 x.waves = n + ".vcd";
                 x.state = x.kind == "cover" ? "covered" : "fails";
@@ -516,18 +612,14 @@ QJsonObject properties(const QJsonObject& a, RunRecord& job) {
             }
         } catch (const std::exception& e) {
             if (job.stopped()) throw;
-            const std::string msg = e.what();
-            if (msg.find("selection is not empty") != std::string::npos && msg.find("CLK,C") != std::string::npos) {
-                throw std::runtime_error(x.name + ": design contains registers outside posedge clock '" + c.clock +
-                                         "' (multi-clock domain or negedge/latch); formal_prove currently verifies single-clock posedge synchronous domains");
-            }
-            throw std::runtime_error(x.name + ": " + msg);
+            throw std::runtime_error(x.name + ": " + std::string(e.what()));
         }
         x.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lock(m);
         job.say(x.name + ": " + x.state.toStdString());
     });
-    QJsonArray list;
+    QJsonArray list, clocksJson;
+    for (const auto& ck : c.clocks) clocksJson.append(q(ck));
     bool good = true;
     for (const Property& x : all) {
         QJsonObject o{{"name", q(x.name)}, {"kind", q(x.kind)}, {"source", q(x.source)}, {"state", x.state}, {"cycles", x.cycles}, {"seconds", x.seconds}};
@@ -535,7 +627,7 @@ QJsonObject properties(const QJsonObject& a, RunRecord& job) {
         good = good && (x.state == "proven" || x.state == "covered");
         list.append(o);
     }
-    return {{"passed", good}, {"properties", list}, {"clock", q(c.clock)}, {"reset", c.shown()}};
+    return {{"passed", good}, {"properties", list}, {"clock", q(c.clock)}, {"clocks", clocksJson}, {"multiclock", multiClock}, {"reset", c.shown()}};
 }
 
 fs::path runPath(Context& c, const QJsonObject& a) {
@@ -641,10 +733,13 @@ void addFormalCommands(Registry& r) {
                return start(c, design, "equivalence", a, equivalence);
            },
            true});
-    r.add({"formal_prove", "Proves the assert statements in a design's RTL for every input and for ever, or breaks them with a waveform, and finds a way to each cover statement (Jasper's job). They are read "
+    r.add({"formal_prove", "Proves the assert statements in a design's RTL for every input and for ever, or breaks them with a waveform, and finds a way to each cover statement (Jasper's job). Supports single-clock and multi-clock/mixed-edge/latch domains (via clk2fflogic). They are read "
                            "with FORMAL defined. Each property comes back proven, fails, vacuous (its condition never happens), covered, unreachable, or undecided in the time given.",
            object({}, {{"design", param("string", "a digital design (rtl_design_set): its sources and top")}, {"verilog", files}, {"top", param("string", "the top module")},
-                       {"clock", param("string", "the clock input (default: one of a usual name)")}, {"reset", reset}, {"properties", described("only these, by name (default all)")},
+                       {"clock", param("string", "the primary clock input (default: auto-detected)")},
+                       {"clocks", described("all clock inputs for multi-clock designs (default: auto-detected from clocked registers)")},
+                       {"multiclock", param("boolean", "force multi-clock global-event verification (default: auto-detected)")},
+                       {"reset", reset}, {"properties", described("only these, by name (default all)")},
                        {"timeout_s", param("integer", "per property (default 60)")}, {"wait", wait}}),
            [](Context& c, const QJsonObject& given) {
                QJsonObject a = given;

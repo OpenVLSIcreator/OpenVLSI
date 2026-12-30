@@ -31,6 +31,9 @@ private:
     QLabel* verdict_;
     QLabel* summary_;
     QPushButton* stop_;
+    QPushButton* openTb_;
+    QPushButton* copyStil_;
+    QString tbPath_, stilPath_;
     Plot* plot_;
     QTableWidget* table_;
     QTimer* poll_;

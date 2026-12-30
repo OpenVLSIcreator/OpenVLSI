@@ -16,6 +16,10 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QLabel>
+#include <QLineEdit>
+#include <QKeyEvent>
+#include <QStatusBar>
+#include <QToolButton>
 #include <QSettings>
 #include <QJsonDocument>
 #include <QTreeWidgetItemIterator>
@@ -319,6 +323,48 @@ int main(int argc, char** argv) {
                 call("kit_view", {{"kit", kit}, {"part", part}});
                 qapp.processEvents();
                 shell.grab().save(QString::fromUtf8(shot) + "/kit_" + name + ".png");
+            }
+        }
+
+        // Shell UX upgrades: status bar pills, layout reset, and CIW command history/completer
+        {
+            const auto findStatusBtn = [&](const char* accessible) -> QToolButton* {
+                for (auto* b : shell.statusBar()->findChildren<QToolButton*>())
+                    if (b->accessibleName() == QLatin1String(accessible)) return b;
+                return nullptr;
+            };
+            QToolButton* cmdBtn = findStatusBtn("Last command status");
+            QToolButton* jobsBtn = findStatusBtn("Running jobs status");
+            QToolButton* apiBtn = findStatusBtn("API endpoint status");
+            check(cmdBtn && jobsBtn && apiBtn && apiBtn->text().contains("API:"),
+                  "status bar exposes live command, jobs, and API endpoint pills");
+
+            shell.setSidePanelVisible(false);
+            shell.showConsole(false);
+            const cmd::Result rst = call("ui_layout_reset", {});
+            check(rst.ok && shell.sidePanelVisible() && shell.consoleVisible(),
+                  "ui_layout_reset restores default side panel and command window visibility");
+
+            QLineEdit* ciwInput = shell.ciw()->findChild<QLineEdit*>();
+            check(ciwInput && ciwInput->completer() != nullptr, "CIW command line attaches a command completer");
+            if (ciwInput) {
+                ciwInput->setText("workspace_libraries");
+                QKeyEvent enter1(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QApplication::sendEvent(ciwInput, &enter1);
+                ciwInput->setText("ui_tabs");
+                QKeyEvent enter2(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QApplication::sendEvent(ciwInput, &enter2);
+                QKeyEvent up1(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+                QApplication::sendEvent(ciwInput, &up1);
+                const QString h1 = ciwInput->text();
+                QKeyEvent up2(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+                QApplication::sendEvent(ciwInput, &up2);
+                const QString h2 = ciwInput->text();
+                QKeyEvent dn1(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+                QApplication::sendEvent(ciwInput, &dn1);
+                const QString h3 = ciwInput->text();
+                check(shell.ciw()->commandHistory().size() >= 2 && h1 == "ui_tabs" && h2 == "workspace_libraries" && h3 == "ui_tabs",
+                      "CIW Up/Down recalls typed command history cleanly");
             }
         }
     }
