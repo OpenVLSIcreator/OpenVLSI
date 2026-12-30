@@ -34,16 +34,40 @@ std::string sanitizeId(const std::string& s) {
         else out.push_back('_');
     }
     if (out.empty() || std::isdigit(static_cast<unsigned char>(out[0]))) out = "l_" + out;
+    static const std::set<std::string> kReserved = {
+        "begin", "end", "if", "else", "elsif", "unless", "while", "until", "for", "in", "do",
+        "def", "class", "module", "return", "yield", "true", "false", "nil", "and", "or", "not",
+        "source", "report", "input", "extent", "layout", "output"
+    };
+    if (kReserved.count(out)) out = "l_" + out;
     return out;
 }
 
 std::string escapeRuby(const std::string& s) {
     std::string out;
+    out.reserve(s.size());
     for (char c : s) {
-        if (c == '\\' || c == '"') out.push_back('\\');
-        out.push_back(c);
+        if (c == '\\' || c == '"' || c == '#') {
+            out.push_back('\\');
+            out.push_back(c);
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else {
+            out.push_back(c);
+        }
     }
     return out;
+}
+
+bool parseIntStrict(const std::string& s, int& out) {
+    if (s.empty()) return false;
+    char* end = nullptr;
+    const long v = std::strtol(s.c_str(), &end, 10);
+    if (!end || *end != '\0' || end == s.c_str()) return false;
+    out = static_cast<int>(v);
+    return true;
 }
 
 std::string stripComments(const std::string& src) {
@@ -137,6 +161,7 @@ CompiledDeck compileRuleDeck(const std::string& sourceText) {
     int lineNo = 0;
 
     std::set<std::string> knownLayers;
+    std::map<int, std::pair<int, int>> layerMap;  // SVRF internal layer number -> (gdsLayer, gdsDatatype)
     std::set<std::string> seenRules;
     struct IfState { bool parentActive; bool taken; bool active; };
     std::vector<IfState> ifStack;
@@ -235,15 +260,45 @@ CompiledDeck compileRuleDeck(const std::string& sourceText) {
             }
             deck.variables[tok[1]] = v;
         } else if (kw == "LAYER" && tok.size() >= 6 && upper(tok[1]) == "MAP" && upper(tok[3]) == "DATATYPE") {
-            const std::string name = tok[5];
-            deck.layers.push_back({name, std::stoi(tok[2]), std::stoi(tok[4]), false, {}});
-            knownLayers.insert(name);
+            int gl = 0, dt = 0;
+            if (!parseIntStrict(tok[2], gl) || !parseIntStrict(tok[4], dt)) {
+                deck.errors.push_back("line " + std::to_string(lineNo) + ": invalid LAYER MAP numbers");
+                continue;
+            }
+            int mapNum = 0;
+            if (parseIntStrict(tok[5], mapNum)) {
+                // Standard SVRF: LAYER MAP <gdsLayer> DATATYPE <gdsDt> <internalNum>
+                layerMap[mapNum] = {gl, dt};
+            } else {
+                // Direct named alias: LAYER MAP <gdsLayer> DATATYPE <gdsDt> <name>
+                const std::string name = tok[5];
+                deck.layers.push_back({name, gl, dt, false, {}});
+                knownLayers.insert(name);
+            }
         } else if (kw == "LAYER" && tok.size() >= 3) {
             const std::string name = tok[1];
             int gl = 0, dt = 0;
             const size_t slash = tok[2].find('/');
-            if (slash == std::string::npos) gl = std::stoi(tok[2]);
-            else { gl = std::stoi(tok[2].substr(0, slash)); dt = std::stoi(tok[2].substr(slash + 1)); }
+            if (slash == std::string::npos) {
+                int specNum = 0;
+                if (!parseIntStrict(tok[2], specNum)) {
+                    deck.errors.push_back("line " + std::to_string(lineNo) + ": invalid LAYER number " + tok[2]);
+                    continue;
+                }
+                auto mit = layerMap.find(specNum);
+                if (mit != layerMap.end()) {
+                    gl = mit->second.first;
+                    dt = mit->second.second;
+                } else {
+                    gl = specNum;
+                    dt = 0;
+                }
+            } else {
+                if (!parseIntStrict(tok[2].substr(0, slash), gl) || !parseIntStrict(tok[2].substr(slash + 1), dt)) {
+                    deck.errors.push_back("line " + std::to_string(lineNo) + ": invalid LAYER gds/datatype " + tok[2]);
+                    continue;
+                }
+            }
             deck.layers.push_back({name, gl, dt, false, {}});
             knownLayers.insert(name);
         } else if (kw == "CONNECT" && tok.size() >= 5 && upper(tok[3]) == "BY") {
@@ -337,13 +392,17 @@ CompiledDeck compileRuleDeck(const std::string& sourceText) {
         } else if (r.kind == "space") {
             rb << la << ".space(" << r.value << ".um).output(" << tag << ")\n";
         } else if (r.kind == "space2") {
-            rb << la << ".separation(" << sanitizeId(r.layerB) << ", " << r.value << ".um).output(" << tag << ")\n";
+            const std::string lb = sanitizeId(r.layerB);
+            rb << la << ".separation(" << lb << ", " << r.value << ".um).output(" << tag << ")\n";
+            rb << "(" << la << " & " << lb << ").output(" << tag << ")\n";
         } else if (r.kind == "enclosure") {
-            rb << sanitizeId(r.layerB) << ".enclosing(" << la << ", " << r.value << ".um).output(" << tag << ")\n";
+            const std::string lb = sanitizeId(r.layerB);
+            rb << lb << ".enclosing(" << la << ", " << r.value << ".um).output(" << tag << ")\n";
+            rb << "(" << la << " - " << lb << ").output(" << tag << ")\n";
         } else if (r.kind == "area") {
             rb << la << ".with_area(nil, " << r.value << ".um2).output(" << tag << ")\n";
         } else if (r.kind == "density") {
-            rb << "if " << la << ".area > 0 && (" << la << ".area / (source.extent.area + 1e-12)) < " << r.value
+            rb << "if source.extent.area > 0 && (" << la << ".area.to_f / source.extent.area.to_f) < " << r.value
                << "\n  source.extent.output(" << tag << ")\nend\n";
         } else if (r.kind == "rectangle") {
             rb << la << ".non_rectangles.output(" << tag << ")\n";

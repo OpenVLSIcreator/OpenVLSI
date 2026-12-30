@@ -17,8 +17,9 @@ static void check(bool ok, const char* msg) {
 }
 
 int main() {
-    // 1. LFSR deterministic non-repeating sequence
+    // 1. LFSR deterministic non-repeating sequence + primitive polynomial
     dft::LfsrPrpg l1(0x1234u), l2(0x1234u);
+    check(l1.poly == 0xA3000000u, "LFSR uses primitive 32-bit Galois polynomial 0xA3000000");
     const uint32_t s1 = l1.step(), s2 = l1.step();
     check(s1 != s2 && s1 == l2.step(), "LFSR PRPG deterministic and non-constant");
 
@@ -31,11 +32,13 @@ int main() {
     const auto comp = edt.compact({1, 0, -1, 1, 0, 1, 0, 0}, {0, 0, 0, 0, 1, 0, 0, 0}, &masked);
     check(comp.size() == 2 && masked == 2, "EDT compactor masks X and masked chain bits");
 
-    // 3. MISR determinism & X-suppression
-    dft::Misr mA(0), mB(0);
+    // 3. MISR determinism, X-suppression, and fixed lane pinning (no lane shift!)
+    dft::Misr mA(0), mB(0), mZero(0);
     mA.compactCapture({1, 0, -1, 1}, {});
     mB.compactCapture({1, 0, 0, 1}, {0, 0, 1, 0});
-    check(mA.sig == mB.sig && mA.sig != 0, "MISR suppresses unknown/masked bits identically");
+    mZero.compactCapture({1, 0, 0, 1}, {});
+    check(mA.sig == mB.sig && mA.sig == mZero.sig && mA.sig != 0,
+          "MISR suppresses X/masked bits by gating fixed lane to 0 without shifting later lanes");
 
     // 4. Full LBIST campaign on a real Yosys-JSON sequential circuit using dft::readCircuit + dft::simulate!
     const fs::path dir = fs::temp_directory_path() / ("ov_bist_" + std::to_string(::getpid()));

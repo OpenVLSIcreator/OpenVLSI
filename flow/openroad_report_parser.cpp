@@ -72,13 +72,14 @@ TimingResult OpenRoadReportParser::parseTiming(const std::string& output) {
     static const std::regex holdRe(R"(Hold violations:\s*(\d+))");
 
     std::smatch m;
-    if (std::regex_search(output, m, wnsRe))   result.wns = std::stod(m[1].str());
-    if (std::regex_search(output, m, tnsRe))   result.tns = std::stod(m[1].str());
-    if (std::regex_search(output, m, failRe))  result.setupViolations = std::stoi(m[1].str());
-    if (std::regex_search(output, m, setupRe)) result.setupViolations = std::stoi(m[1].str());
-    if (std::regex_search(output, m, holdRe))  result.holdViolations  = std::stoi(m[1].str());
+    bool sawTiming = false;
+    if (std::regex_search(output, m, wnsRe))   { result.wns = std::stod(m[1].str()); sawTiming = true; }
+    if (std::regex_search(output, m, tnsRe))   { result.tns = std::stod(m[1].str()); sawTiming = true; }
+    if (std::regex_search(output, m, failRe))  { result.setupViolations = std::stoi(m[1].str()); sawTiming = true; }
+    if (std::regex_search(output, m, setupRe)) { result.setupViolations = std::stoi(m[1].str()); sawTiming = true; }
+    if (std::regex_search(output, m, holdRe))  { result.holdViolations  = std::stoi(m[1].str()); sawTiming = true; }
 
-    result.timingClean = (result.setupViolations == 0 && result.holdViolations == 0 && result.wns >= 0.0);
+    result.timingClean = sawTiming && (result.setupViolations == 0 && result.holdViolations == 0 && result.wns >= 0.0);
     return result;
 }
 
@@ -116,12 +117,13 @@ RoutingResult OpenRoadReportParser::parseRouting(const std::string& output) {
     static const std::regex antRe(R"([Aa]ntenna violations:\s*(\d+))");
 
     std::smatch m;
+    bool sawDrc = false;
     if (std::regex_search(output, m, routedRe))   result.routedNets        = std::stoi(m[1].str());
     if (std::regex_search(output, m, unroutedRe)) result.unroutedNets      = std::stoi(m[1].str());
-    if (std::regex_search(output, m, drcRe))      result.drcViolations     = std::stoi(m[1].str());
+    if (std::regex_search(output, m, drcRe))      { result.drcViolations = std::stoi(m[1].str()); sawDrc = true; }
     if (std::regex_search(output, m, antRe))      result.antennaViolations = std::stoi(m[1].str());
 
-    result.drcClean = (result.drcViolations == 0);
+    result.drcClean = sawDrc && (result.drcViolations == 0) && (result.unroutedNets == 0);
     return result;
 }
 
@@ -145,6 +147,9 @@ PnRResult OpenRoadReportParser::parse(const std::string& output) {
     }
 
     parseErrors(output, result);
+    if (trimStr(output).empty()) {
+        result.errors.push_back("Empty OpenROAD output");
+    }
     result.success = result.errors.empty();
     return result;
 }

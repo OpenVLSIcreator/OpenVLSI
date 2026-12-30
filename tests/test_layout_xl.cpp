@@ -71,10 +71,14 @@ RULE CNT_ENC_ACT {
     const fs::path gds = dir / "dogbone.gds";
     layout::writeGds(gds.string(), lib);
     const auto drc = layout::runCompiledRuleDeck(deck, gds.string(), (dir / "drc").string());
-    std::printf("  [info] dogbone DRC executed=%d violations=%d err=%s\n",
-                drc.executed ? 1 : 0, drc.violationCount, drc.error.c_str());
-    for (const auto& [k, v] : drc.byRule) std::printf("    %s: %d\n", k.c_str(), v);
-    check(drc.executed && drc.violationCount == 0, "Dogbone MOSFET passes KLayout compiled DRC with 0 violations");
+    if (!drc.executed && drc.error.find("not found") != std::string::npos) {
+        std::puts("  [SKIP] klayout not installed; skipping dogbone live DRC check");
+    } else {
+        std::printf("  [info] dogbone DRC executed=%d violations=%d err=%s\n",
+                    drc.executed ? 1 : 0, drc.violationCount, drc.error.c_str());
+        for (const auto& [k, v] : drc.byRule) std::printf("    %s: %d\n", k.c_str(), v);
+        check(drc.executed && drc.violationCount == 0, "Dogbone MOSFET passes KLayout compiled DRC with 0 violations");
+    }
 
     // 4. Multi-layer PathFinder rip-up-and-reroute crossing bus (4 nets)
     layout::XlRouterConfig cfg;

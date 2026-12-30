@@ -14,18 +14,18 @@ namespace dft {
 
 struct LfsrPrpg {
     uint32_t state = 0xACE1u;
-    uint32_t poly = 0xA3000001u;  // 32-bit maximal-length feedback mask
+    uint32_t poly = 0xA3000000u;  // 32-bit primitive maximal-length Galois mask (x^32+x^30+x^26+x^25+1)
 
-    explicit LfsrPrpg(uint32_t seed = 0xACE1u, uint32_t polyMask = 0xA3000001u);
+    explicit LfsrPrpg(uint32_t seed = 0xACE1u, uint32_t polyMask = 0xA3000000u);
     uint32_t step();
     int8_t nextBit();
 };
 
 struct Misr {
     uint32_t sig = 0;
-    uint32_t poly = 0xA3000001u;
+    uint32_t poly = 0xA3000000u;
 
-    explicit Misr(uint32_t init = 0, uint32_t polyMask = 0xA3000001u);
+    explicit Misr(uint32_t init = 0, uint32_t polyMask = 0xA3000000u);
     void compact(uint32_t parallelBits);
     void compactCapture(const std::vector<int8_t>& bits, const std::vector<uint8_t>& xMask = {});
 };

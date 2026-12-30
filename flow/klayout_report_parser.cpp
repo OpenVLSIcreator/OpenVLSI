@@ -71,13 +71,25 @@ DRCResult KLayoutReportParser::parseDRC(const std::string& output) {
     // Total DRC violations: N
     static const std::regex totalRe(R"(Total\s+DRC\s+violations:\s*(\d+))", std::regex::icase);
     std::smatch totalMatch;
-    if (std::regex_search(output, totalMatch, totalRe))
+    const bool sawTotal = std::regex_search(output, totalMatch, totalRe);
+    if (sawTotal)
         result.totalViolations = std::stoi(totalMatch[1].str());
 
-    if (containsCI(output, "DRC clean") ||
-        containsCI(output, "No DRC violations") ||
-        result.totalViolations == 0) {
-        result.cleanDRC = true;
+    const bool explicitClean = containsCI(output, "DRC clean") ||
+                               containsCI(output, "No DRC violations");
+    const bool sawRule = !result.violations.empty();
+
+    parseDRCErrors(output, result);
+    if (!result.errors.empty()) {
+        result.success = false;
+        result.cleanDRC = false;
+    } else if (!explicitClean && !sawTotal && !sawRule) {
+        // Fail closed: unrecognized / truncated / crashed output must not report DRC clean
+        result.success = false;
+        result.cleanDRC = false;
+        result.errors.push_back("Unrecognized DRC report output (no rules or summary found)");
+    } else {
+        result.cleanDRC = (result.totalViolations == 0) && (explicitClean || sawTotal || sawRule);
     }
 
     // Warning lines
@@ -156,8 +168,23 @@ LVSResult KLayoutReportParser::parseLVS(const std::string& output) {
     // Total mismatches: N
     static const std::regex totalMmRe(R"(Total\s+mismatches:\s*(\d+))", std::regex::icase);
     std::smatch tmm;
-    if (std::regex_search(output, tmm, totalMmRe))
+    const bool sawTotalMm = std::regex_search(output, tmm, totalMmRe);
+    if (sawTotalMm)
         result.mismatchCount = std::stoi(tmm[1].str());
+
+    const bool sawLvsMarker = containsCI(output, "MATCH") || containsCI(output, "MISMATCH") ||
+                              std::regex_search(output, deviceRe) || std::regex_search(output, netRe) ||
+                              sawTotalMm || !result.mismatches.empty();
+    parseLVSErrors(output, result);
+    if (result.mismatchCount > 0 || !result.mismatches.empty()) {
+        result.matched = false;
+    }
+    if (!result.errors.empty() || !sawLvsMarker) {
+        result.success = false;
+        result.matched = false;
+        if (result.errors.empty())
+            result.errors.push_back("Unrecognized LVS report output (no LVS summary found)");
+    }
 
     return result;
 }

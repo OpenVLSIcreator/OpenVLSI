@@ -31,9 +31,8 @@ void Misr::compactCapture(const std::vector<int8_t>& bits, const std::vector<uin
     uint32_t word = 0;
     int lane = 0;
     for (size_t i = 0; i < bits.size(); ++i) {
-        if (i < xMask.size() && xMask[i]) continue;
-        if (bits[i] < 0) continue;  // suppress X bits from corrupting MISR
-        if (bits[i] & 1) word |= (1u << lane);
+        const bool masked = (i < xMask.size() && xMask[i]) || bits[i] < 0;
+        if (!masked && (bits[i] & 1)) word |= (1u << lane);
         if (++lane == 32) {
             compact(word);
             word = 0;

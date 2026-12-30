@@ -168,7 +168,9 @@ Warning: Unused wire 'x' in module 'top'.
 
 TEST(yosys_parse_empty_output) {
     SynthesisResult result = YosysLogParser::parse("");
-    assert(result.success);  // No errors = success
+    assert(!result.success);  // Empty output fails closed
+    assert(!result.errors.empty());
+    assert(!YosysLogParser::isSuccessful(""));
     assert(result.cellCount == 0);
 }
 
@@ -440,7 +442,21 @@ TEST(klayout_drc_empty) {
     std::string output = "";
     auto result = KLayoutReportParser::parseDRC(output);
     assert(!result.success);
+    assert(!result.cleanDRC);
     assert(!result.errors.empty());
+}
+
+TEST(parsers_fail_closed_on_garbage) {
+    auto drc = KLayoutReportParser::parseDRC("Segmentation fault (core dumped)\n");
+    assert(!drc.success && !drc.cleanDRC);
+    auto lvs = KLayoutReportParser::parseLVS("FATAL: ruby syntax error\n");
+    assert(!lvs.success && !lvs.matched);
+    auto t = OpenRoadReportParser::parseTiming("OpenROAD crashed before reporting timing\n");
+    assert(!t.timingClean);
+    auto r = OpenRoadReportParser::parseRouting("OpenROAD crashed before routing\n");
+    assert(!r.drcClean);
+    auto p = OpenRoadReportParser::parse("");
+    assert(!p.success);
 }
 
 // ============================================================================

@@ -105,23 +105,36 @@ TouchstoneSummary parseTouchstoneFile(const QString& path) {
         out.freqsGhz.push_back(fv * scale);
     }
     out.sMatrixFirst.resize(n);
-    for (int r = 0; r < n; ++r) {
-        out.sMatrixFirst[r].resize(n);
-        for (int c = 0; c < n; ++c) {
-            const int off = 1 + 2 * (r * n + c);
-            const double a = tokens[off].toDouble();
-            const double b = tokens[off + 1].toDouble();
-            if (out.format == QStringLiteral("RI")) {
-                out.sMatrixFirst[r][c] = {a, b};
-            } else if (out.format == QStringLiteral("DB")) {
-                const double mag = std::pow(10.0, a / 20.0);
-                const double rad = b * (M_PI / 180.0);
-                out.sMatrixFirst[r][c] = std::polar(mag, rad);
-            } else {
-                const double rad = b * (M_PI / 180.0);
-                out.sMatrixFirst[r][c] = std::polar(a, rad);
-            }
+    for (int r = 0; r < n; ++r) out.sMatrixFirst[r].resize(n);
+    // Touchstone spec: 2-port (.s2p) order is ALWAYS S11 S21 S12 S22 (transposed vs N>=3 row-major).
+    for (int idx = 0; idx < n * n; ++idx) {
+        const int off = 1 + 2 * idx;
+        bool okA = false, okB = false;
+        const double a = tokens[off].toDouble(&okA);
+        const double b = tokens[off + 1].toDouble(&okB);
+        if (!okA || !okB) {
+            out.error = QStringLiteral("Invalid S-parameter token");
+            return out;
         }
+        std::complex<double> val;
+        if (out.format == QStringLiteral("RI")) {
+            val = {a, b};
+        } else if (out.format == QStringLiteral("DB")) {
+            const double mag = std::pow(10.0, a / 20.0);
+            const double rad = b * (M_PI / 180.0);
+            val = std::polar(mag, rad);
+        } else {
+            const double rad = b * (M_PI / 180.0);
+            val = std::polar(a, rad);
+        }
+        int r = idx / n;
+        int c = idx % n;
+        if (n == 2) {
+            // idx 0->(0,0)=S11, 1->(1,0)=S21, 2->(0,1)=S12, 3->(1,1)=S22
+            if (idx == 1) { r = 1; c = 0; }
+            else if (idx == 2) { r = 0; c = 1; }
+        }
+        out.sMatrixFirst[r][c] = val;
     }
     out.valid = true;
     return out;
@@ -189,21 +202,54 @@ bool RfEmCodesignWidget::loadTouchstone(const QString& path) {
 bool RfEmCodesignWidget::exportPalaceConfigJson(const QString& path, const QString& meshFile, int order) const {
     if (meshFile.trimmed().isEmpty() || !(fStop_->value() > fStart_->value())) return false;
     const int nPorts = static_cast<int>(ports_->value());
+    const double z0 = loaded_.valid ? loaded_.refOhm : 50.0;
     QJsonArray lumped;
-    for (int i = 1; i <= nPorts; ++i)
-        lumped.append(QJsonObject{{"Index", i}, {"R", loaded_.valid ? loaded_.refOhm : 50.0}});
+    for (int i = 1; i <= nPorts; ++i) {
+        lumped.append(QJsonObject{
+            {"Index", i},
+            {"Attributes", QJsonArray{2 + i}},
+            {"R", z0},
+            {"Direction", "+Z"},
+            {"Excitation", i}
+        });
+    }
     const QJsonObject cfg{
-        {"Problem", QJsonObject{{"Type", "Driven"}, {"Verbose", 2}, {"Output", "palace_out"}}},
+        {"Problem", QJsonObject{
+            {"Type", "Driven"},
+            {"Verbose", 2},
+            {"Output", "palace_out"},
+            {"OutputFormats", QJsonObject{{"Paraview", false}}}
+        }},
         {"Model", QJsonObject{{"Mesh", meshFile}, {"L0", 1e-6}}},
+        {"Domains", QJsonObject{
+            {"Materials", QJsonArray{
+                QJsonObject{
+                    {"Attributes", QJsonArray{1}},
+                    {"Permeability", 1.0},
+                    {"Permittivity", 1.0}
+                }
+            }}
+        }},
+        {"Boundaries", QJsonObject{
+            {"PEC", QJsonObject{{"Attributes", QJsonArray{2}}}},
+            {"LumpedPort", lumped}
+        }},
         {"Solver", QJsonObject{
-            {"Order", order},
+            {"Order", std::max(1, order)},
+            {"Device", "CPU"},
             {"Driven", QJsonObject{
                 {"MinFreq", fStart_->value()},
                 {"MaxFreq", fStop_->value()},
-                {"FreqStep", (fStop_->value() - fStart_->value()) / 10.0}
+                {"FreqStep", (fStop_->value() - fStart_->value()) / 10.0},
+                {"SaveStep", 0}
+            }},
+            {"Linear", QJsonObject{
+                {"Type", "Default"},
+                {"KSPType", "GMRES"},
+                {"Tol", 1e-8},
+                {"MaxIts", 100}
             }}
-        }},
-        {"Boundaries", QJsonObject{{"LumpedPort", lumped}}}
+        }}
     };
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return false;

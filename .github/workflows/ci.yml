@@ -20,7 +20,7 @@ jobs:
 
       - name: Libraries
         run: |
-          brew install ninja qt@6 > /dev/null
+          brew install ninja qt@6 tcl-tk > /dev/null
           echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6)" >> "$GITHUB_ENV"
 
       - name: Compiler cache

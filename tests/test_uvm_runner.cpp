@@ -114,6 +114,12 @@ endmodule
     spec.workDir = (dir / "work").string();
     spec.enableCoverage = true;
     const auto res = flow::runUvmVerilator(spec);
+    if (!res.compiled && res.error.find("not found") != std::string::npos) {
+        std::puts("SKIP: verilator not installed");
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        return 0;
+    }
     if (!res.passed) std::fprintf(stderr, "LOG:\n%s\nERR: %s\n", res.log.c_str(), res.error.c_str());
     check(res.compiled, "Verilator compiled UVM testbench");
     check(res.passed, "UVM testbench passed all phases with 0 errors");

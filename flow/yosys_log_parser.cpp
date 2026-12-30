@@ -129,6 +129,9 @@ SynthesisResult YosysLogParser::parse(const std::string& output) {
     }
 
     parseErrors(output, result);
+    if (trimStr(output).empty()) {
+        result.errors.push_back("Empty Yosys output");
+    }
     result.success = result.errors.empty();
     return result;
 }
@@ -146,7 +149,7 @@ void YosysLogParser::parseErrors(const std::string& text, SynthesisResult& resul
 }
 
 bool YosysLogParser::isSuccessful(const std::string& output) {
-    return output.find("ERROR:") == std::string::npos;
+    return !trimStr(output).empty() && output.find("ERROR:") == std::string::npos;
 }
 
 } // namespace acutesim::compute::orchestration
