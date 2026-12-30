@@ -44,12 +44,15 @@ self.onmessage = async (ev) => {
 
     const log = outChunks.join('') + decoder.decode();
     let stats = null;
+    let simNetlist = null;
     const rawJson = outFiles && outFiles['out.json'];
     if (rawJson) {
       const jsonStr = typeof rawJson === 'string' ? rawJson : decoder.decode(rawJson);
       const netlist = JSON.parse(jsonStr);
-      const mod = (netlist.modules && (netlist.modules[safeTop] || Object.values(netlist.modules)[0])) || null;
+      const modName = (netlist.modules && netlist.modules[safeTop]) ? safeTop : Object.keys(netlist.modules || {})[0];
+      const mod = modName ? netlist.modules[modName] : null;
       if (mod) {
+        simNetlist = { name: modName, ports: mod.ports || {}, cells: mod.cells || {}, netnames: mod.netnames || {} };
         const cellCounts = {};
         let totalCells = 0;
         let flipFlops = 0;
@@ -60,7 +63,7 @@ self.onmessage = async (ev) => {
           if (/DFF|LATCH|SDFF/i.test(t)) flipFlops++;
         }
         stats = {
-          module: safeTop,
+          module: modName,
           ports: Object.keys(mod.ports || {}).length,
           nets: Object.keys(mod.netnames || {}).length,
           totalCells,
@@ -69,7 +72,7 @@ self.onmessage = async (ev) => {
         };
       }
     }
-    self.postMessage({ id, ok: true, elapsedMs: performance.now() - t0, log, stats });
+    self.postMessage({ id, ok: true, elapsedMs: performance.now() - t0, log, stats, netlist: simNetlist });
   } catch (err) {
     const log = outChunks.join('') + '\n' + String(err);
     self.postMessage({ id, ok: false, elapsedMs: performance.now() - t0, log: log.trim(), stats: null });

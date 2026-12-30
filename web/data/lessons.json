@@ -1,0 +1,475 @@
+[
+  {
+    "id": "inverter",
+    "title": "An inverter",
+    "about": "Two transistors that turn a high into a low: drawn, given a symbol, simulated, and timed.",
+    "minutes": 20,
+    "order": 1,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "Open PDK (SG13G2)",
+    "steps": [
+      {
+        "title": "A new schematic",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Two transistors",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Wire them",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Its four pins",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Make the upper one wider",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Its symbol",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Something to test it on",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Wire the bench",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Give the parts their values",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Say what to simulate",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Run it, and read the delay",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "See it switch",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "layout",
+    "title": "The inverter's layout",
+    "about": "The same two transistors as shapes on a chip: placed, wired, checked, and broken on purpose to see the check catch it.",
+    "minutes": 15,
+    "order": 2,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "Open PDK (SG13G2) + DRC/LVS",
+    "steps": [
+      {
+        "title": "Place its devices",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Wire it",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Can the factory make it?",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Is it the circuit you drew?",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Now break it",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Which check catches it?",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Mend it",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "counter",
+    "title": "A first digital chip",
+    "about": "A counter, from a page of Verilog to a finished layout: its test, the tools that build it, and what their report says.",
+    "minutes": 15,
+    "order": 3,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "RTL + OpenROAD + OpenSTA",
+    "steps": [
+      {
+        "title": "A design to start from",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Test it",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "See the test fail",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "And pass again",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Build it",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Look at the chip",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "How fast could it go?",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "amplifier",
+    "title": "An amplifier",
+    "about": "Five transistors that make a small difference large: biased, brought to a target, matched, and laid out.",
+    "minutes": 30,
+    "order": 4,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "Open PDK (SG13G2) + Matching",
+    "steps": [
+      {
+        "title": "Two inputs that share a current",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "A mirror to load them",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Its six pins",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Wide ones, in four fingers",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Its symbol, and a bench",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Set a target, and measure",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Bias it",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Reach the gain",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Match the pairs",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Lay it out",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "The two checks",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "physics_mosfet",
+    "title": "Device physics, FinFET/GAA & fab stackup",
+    "about": "Explore MOSFET cutoff, linear, pinch-off saturation, short-channel [[DIBL]] in Planar vs [[GAA]] nanosheets, energy bands, and the 8-step CMOS fab flow in the live Physics Visualizer.",
+    "minutes": 15,
+    "order": 5,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "Teaching Analytical TCAD",
+    "steps": [
+      {
+        "title": "Open the Physics Visualizer in linear regime",
+        "say": "",
+        "math": "Linear drain current: Id = mu * Cox * (W/L) * ((Vgs - Vth) * Vds - 0.5 * Vds^2)."
+      },
+      {
+        "title": "Trigger channel pinch-off in saturation",
+        "say": "",
+        "math": "Saturation: Vdsat = (Vgs - Vth) / (1 + (Vgs - Vth)/(Ecrit * L)), gm/Id peaks in weak inversion (~1 / (n * Vt))."
+      },
+      {
+        "title": "Compare 14 nm Planar vs GAA Nanosheet DIBL",
+        "say": "",
+        "math": "Natural length: lambda_GAA = sqrt((eps_Si / (4 * eps_ox)) * t_ns * t_ox) vs lambda_planar = sqrt((eps_Si / eps_ox) * x_j * t_ox)."
+      },
+      {
+        "title": "Walk the CMOS fabrication stackup to BEOL M1-M3",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "scripting_tcl_python",
+    "title": "Tcl & Python automation + industry crosswalk",
+    "about": "Build and verify a 15.9 MHz RC low-pass filter using OpenVLSI's typed command API (Tcl/Python), and see how every action maps to Cadence SKILL and Synopsys Tcl.",
+    "minutes": 15,
+    "order": 6,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "Teaching Ideal + TreeSPICE",
+    "steps": [
+      {
+        "title": "Create a cell programmatically (Tcl / Python / UI)",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Place & wire R = 1 kOhm, C = 10 pF",
+        "say": "",
+        "math": "3 dB cutoff frequency: f_c = 1 / (2 * pi * R * C) = 1 / (2 * pi * 1e3 * 10e-12) = 15.915 MHz."
+      },
+      {
+        "title": "Generate a hierarchical symbol via API",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "layout_3d_em",
+    "title": "2.5D / 3D layout stackup, MoM E-field & HBM",
+    "about": "Inspect extruded 3D metal/via stackups, cut live A-A' cross-sections with OpenVLSI's 2D Method-of-Moments E-field solver, explore 2.5D/3D HBM interposers, and export Palace 3D EM meshes.",
+    "minutes": 15,
+    "order": 7,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "2D MoM + 3D Stackup + Palace EM",
+    "steps": [
+      {
+        "title": "Extrude a 3D M1-M3 crossing bus and solve A-A' E-field",
+        "say": "",
+        "math": "2D MoM integral equation: phi(r) = -(1/(2*pi*eps)) * integral q(r') * ln(|r-r'|/|r-r'_img|) ds' solved in layout/field.cpp."
+      },
+      {
+        "title": "Inspect 2.5D HBM on Silicon Interposer & TSVs",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "si_eye_pex",
+    "title": "Signal integrity: eye diagram, TDR & Pre vs Post PEX",
+    "about": "Measure how Post-Layout RC parasitics and coupled-line crosstalk close a 4 Gb/s PRBS7 eye diagram, shift TDR impedance, and spiral S11 on the Smith Chart.",
+    "minutes": 15,
+    "order": 8,
+    "track": "foundations",
+    "level": "undergrad",
+    "model_tier": "SI Channel + Pre/Post PEX",
+    "steps": [
+      {
+        "title": "Compare Pre-Layout vs Post-RC PEX on the same eye axes",
+        "say": "",
+        "math": "Distributed RC delay scales quadratically with wire length: t_pd ~ 0.38 * R_wire * C_wire * L^2."
+      },
+      {
+        "title": "Inspect TDR impedance dip & Smith Chart S11 trajectory",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "soc_m1_architecture",
+    "title": "M1-class SoC: architecture & PPACT budgeting",
+    "about": "Architect a clean-room Apple M1-class heterogeneous SoC (CPU + INT8 NPU + Tiled GPU + Audio + Video + Unified Memory) using the interactive [[PPACT]] radar explorer.",
+    "minutes": 15,
+    "order": 10,
+    "track": "soc_capstone",
+    "level": "capstone",
+    "model_tier": "SoC Architecture PPACT",
+    "steps": [
+      {
+        "title": "Baseline heterogeneous SoC on 130 nm open PDK",
+        "say": "",
+        "math": "NPU peak INT8 throughput = 2 * N^2 * f_clk (2 ops/MAC). Yield Y = ((1 - exp(-A*D0)) / (A*D0))^2 (Murphy model)."
+      },
+      {
+        "title": "Expose the Memory Wall on a scaled 3 nm AI/GPU SoC",
+        "say": "",
+        "math": "Operational Intensity I = FLOPs / Byte. Attainable Perf = min(Peak_TOPS, I * BW_GBs)."
+      },
+      {
+        "title": "Balance the SoC with unified high-bandwidth memory",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "soc_m1_mixed_signal",
+    "title": "M1-class SoC mixed-signal: PLL filter & SAR DAC",
+    "about": "Design two essential mixed-signal building blocks of an SoC by hand: a 2nd-order [[PLL]] charge-pump loop filter and a binary-weighted [[SAR ADC]] capacitive DAC stage.",
+    "minutes": 20,
+    "order": 11,
+    "track": "soc_capstone",
+    "level": "capstone",
+    "model_tier": "Analog / Mixed-Signal + TreeSPICE",
+    "steps": [
+      {
+        "title": "Build the 2nd-order PLL charge-pump loop filter",
+        "say": "",
+        "math": "Stabilizing zero: f_z = 1 / (2*pi*R1*C1) = 1.99 MHz. High-freq ripple pole: f_p = (C1+C2)/(2*pi*R1*C1*C2) = 21.9 MHz."
+      },
+      {
+        "title": "Build a binary-weighted SAR ADC capacitive DAC",
+        "say": "",
+        "math": "V_top = V_ref * (2*b1 + 1*b0) / (2 + 1 + 1) = V_ref * (2*b1 + b0) / 4."
+      }
+    ]
+  },
+  {
+    "id": "fpga_glassbox_m1",
+    "title": "M1-class SoC: Virtual FPGA, Glass-Box FSM & accelerators",
+    "about": "Run live MMIO switches, LEDs, 7-segment display, 64x32 OLED GPU rasterizer, Glass-Box animated AXI4 FSM, and 5-stage RV32I pipeline hazard trace in the Virtual FPGA Workbench.",
+    "minutes": 20,
+    "order": 12,
+    "track": "soc_capstone",
+    "level": "capstone",
+    "model_tier": "RTL + Virtual FPGA + Bit-True Golden",
+    "steps": [
+      {
+        "title": "Drive MMIO switches, LEDs, 7-seg & OLED on Virtual FPGA",
+        "say": "",
+        "math": ""
+      },
+      {
+        "title": "Inspect Glass-Box animated AXI4 FSM & RV32I load-use stall",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "manual_soc_by_hand",
+    "title": "Build a full-custom SoC 100% by hand (verification-only flow)",
+    "about": "Lock OpenROAD and auto-PnR OFF to architect, place, route, and sign off a multi-block SoC completely by hand using OpenVLSI's verification-only flow (ERC, TreeSPICE, Ratsnest Connectivity, DRC, LVS, PEX, 3D MoM, GDSII).",
+    "minutes": 25,
+    "order": 13,
+    "track": "soc_capstone",
+    "level": "capstone",
+    "model_tier": "Full-Custom Manual + Verification Signoff",
+    "steps": [
+      {
+        "title": "Lock Manual-Only mode and scaffold the SoC hierarchy",
+        "say": "",
+        "math": "Full-custom manual layout typically achieves 1.8x\u20132.5x higher density and 20%\u201335% lower wire capacitance than automated standard-cell PnR on regular datapaths and SRAM bitcells."
+      },
+      {
+        "title": "Switch to Manual vs. Auto Stages & inspect 3D extruded SoC",
+        "say": "",
+        "math": ""
+      }
+    ]
+  },
+  {
+    "id": "treespice_grad_mna_lu",
+    "title": "Graduate TreeSPICE I: MNA, contraction LU & homotopy",
+    "about": "Graduate deep-dive into [[MNA]] stamping, elimination trees, panel-blocked [[Schur complement]] LU on Apple Silicon, and Newton-Raphson homotopy mapped directly to TreeSPICE C++ source.",
+    "minutes": 25,
+    "order": 20,
+    "track": "treespice_grad",
+    "level": "graduate",
+    "model_tier": "Solver C++ Internals",
+    "steps": [
+      {
+        "title": "Build a 3-node T-network and derive its MNA matrix",
+        "say": "",
+        "math": "G * v + d(q(v))/dt = b(t). Source: acutesim_engine/physics/stamps.h (stampResistor, stampCapacitor, stampMosfet) & math/contraction_solver.cpp."
+      },
+      {
+        "title": "Elimination trees, Schur complements & Newton homotopy",
+        "say": "",
+        "math": "Schur complement: G_eff(n1,n3) = -(1mS * 1mS) / 2.5mS = -0.4 mS (R_th = 2.5 kOhm). Nonlinear DC: Newton-Raphson with pnjlim + GMIN/source/pseudo-transient homotopy in solvers/circuitsim_solver.cpp & solvers/convergence_engine.h."
+      }
+    ]
+  },
+  {
+    "id": "treespice_grad_rf_scale",
+    "title": "Graduate TreeSPICE II: stiff DAE, RF HB & 1B-transistor scaling",
+    "about": "Master stiff DAE integrators (BDF2/Gear2 & Pad\u00e9 EI), matrix-free [[Harmonic Balance]] AD-JFNK, Shared-Pole PDN, BLR compression, [[OSDI]], and the 4 walls of billion-transistor simulation.",
+    "minutes": 25,
+    "order": 21,
+    "track": "treespice_grad",
+    "level": "graduate",
+    "model_tier": "Solver C++ Internals",
+    "steps": [
+      {
+        "title": "Inspect stiff DAE & exponential integrators vs MOSFET C-V",
+        "say": "",
+        "math": "BDF2: (3/2*q_n - 2*q_{n-1} + 1/2*q_{n-2})/h + i(v_n) = b_n. Source: acutesim_engine/math/integration_method.h, math/ei_integrator.cpp, osdi/osdi_device.cpp."
+      },
+      {
+        "title": "RF Harmonic Balance AD-JFNK, SPX PDN & 1B-transistor limits",
+        "say": "",
+        "math": "AD-JFNK mat-vec: J*p = Im(F(x + eps*p)) via forward-mode Dual<double> (zero finite-difference cancellation). SPX PDN: dimensionless basis a_m / (s + a_m) in math/spx_solver.cpp."
+      }
+    ]
+  }
+]

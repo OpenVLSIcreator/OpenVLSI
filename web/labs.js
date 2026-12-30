@@ -426,10 +426,252 @@ endmodule
   },
 ];
 
+function simulateGateNetlist(mod, cycles = 16) {
+  const ports = mod.ports || {};
+  const cells = Object.values(mod.cells || {});
+
+  const toBit = (v) => (v === 1 || v === '1' ? 1 : 0);
+  const parseParam = (p) => {
+    if (typeof p === 'number') return p & 1;
+    if (typeof p === 'string') return p.endsWith('1') ? 1 : 0;
+    return 0;
+  };
+  const evalComb = (type, g) => {
+    const a = g('A'), b = g('B'), c = g('C'), d = g('D'), s = g('S');
+    switch (type) {
+      case '$_BUF_': return a;
+      case '$_NOT_': return a ^ 1;
+      case '$_AND_': return a & b;
+      case '$_NAND_': return (a & b) ^ 1;
+      case '$_OR_': return a | b;
+      case '$_NOR_': return (a | b) ^ 1;
+      case '$_XOR_': return a ^ b;
+      case '$_XNOR_': return (a ^ b) ^ 1;
+      case '$_ANDNOT_': return a & (b ^ 1);
+      case '$_ORNOT_': return a | (b ^ 1);
+      case '$_MUX_': return s ? b : a;
+      case '$_NMUX_': return (s ? b : a) ^ 1;
+      case '$_AOI3_': return ((a & b) | c) ^ 1;
+      case '$_OAI3_': return ((a | b) & c) ^ 1;
+      case '$_AOI4_': return ((a & b) | (c & d)) ^ 1;
+      case '$_OAI4_': return ((a | b) & (c | d)) ^ 1;
+      default: return null;
+    }
+  };
+  const isSeq = (t) => /DFF|SDFF/i.test(t);
+
+  const ffState = new Map();
+  cells.forEach((cell, i) => {
+    if (isSeq(cell.type)) ffState.set(i, 0);
+  });
+
+  const val = (netMap, bitRef) => {
+    if (bitRef === '0' || bitRef === 0) return 0;
+    if (bitRef === '1' || bitRef === 1) return 1;
+    if (bitRef === 'x' || bitRef === 'z') return 0;
+    return netMap.get(bitRef) ?? 0;
+  };
+
+  const settle = (inputs) => {
+    const nets = new Map();
+    for (const [bit, bval] of inputs) nets.set(bit, toBit(bval));
+    cells.forEach((cell, i) => {
+      if (!isSeq(cell.type)) return;
+      const qBit = cell.connections?.Q?.[0];
+      if (typeof qBit === 'number') nets.set(qBit, ffState.get(i) ?? 0);
+    });
+    for (let iter = 0; iter < 48; iter++) {
+      let changed = false;
+      for (const cell of cells) {
+        if (isSeq(cell.type)) continue;
+        const conns = cell.connections || {};
+        const yBit = conns.Y?.[0] ?? conns.O?.[0];
+        if (typeof yBit !== 'number') continue;
+        const out = evalComb(cell.type, (p) => val(nets, conns[p]?.[0]));
+        if (out == null) continue;
+        if (nets.get(yBit) !== out) {
+          nets.set(yBit, out);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    return nets;
+  };
+
+  const driveInputs = (cyc, clkVal) => {
+    const m = new Map();
+    const uiVals = [3, 5, 2, 4, 7, 1, 6, 3, 2, 5, 4, 1, 3, 6, 2, 1];
+    const uioVals = [2, 4, 3, 5, 1, 6, 2, 4, 3, 2, 5, 4, 1, 3, 2, 7];
+    for (const [name, p] of Object.entries(ports)) {
+      if (p.direction !== 'input') continue;
+      const low = name.toLowerCase();
+      p.bits.forEach((bit, idx) => {
+        if (typeof bit !== 'number') return;
+        let v = 0;
+        if (low === 'clk' || low === 'clock') v = clkVal;
+        else if (low === 'rst_n' || low === 'reset_n') v = cyc === 0 ? 0 : 1;
+        else if (low === 'rst' || low === 'reset') v = cyc === 0 ? 1 : 0;
+        else if (low === 'en' || low === 'ena' || low === 'enable') v = 1;
+        else if (low === 'ui_in') v = (uiVals[cyc % uiVals.length] >> idx) & 1;
+        else if (low === 'uio_in') v = (uioVals[cyc % uioVals.length] >> idx) & 1;
+        else v = ((cyc + idx) & 1);
+        m.set(bit, v);
+      });
+    }
+    return m;
+  };
+
+  const samples = [];
+  const readPort = (nets, p) => {
+    let n = 0;
+    p.bits.forEach((bit, idx) => {
+      if (val(nets, bit)) n |= (1 << idx);
+    });
+    return n;
+  };
+
+  const clockEdge = (nets) => {
+    const nextFf = new Map(ffState);
+    cells.forEach((cell, i) => {
+      if (!isSeq(cell.type)) return;
+      const t = cell.type;
+      const c = cell.connections || {};
+      const d = val(nets, c.D?.[0]);
+      const en = c.E ? val(nets, c.E[0]) : 1;
+      const eMatch = t.match(/DFFE_[PN]([PN])|SDFFC?E_[PN][PN][01]([PN])/);
+      const enPol = eMatch ? ((eMatch[1] || eMatch[2]) === 'P' ? 1 : 0) : 1;
+      const enabled = !c.E || en === enPol;
+      let nextQ = ffState.get(i) ?? 0;
+
+      // Async reset/set handling for $_DFF_[PN][PN][01]_
+      const asyncMatch = t.match(/DFF_([PN])([PN])([01])/);
+      if (asyncMatch && c.R) {
+        const rPol = asyncMatch[2] === 'P' ? 1 : 0;
+        const rVal = Number(asyncMatch[3]);
+        if (val(nets, c.R[0]) === rPol) {
+          nextFf.set(i, rVal);
+          return;
+        }
+      }
+      // Sync reset handling for $_SDFF_* and $_SDFFE_*
+      const syncMatch = t.match(/SDFF(?:C?E)?_([PN])([PN])([01])/);
+      if (syncMatch && c.R) {
+        const rPol = syncMatch[2] === 'P' ? 1 : 0;
+        const rVal = Number(syncMatch[3]);
+        if (val(nets, c.R[0]) === rPol) {
+          nextFf.set(i, rVal);
+          return;
+        }
+      }
+      if (c.S && t.includes('S') && !t.includes('SDFF')) {
+        if (val(nets, c.S[0]) === parseParam(cell.parameters?.SRST_POLARITY ?? 1)) {
+          nextFf.set(i, parseParam(cell.parameters?.SRST_VALUE ?? 0));
+          return;
+        }
+      }
+      if (enabled) nextQ = d;
+      nextFf.set(i, nextQ);
+    });
+    for (const [k, v] of nextFf) ffState.set(k, v);
+  };
+
+  for (let cyc = 0; cyc < cycles; cyc++) {
+    // Low half-cycle -> rising edge latch -> high half-cycle
+    const lowNets = settle(driveInputs(cyc, 0));
+    samples.push({ cyc, clk: 0, vals: Object.fromEntries(Object.entries(ports).map(([k, p]) => [k, readPort(lowNets, p)])) });
+    clockEdge(lowNets);
+    const highNets = settle(driveInputs(cyc, 1));
+    samples.push({ cyc, clk: 1, vals: Object.fromEntries(Object.entries(ports).map(([k, p]) => [k, readPort(highNets, p)])) });
+  }
+  return { ports, samples };
+}
+
+function drawDigitalWaves(canvas, simResult) {
+  if (!canvas || !simResult) return;
+  const { ports, samples } = simResult;
+  const portNames = Object.keys(ports);
+  const rowH = 34;
+  const topPad = 24;
+  const cssH = Math.max(180, topPad + portNames.length * rowH + 16);
+  const { ctx, w, h } = prepCanvas(canvas, cssH);
+  ctx.fillStyle = '#080c15';
+  ctx.fillRect(0, 0, w, h);
+
+  const labelW = 104;
+  const plotW = w - labelW - 14;
+  const stepW = plotW / Math.max(samples.length, 1);
+
+  // Vertical cycle grid
+  ctx.strokeStyle = '#162033';
+  ctx.fillStyle = '#93a4bd';
+  ctx.font = '10px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  for (let i = 0; i < samples.length; i += 2) {
+    const x = labelW + i * stepW;
+    ctx.beginPath(); ctx.moveTo(x, topPad); ctx.lineTo(x, h - 10); ctx.stroke();
+    ctx.fillText(`c${samples[i].cyc}`, x + stepW, 14);
+  }
+
+  portNames.forEach((name, rIdx) => {
+    const p = ports[name];
+    const width = p.bits.length;
+    const yTop = topPad + rIdx * rowH + 6;
+    const yBot = yTop + rowH - 12;
+    const isOut = p.direction === 'output';
+    const col = name === 'clk' ? '#4cc9f0' : (isOut ? '#2dd4bf' : (name.includes('rst') ? '#fb7185' : '#f77f00'));
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.textAlign = 'right';
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.fillText(width > 1 ? `${name}[${width - 1}:0]` : name, labelW - 10, (yTop + yBot) / 2 + 4);
+
+    if (width === 1) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      samples.forEach((s, i) => {
+        const v = s.vals[name] ? 1 : 0;
+        const x0 = labelW + i * stepW;
+        const x1 = x0 + stepW;
+        const y = v ? yTop : yBot;
+        if (i === 0) ctx.moveTo(x0, y);
+        else ctx.lineTo(x0, y);
+        ctx.lineTo(x1, y);
+      });
+      ctx.stroke();
+    } else {
+      // Bus waveform boxes merged over constant intervals (by cycle pair)
+      ctx.textAlign = 'center';
+      ctx.font = '10px ui-monospace, monospace';
+      let i = 0;
+      while (i < samples.length) {
+        const v = samples[i].vals[name];
+        let j = i + 1;
+        while (j < samples.length && samples[j].vals[name] === v) j++;
+        const x0 = labelW + i * stepW;
+        const x1 = labelW + j * stepW;
+        ctx.fillStyle = isOut ? 'rgba(45,212,191,0.12)' : 'rgba(247,127,0,0.12)';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(x0 + 1, yTop, Math.max(2, x1 - x0 - 2), yBot - yTop);
+        ctx.strokeRect(x0 + 1, yTop, Math.max(2, x1 - x0 - 2), yBot - yTop);
+        if (x1 - x0 > 24) {
+          ctx.fillStyle = '#e6edf7';
+          ctx.fillText(`0x${v.toString(16).padStart(Math.ceil(width / 4), '0')}`, (x0 + x1) / 2, (yTop + yBot) / 2 + 3.5);
+        }
+        i = j;
+      }
+    }
+  });
+}
+
 function initYosysLab() {
   const editor = document.getElementById('rtl-editor');
   const sel = document.getElementById('rtl-preset');
   const btn = document.getElementById('rtl-synth-btn');
+  const simBtn = document.getElementById('rtl-sim-btn');
+  const waveCanvas = document.getElementById('rtl-wave-canvas');
   const status = document.getElementById('rtl-status');
   const statsBox = document.getElementById('rtl-stats');
   const logBox = document.getElementById('rtl-log');
@@ -449,12 +691,33 @@ function initYosysLab() {
 
   let worker = null;
   let reqId = 0;
+  let lastNetlist = null;
+  let lastSim = null;
+
+  const runDigitalSim = () => {
+    if (!lastNetlist || !waveCanvas) return;
+    lastSim = simulateGateNetlist(lastNetlist, 16);
+    drawDigitalWaves(waveCanvas, lastSim);
+  };
+
+  if (simBtn) {
+    simBtn.disabled = true;
+    simBtn.addEventListener('click', () => {
+      runDigitalSim();
+      status.textContent = `Simulated 16 cycles on ${lastNetlist.name} gates`;
+      status.className = 'badge ok';
+    });
+  }
+  window.addEventListener('resize', () => {
+    if (lastSim && waveCanvas) drawDigitalWaves(waveCanvas, lastSim);
+  });
 
   btn.addEventListener('click', () => {
     if (!worker) worker = new Worker('./yosys-worker.js', { type: 'module' });
     const topMatch = editor.value.match(/module\s+([A-Za-z0-9_]+)/);
     const top = topMatch ? topMatch[1] : 'top';
     btn.disabled = true;
+    if (simBtn) simBtn.disabled = true;
     status.textContent = 'Synthesizing with @yowasp/yosys WASM…';
     status.className = 'badge';
     const id = ++reqId;
@@ -464,6 +727,8 @@ function initYosysLab() {
       logBox.textContent = ev.data.log || '';
       if (ev.data.ok && ev.data.stats) {
         const s = ev.data.stats;
+        lastNetlist = ev.data.netlist || null;
+        if (simBtn) simBtn.disabled = !lastNetlist;
         status.textContent = `Synthesized in ${(ev.data.elapsedMs / 1000).toFixed(2)} s`;
         status.className = 'badge ok';
         const topCells = Object.entries(s.cellCounts).sort((a, b) => b[1] - a[1]).slice(0, 6);
@@ -473,7 +738,9 @@ function initYosysLab() {
           <div class="metric-card"><div class="k">Nets</div><div class="v">${s.nets}</div><div class="s">${s.ports} ports</div></div>
           <div class="metric-card"><div class="k">Top Cell Types</div><div class="v" style="font-size:0.86rem;font-family:var(--mono);font-weight:600;">${topCells.map(([k, v]) => `${k}: ${v}`).join(' · ')}</div></div>
         `;
+        if (lastNetlist) runDigitalSim();
       } else {
+        lastNetlist = null;
         status.textContent = `Failed (${(ev.data.elapsedMs / 1000).toFixed(2)} s)`;
         status.className = 'badge err';
       }

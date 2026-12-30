@@ -310,15 +310,28 @@ function drawPlot(parsed, mode, preferred) {
   plotTitle.textContent = isHb ? 'Harmonic Spectrum (Vpk vs. Hz)' : (isAc ? 'AC Magnitude (dB vs. Hz)' : 'Transient Waveform (V vs. s)');
 }
 
-async function runCurrent() {
+function detectMode(netlist, fallback = 'tran') {
+  if (/^\s*\.hb\b/im.test(netlist)) return 'hb';
+  if (/^\s*\.ac\b/im.test(netlist)) return 'ac';
+  if (/^\s*\.tran\b/im.test(netlist)) return 'tran';
+  return fallback;
+}
+
+let lastPlotState = null;
+
+async function runCurrent(overrideMode = null, overridePreferred = null) {
   const preset = PRESETS.find((p) => p.id === presetSelect.value) || PRESETS[0];
+  const mode = overrideMode || detectMode(netlistEditor.value, preset.mode);
+  const preferred = overridePreferred || preset.preferred;
   runBtn.disabled = true;
   runMeta.textContent = 'Running in Web Worker…';
   const res = await callWorker({ type: 'run', netlist: netlistEditor.value });
   runBtn.disabled = false;
   simLog.textContent = res.log || (res.ok ? 'Done.' : 'Failed.');
   runMeta.textContent = res.ok ? `Done in ${res.elapsedMs.toFixed(1)} ms (WASM)` : `Exit ${res.rc} (${res.elapsedMs.toFixed(1)} ms)`;
-  drawPlot(parseCsv(res.csv), preset.mode, preset.preferred);
+  const parsed = parseCsv(res.csv);
+  lastPlotState = { parsed, mode, preferred };
+  drawPlot(parsed, mode, preferred);
 }
 
 for (const p of PRESETS) {
@@ -332,24 +345,38 @@ presetSelect.addEventListener('change', () => {
   const p = PRESETS.find((x) => x.id === presetSelect.value);
   if (p) {
     netlistEditor.value = p.netlist;
-    runCurrent();
+    runCurrent(p.mode, p.preferred);
   }
 });
-runBtn.addEventListener('click', runCurrent);
+runBtn.addEventListener('click', () => runCurrent());
+window.addEventListener('resize', () => {
+  if (lastPlotState) drawPlot(lastPlotState.parsed, lastPlotState.mode, lastPlotState.preferred);
+});
 
 // Load WASM eagerly and run the default Miller op-amp Bode plot automatically
-(async () => {
+const wasmReadyPromise = (async () => {
   const init = await callWorker({ type: 'init' });
   if (init.type === 'ready') {
     wasmStatus.textContent = `WASM Ready (${(init.bytes / (1024 * 1024)).toFixed(2)} MB)`;
     wasmStatus.classList.add('ok');
-    runCurrent();
-  } else {
-    wasmStatus.textContent = 'WASM Load Error';
-    wasmStatus.classList.add('err');
-    simLog.textContent = init.error;
+    await runCurrent(PRESETS[0].mode, PRESETS[0].preferred);
+    return true;
   }
+  wasmStatus.textContent = 'WASM Load Error';
+  wasmStatus.classList.add('err');
+  simLog.textContent = init.error;
+  return false;
 })();
+
+// Allow Schematic Capture (and any other workbench module) to run a generated netlist live
+window.addEventListener('openvlsi:run-spice', async (ev) => {
+  const { netlist, mode } = ev.detail || {};
+  if (!netlist) return;
+  if (typeof window.switchOpenVlsiTab === 'function') window.switchOpenVlsiTab('playground');
+  netlistEditor.value = netlist;
+  const ok = await wasmReadyPromise;
+  if (ok) runCurrent(detectMode(netlist, mode), ['v(out)', 'v(in)']);
+});
 
 // Populate 28-circuit benchmarks table
 function fmtMs(sec) {
