@@ -75,6 +75,10 @@ After dragging `OpenVLSI.app` to `/Applications`, clear the macOS Gatekeeper qua
 xattr -dr com.apple.quarantine /Applications/OpenVLSI.app
 ```
 
+On first launch, the Start tab includes live environment readiness checks, guided Academy walkthroughs, and three one-click starter projects (Analog RC Filter + live TreeSPICE waveforms, SkyWater 130nm Metal Stackup & 3D EM, and Tiny Tapeout SkyWater 130nm DSP).
+
+![OpenVLSI Start tab with one-click starter projects and environment readiness](docs/images/onboarding_start.png)
+
 ## Getting the Code
 
 ```bash

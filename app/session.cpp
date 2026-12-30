@@ -27,6 +27,7 @@ Session::Session(const QString& workspaceFile, QObject* parent)
     cmd::addSignoffCommands(registry_);
     cmd::addRtlCommands(registry_);
     cmd::addWorkflowCommands(registry_);
+    cmd::addOnboardingCommands(registry_);
     // the bundle's own treespice, beside the app's executable
     ctx_ = std::make_unique<cmd::Context>(cmd::Context{*workspace_, (QCoreApplication::applicationDirPath() + "/treespice").toStdString()});
 }

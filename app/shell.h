@@ -32,6 +32,7 @@ class Console;
 class CommandPalette;
 class JobsPanel;
 class LessonPanel;
+class OnboardingWidget;
 class ImplementPanel;
 class TestPanel;
 class VerifyPanel;
@@ -145,6 +146,7 @@ private:
     class ApiServer* api_ = nullptr;
     QSplitter *outer_, *inner_;
     QWidget* start_;
+    OnboardingWidget* onboarding_ = nullptr;
     QVBoxLayout* recentList_;
     QLabel *crumb_, *startWorkspace_;
     std::vector<QToolButton*> stages_;

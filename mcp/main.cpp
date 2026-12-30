@@ -67,6 +67,7 @@ int main(int argc, char** argv) {
         cmd::addSignoffCommands(registry);
         cmd::addRtlCommands(registry);
         cmd::addWorkflowCommands(registry);
+        cmd::addOnboardingCommands(registry);
         cmd::Context ctx{ws, (QCoreApplication::applicationDirPath() + "/treespice").toStdString()};
         mcp::Server server(registry, ctx);
         for (std::string in; std::getline(std::cin, in);) {

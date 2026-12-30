@@ -3,6 +3,7 @@
 #include "app/console.h"
 #include "app/jobs_panel.h"
 #include "app/lesson_panel.h"
+#include "app/onboarding_widget.h"
 
 #include "app/action_echo.h"
 #include "app/ade_explorer.h"
@@ -43,6 +44,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QScrollArea>
 #include <QMenu>
 #include <QMenuBar>
 #include <QInputDialog>
@@ -386,14 +388,20 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     tabs_->setElideMode(Qt::ElideMiddle);
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &Shell::closeTab);
 
-    // The start page: where a session begins, and what an empty workspace needs next
-    start_ = new QWidget(tabs_);
-    auto* startOuter = new QHBoxLayout(start_);
-    startOuter->setContentsMargins(56, 48, 56, 48);
+    // The start page: where a session begins, with quick actions, recent views, and in-app onboarding
+    auto* startScroll = new QScrollArea(tabs_);
+    startScroll->setWidgetResizable(true);
+    startScroll->setFrameShape(QFrame::NoFrame);
+    auto* startBody = new QWidget(startScroll);
+    startScroll->setWidget(startBody);
+    start_ = startScroll;
+    auto* startOuter = new QHBoxLayout(startBody);
+    startOuter->setContentsMargins(36, 22, 36, 22);
+    startOuter->setSpacing(32);
     auto* startColumn = new QVBoxLayout;
     startColumn->setSpacing(4);
     auto heading = [&](const QString& text, const char* role) {
-        auto* l = new QLabel(text, start_);
+        auto* l = new QLabel(text, startBody);
         l->setProperty("role", role);
         startColumn->addWidget(l);
         return l;
@@ -410,7 +418,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         {"Install a PDK", [this] { runForm("pdk_install"); }},
         {"Find a command", [this] { openPalette(); }}};
     for (const auto& [text, fn] : starts) {
-        auto* b = new QPushButton(text, start_);
+        auto* b = new QPushButton(text, startBody);
         b->setProperty("api", text.startsWith("Learn") ? "lesson_show" : text == QLatin1String("Create a library") ? "library_create" : text == QLatin1String("Install a PDK") ? "pdk_install" : "api_list");
         b->setObjectName("linkButton");
         b->setCursor(Qt::PointingHandCursor);
@@ -423,8 +431,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     recentList_->setSpacing(2);
     startColumn->addLayout(recentList_);
     startColumn->addStretch(1);
-    startOuter->addLayout(startColumn);
-    startOuter->addStretch(1);
+    startOuter->addLayout(startColumn, 0);
     tabs_->addTab(start_, "Start");
     tabs_->tabBar()->setTabButton(0, QTabBar::RightSide, nullptr);
     tabs_->tabBar()->setTabButton(0, QTabBar::LeftSide, nullptr);
@@ -514,6 +521,12 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     outer_->addWidget(inner_);
     learn_ = new LessonPanel(session_, this);
     learn_->hide();
+    onboarding_ = new OnboardingWidget(session_, &learn_->lessons(), startBody);
+    onboarding_->setMaximumWidth(640);
+    startOuter->addWidget(onboarding_, 1);
+    connect(&learn_->lessons(), &Lessons::changed, this, [this] {
+        if (onboarding_) onboarding_->refresh();
+    });
     outer_->addWidget(learn_);
     outer_->setStretchFactor(0, 0);
     outer_->setStretchFactor(1, 1);
@@ -747,6 +760,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         viewMenu_->addAction(k == 1 ? QString("RTL") : name.left(1).toUpper() + name.mid(1), QKeySequence(QString("Ctrl+%1").arg(k + 1)), this, [this, k] { showStage(k); });
     }
     helpMenu_ = new QMenu("&Help", this);
+    helpMenu_->addAction("Welcome & Starter Projects", this, [this] { session_.call("ui_onboarding", {{"show_banner", true}}); });
     helpMenu_->addAction("Learn", this, [this] { session_.call("lesson_show"); });
     helpMenu_->addAction("Physics Visualizer…", this, [this] { session_.call("ui_physics_visualizer"); });
     helpMenu_->addAction("2.5D / 3D Layout Visualizer…", this, [this] { session_.call("ui_layout_3d"); });
@@ -779,6 +793,17 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                              return QJsonValue(viewSettings_->activeCanvas());
                          },
                          true});
+    session_.addCommand({"ui_onboarding", "Focuses the Start tab's onboarding and starter projects view; optionally resets or dismisses the first-run welcome banner.",
+                         cmd::object({}, {{"show_banner", cmd::param("boolean", "true to show the welcome banner, false to dismiss it")}}),
+                         [this](cmd::Context&, const QJsonObject& a) {
+                             tabs_->setCurrentWidget(start_);
+                             if (onboarding_) {
+                                 if (a.contains("show_banner")) onboarding_->setBannerDismissed(!a.value("show_banner").toBool());
+                                 onboarding_->refresh();
+                             }
+                             return session_.call("onboarding_status").value;
+                         },
+                         true});
 
     addUiCommands(session_, *this);
     api_ = new ApiServer(session_, this);
@@ -788,7 +813,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                        {"Install Kit Devices…", "kit_install"}, {"New Process Kit…", "kit_create"}, {"Edit Process Kit…", "kit_view"}, {"Check Process Kit…", "kit_check"},
                        {"Close Tab", "ui_tab_close"}, {"Quit", "ui_quit"}, {"Command Palette", "api_list"}, {"Command Window", "ui_console"}, {"Jobs", "ui_jobs"}, {"Tcl Console", "console_open"}, {"Python Console", "console_open"}, {"Run DRC…", "verify_drc"},
                        {"Run LVS…", "verify_lvs"}, {"Ship It…", "ship_view"}, {"Netlist as Verilog…", "netlist_verilog"}, {"Characterize Cell…", "lib_characterize"}, {"Characterize Variation…", "lib_variation"}, {"EDA Tools…", "ui_help"}, {"Keyboard Shortcuts…", "ui_shortcuts"},
-                       {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Design", "ui_stage"},
+                       {"Welcome & Starter Projects", "ui_onboarding"}, {"Learn", "lesson_show"}, {"Physics Visualizer…", "ui_physics_visualizer"}, {"2.5D / 3D Layout Visualizer…", "ui_layout_3d"}, {"SI Eye, TDR, PEX Analyzer…", "ui_si_eye_analyzer"}, {"Virtual FPGA Workbench…", "ui_fpga_workbench"}, {"Manual Full-Custom SoC Builder…", "ui_manual_soc_workbench"}, {"User Guide", "ui_help"}, {"Command Reference", "ui_help"}, {"About OpenVLSI", "ui_help"}, {"Side Panel", "ui_panel"}, {"View Settings…", "view_settings_show"}, {"Design", "ui_stage"},
                        {"RTL", "ui_stage"}, {"Simulate", "ui_stage"}, {"Implement", "ui_stage"}, {"Verify", "ui_stage"}, {"Test", "ui_stage"}, {"Library Manager", "ui_library_manager"},
                        {"Match the system", "ui_theme"}, {"Light", "ui_theme"}, {"Dark", "ui_theme"}});
     // A document in a tab of its own (the guide, the command reference, ...): one tab a title, shown again when asked again
@@ -1318,6 +1343,7 @@ void Shell::refreshStart() {
         none->setProperty("role", "muted");
         recentList_->addWidget(none);
     }
+    if (onboarding_) onboarding_->refresh();
 }
 
 void Shell::updateCrumb() {
