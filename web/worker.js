@@ -1,16 +1,20 @@
 // Dedicated Web Worker running TreeSPICE WebAssembly off the UI thread.
-let wasmBytes = null;
+let compiledModule = null;
 let factoryFn = null;
+let wasmByteLength = 0;
 
 async function ensureLoaded() {
   if (!factoryFn) {
     importScripts('./wasm/treespice.js');
-    factoryFn = self.createTreeSpice;
+    factoryFn = self.createTreeSpice || (typeof createTreeSpice === 'function' ? createTreeSpice : null);
+    if (!factoryFn) throw new Error('createTreeSpice factory not found after loading ./wasm/treespice.js');
   }
-  if (!wasmBytes) {
-    const res = await fetch('./wasm/treespice.wasm');
-    if (!res.ok) throw new Error(`Failed to fetch treespice.wasm (HTTP ${res.status})`);
-    wasmBytes = await res.arrayBuffer();
+  if (!compiledModule) {
+    const res = await fetch('./wasm/treespice.wasm', { credentials: 'same-origin' });
+    if (!res.ok) throw new Error(`Failed to fetch ./wasm/treespice.wasm (HTTP ${res.status})`);
+    const bytes = await res.arrayBuffer();
+    wasmByteLength = bytes.byteLength;
+    compiledModule = await WebAssembly.compile(bytes);
   }
 }
 
@@ -19,7 +23,7 @@ self.onmessage = async (ev) => {
   if (type === 'init') {
     try {
       await ensureLoaded();
-      self.postMessage({ id, type: 'ready', bytes: wasmBytes.byteLength });
+      self.postMessage({ id, type: 'ready', bytes: wasmByteLength });
     } catch (err) {
       self.postMessage({ id, type: 'error', error: String(err) });
     }
@@ -32,7 +36,15 @@ self.onmessage = async (ev) => {
   try {
     await ensureLoaded();
     const mod = await factoryFn({
-      wasmBinary: wasmBytes.slice(0),
+      locateFile: (p) => './wasm/' + p,
+      instantiateWasm: (imports, receiveInstance) => {
+        WebAssembly.instantiate(compiledModule, imports).then((instance) => {
+          receiveInstance(instance, compiledModule);
+        }).catch((err) => {
+          logs.push(String(err));
+        });
+        return {};
+      },
       print: (line) => logs.push(line),
       printErr: (line) => logs.push(line),
     });
