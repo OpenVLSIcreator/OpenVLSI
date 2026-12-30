@@ -1,0 +1,44 @@
+{
+  "title": "M1-class SoC: Virtual FPGA, Glass-Box FSM & accelerators",
+  "about": "Run live MMIO switches, LEDs, 7-segment display, 64x32 OLED GPU rasterizer, Glass-Box animated AXI4 FSM, and 5-stage RV32I pipeline hazard trace in the Virtual FPGA Workbench.",
+  "minutes": 20,
+  "order": 12,
+  "track": "soc_capstone",
+  "level": "capstone",
+  "model_tier": "RTL + Virtual FPGA + Bit-True Golden",
+  "library": "lesson_fpga_m1",
+
+  "steps": [
+    {
+      "title": "Drive MMIO switches, LEDs, 7-seg & OLED on Virtual FPGA",
+      "do": "Open **Help > Virtual FPGA & Glass-Box…**, set `SW = 0x5`, select **M1 NPU + GPU Tile Rasterizer**, and step **8 cycles**.",
+      "why": "Before deploying to a physical Digilent Arty S7-25 or Lattice ECP5 board, a cycle-accurate Virtual FPGA board lets you test switches, LEDs, 7-segment displays, OLED pixel shaders, and UART X-Ray logs instantaneously.",
+      "predict": "With a 4x4 INT8 systolic NPU and edge-function GPU tile rasterizer running on-chip, what appears on the 64x32 OLED and Glass-Box UART console as cycles advance?",
+      "look": "The 64x32 Pmod OLED renders a moving rasterized triangle, LEDs and 7-segment counters update, and UART emits timestamped cycle traces.",
+      "industry": "Combines AMD Vivado Hardware Manager / Digilent Arty S7-25 with non-intrusive Glass-Box cycle tracing (EdgeScope-style).",
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Virtual FPGA Workbench…"}],
+      "done": [
+        {"read": "fpga_workbench_state", "at": ["open"], "is": true, "say": "open Help > Virtual FPGA & Glass-Box…"},
+        {"read": "fpga_workbench_state", "at": ["demoProgram"], "is": 2, "say": "select M1 NPU + GPU Tile Rasterizer mode."},
+        {"read": "fpga_workbench_state", "at": ["cycle"], "least": 8, "say": "step at least 8 clock cycles on the Virtual FPGA board."}
+      ],
+      "run": [
+        {"command": "ui_fpga_workbench", "arguments": {"tab": 0, "switches": 5, "demoProgram": 2, "stepCycles": 8}}
+      ]
+    },
+    {
+      "title": "Inspect Glass-Box animated AXI4 FSM & RV32I load-use stall",
+      "do": "Switch to the **Glass-Box FSM & Pipeline Trace** tab (`tab = 1`) and examine how the 5-stage RV32I CPU resolves a Load-Use hazard (`LW x1` followed by `ADD x3, x1, x4`) with 1 stall bubble + MEM/WB->EX forwarding.",
+      "why": "Glass-Box observability turns opaque RTL simulation into clear architectural insight across CPU hazards, AXI4 burst handshakes, and accelerator pipelines.",
+      "look": "The active AXI4 state bubble lights up in cyan and the 5-stage trace table shows the exact cycle of stall insertion and EX/MEM forwarding.",
+      "industry": "Maps to Synopsys Verdi nTrace/FSM, Siemens Visualizer, and RISC-V Arch-Test pipeline verification.",
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Virtual FPGA Workbench…"}],
+      "done": [
+        {"read": "fpga_workbench_state", "at": ["tab"], "is": 1, "say": "switch to the Glass-Box FSM & Pipeline Trace tab (tab 1)."}
+      ],
+      "run": [
+        {"command": "ui_fpga_workbench", "arguments": {"tab": 1}}
+      ]
+    }
+  ]
+}

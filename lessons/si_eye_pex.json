@@ -1,0 +1,45 @@
+{
+  "title": "Signal integrity: eye diagram, TDR & Pre vs Post PEX",
+  "about": "Measure how Post-Layout RC parasitics and coupled-line crosstalk close a 4 Gb/s PRBS7 eye diagram, shift TDR impedance, and spiral S11 on the Smith Chart.",
+  "minutes": 15,
+  "order": 8,
+  "track": "foundations",
+  "level": "undergrad",
+  "model_tier": "SI Channel + Pre/Post PEX",
+  "library": "lesson_si_eye_pex",
+
+  "steps": [
+    {
+      "title": "Compare Pre-Layout vs Post-RC PEX on the same eye axes",
+      "do": "Open **Help > SI Eye & PEX…** on the **Eye Diagram** tab (`tab = 0`) with `4.0 Gb/s`, `PEX C = 350 fF`, `PEX R = 30 Ohm`, and `Crosstalk = 8%`.",
+      "why": "A schematic that passes Pre-Layout simulation with a wide-open eye can fail after layout extraction due to metal resistance, via resistance, sidewall capacitance, and aggressor crosstalk.",
+      "predict": "Will adding 350 fF + 30 Ohm of Post-RC PEX narrow the eye height, add propagation delay, or both?",
+      "look": "Cyan (Pre-Layout) and orange (Post-RC PEX) eyes overlay on the same axes so you can read Eye Height, Eye Width, TIE jitter, and delay delta directly.",
+      "industry": "Equivalent to Cadence Sigrity SystemSI / Spectre AMI Eye, Synopsys PrimeSim HSPICE Eye, and Ansys HFSS/SIwave.",
+      "math": "Distributed RC delay scales quadratically with wire length: t_pd ~ 0.38 * R_wire * C_wire * L^2.",
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "SI Eye, TDR, PEX Analyzer…"}],
+      "done": [
+        {"read": "si_eye_state", "at": ["open"], "is": true, "say": "open Help > SI Eye & PEX…"},
+        {"read": "si_eye_state", "at": ["tab"], "is": 0, "say": "view the Eye Diagram tab (tab 0)."},
+        {"read": "si_eye_state", "at": ["delayDeltaPs"], "least": 10.0, "say": "set PEX RC high enough to see >= 10 ps post-layout delay delta."}
+      ],
+      "run": [
+        {"command": "ui_si_eye_analyzer", "arguments": {"tab": 0, "bitRateGbps": 4.0, "lossDb": 3.5, "pexCapFf": 350.0, "pexResOhm": 30.0, "crosstalkPct": 8.0, "enablePostRc": true}}
+      ]
+    },
+    {
+      "title": "Inspect TDR impedance dip & Smith Chart S11 trajectory",
+      "do": "Switch to the **Smith Chart & S21** tab (`tab = 3`) to observe how capacitive PEX loading pulls S11 into the lower (capacitive) half of the Smith Chart.",
+      "why": "High-speed PHY engineers correlate time-domain TDR impedance dips directly with frequency-domain Smith Chart reflection `S11` and insertion loss `S21`.",
+      "look": "S11 traces a capacitive arc as frequency sweeps upward while S21 rolls off in dB.",
+      "industry": "Matches VNA measurements, scikit-rf, Cadence ViVA Smith Chart, and Keysight ADS.",
+      "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "SI Eye, TDR, PEX Analyzer…"}],
+      "done": [
+        {"read": "si_eye_state", "at": ["tab"], "is": 3, "say": "open the Smith Chart & S21 tab (tab 3)."}
+      ],
+      "run": [
+        {"command": "ui_si_eye_analyzer", "arguments": {"tab": 3}}
+      ]
+    }
+  ]
+}

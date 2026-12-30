@@ -104,8 +104,9 @@ public:
         if (!l.has("steps")) l.problem("steps", "is missing");
         else if (steps.empty() && json.value("steps").isArray()) l.problem("steps", "has none");
         for (const auto& s : steps) {
-            known(s, {"title", "do", "why", "look", "industry", "math", "hints", "quiz", "golden", "view", "show", "done", "run"});
+            known(s, {"title", "do", "why", "look", "predict", "industry", "math", "hints", "quiz", "golden", "view", "show", "done", "run"});
             for (const char* key : {"title", "do", "why", "look"}) said(s, key);
+            if (s.has("predict")) said(s, "predict");
             if (s.has("industry")) said(s, "industry");
             if (s.has("math")) said(s, "math");
             if (s.has("hints")) {
@@ -833,6 +834,7 @@ QJsonObject Lessons::state() const {
     QJsonObject fresh;
     for (const QString& w : uses(k)) if (!before.contains(w)) fresh.insert(w, all.value(w));
     QJsonObject nowObj{{"index", k}, {"title", s.value("title")}, {"do", filled(s.value("do"))}, {"why", s.value("why")}, {"look", s.value("look")}, {"words", fresh}, {"ticked", k < step_}, {"ahead", k > step_}};
+    if (s.contains("predict")) nowObj["predict"] = s.value("predict");
     if (s.contains("industry")) nowObj["industry"] = s.value("industry");
     if (s.contains("math")) nowObj["math"] = s.value("math");
     if (s.contains("hints")) nowObj["hints"] = s.value("hints");

@@ -57,8 +57,11 @@
 #include "app/property_panel.h"
 #include "app/protocol_decoder.h"
 #include "app/python_hooks.h"
+#include "app/fpga_workbench.h"
+#include "app/layout_3d_view.h"
 #include "app/physics_visualizer.h"
 #include "app/query_panel.h"
+#include "app/si_eye_panel.h"
 #include "app/retiming_view.h"
 #include "app/rf_em_codesign.h"
 #include "app/rf_kit_check.h"
@@ -2038,6 +2041,144 @@ void addUiCommands(Session& session, Shell& shell) {
              if (!*physVis) return QJsonValue(QJsonObject{{"open", false}});
              QJsonObject st = physVis->data()->stateJson();
              st["open"] = physVis->data()->isVisible();
+             return QJsonValue(st);
+         }});
+    auto layout3d = std::make_shared<QPointer<Layout3DWidget>>();
+    add({"ui_layout_3d",
+         "Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasitics, HBM Packaging, and Palace EM Export visualizer.",
+         cmd::object({}, {
+             {"preset", cmd::param("integer", "Preset structure: 0=M1-M3 Crossing, 1=Spiral Inductor, 2=MOM Cap, 3=Diff Microstrip.")},
+             {"library", cmd::param("string", "Optional workspace library to extrude into 3D.")},
+             {"cell", cmd::param("string", "Optional cell name to extrude into 3D.")},
+             {"view", cmd::param("string", "Optional layout view name (default: layout).")},
+             {"tab", cmd::param("integer", "Active tab: 0=3D Stackup, 1=A-A' E-Field, 2=2.5D/3D HBM, 3=Palace EM Export.")},
+             {"explode", cmd::param("number", "Z explode factor (0.0..1.0).")},
+             {"cutPos", cmd::param("number", "Cross-section A-A' cut position (0.0..1.0).")},
+             {"pkgMode", cmd::param("integer", "3D-IC packaging mode: 0=BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV, 3=3D Hybrid Bond.")}
+         }),
+         [sh, layout3d](cmd::Context& c, const QJsonObject& args) {
+             if (!*layout3d) {
+                 auto* w = new Layout3DWidget(sh);
+                 w->setWindowFlag(Qt::Window, true);
+                 w->setAttribute(Qt::WA_DeleteOnClose);
+                 w->setWindowTitle("2.5D / 3D Layout, Parasitics & EM Visualizer");
+                 w->resize(920, 620);
+                 *layout3d = w;
+             }
+             Layout3DWidget* w = layout3d->data();
+             if (args.contains("library") && args.contains("cell")) {
+                 w->loadFromWorkspace(c.workspace, args["library"].toString().toStdString(),
+                                      args["cell"].toString().toStdString(),
+                                      args.value("view").toString("layout").toStdString());
+             } else if (args.contains("preset")) {
+                 w->loadPreset(args["preset"].toInt());
+             }
+             if (args.contains("explode")) w->setExplode(args["explode"].toDouble());
+             if (args.contains("cutPos")) w->setCutPosition(args["cutPos"].toDouble());
+             if (args.contains("pkgMode")) w->setPackageMode(args["pkgMode"].toInt());
+             if (args.contains("tab")) w->setTab(args["tab"].toInt());
+             w->show();
+             w->raise();
+             QJsonObject st = w->stateJson();
+             st["open"] = true;
+             return QJsonValue(st);
+         }});
+    add({"layout_3d_state",
+         "Reads the current 2.5D/3D Layout Visualizer state and MoM extracted parasitics without changing focus.",
+         cmd::object({}, {}),
+         [layout3d](cmd::Context&, const QJsonObject&) {
+             if (!*layout3d) return QJsonValue(QJsonObject{{"open", false}});
+             QJsonObject st = layout3d->data()->stateJson();
+             st["open"] = layout3d->data()->isVisible();
+             return QJsonValue(st);
+         }});
+    auto siEye = std::make_shared<QPointer<SiEyeAnalyzerWidget>>();
+    add({"ui_si_eye_analyzer",
+         "Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Impedance, and Smith Chart Analyzer.",
+         cmd::object({}, {
+             {"tab", cmd::param("integer", "Active tab: 0=Eye Diagram, 1=Pre vs Post PEX, 2=TDR & Crosstalk, 3=Smith Chart.")},
+             {"bitRateGbps", cmd::param("number", "Data rate [Gb/s].")},
+             {"lossDb", cmd::param("number", "Channel Nyquist insertion loss [dB].")},
+             {"pexCapFf", cmd::param("number", "Post-layout PEX extra capacitance [fF].")},
+             {"pexResOhm", cmd::param("number", "Post-layout PEX extra resistance [Ohm].")},
+             {"crosstalkPct", cmd::param("number", "Coupled-line aggressor crosstalk [%].")},
+             {"enablePostRc", cmd::param("boolean", "true=Post-RC PEX, false=Post-C only.")}
+         }),
+         [sh, siEye](cmd::Context&, const QJsonObject& args) {
+             if (!*siEye) {
+                 auto* w = new SiEyeAnalyzerWidget(sh);
+                 w->setWindowFlag(Qt::Window, true);
+                 w->setAttribute(Qt::WA_DeleteOnClose);
+                 w->setWindowTitle("Signal Integrity Eye, TDR, PEX & Smith Analyzer");
+                 w->resize(900, 600);
+                 *siEye = w;
+             }
+             SiEyeAnalyzerWidget* w = siEye->data();
+             if (args.contains("bitRateGbps") || args.contains("lossDb") || args.contains("pexCapFf") ||
+                 args.contains("pexResOhm") || args.contains("crosstalkPct") || args.contains("enablePostRc")) {
+                 SiChannelParams p;
+                 p.bitRateGbps = args.value("bitRateGbps").toDouble(p.bitRateGbps);
+                 p.lossDbAtNyquist = args.value("lossDb").toDouble(p.lossDbAtNyquist);
+                 p.pexExtraCapFf = args.value("pexCapFf").toDouble(p.pexExtraCapFf);
+                 p.pexExtraResOhm = args.value("pexResOhm").toDouble(p.pexExtraResOhm);
+                 p.crosstalkPct = args.value("crosstalkPct").toDouble(p.crosstalkPct);
+                 p.enablePostRc = args.value("enablePostRc").toBool(p.enablePostRc);
+                 w->setParams(p);
+             }
+             if (args.contains("tab")) w->setTab(args["tab"].toInt());
+             w->show();
+             w->raise();
+             QJsonObject st = w->stateJson();
+             st["open"] = true;
+             return QJsonValue(st);
+         }});
+    add({"si_eye_state",
+         "Reads the current Signal Integrity Eye/PEX/TDR/Smith Analyzer metrics without changing focus.",
+         cmd::object({}, {}),
+         [siEye](cmd::Context&, const QJsonObject&) {
+             if (!*siEye) return QJsonValue(QJsonObject{{"open", false}});
+             QJsonObject st = siEye->data()->stateJson();
+             st["open"] = siEye->data()->isVisible();
+             return QJsonValue(st);
+         }});
+    auto fpgaWb = std::make_shared<QPointer<FpgaWorkbenchWidget>>();
+    add({"ui_fpga_workbench",
+         "Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, Arty S7-25 / ECP5 export).",
+         cmd::object({}, {
+             {"tab", cmd::param("integer", "Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export.")},
+             {"switches", cmd::param("integer", "4-bit switch state (0..15).")},
+             {"buttons", cmd::param("integer", "4-bit pushbutton state (0..15).")},
+             {"demoProgram", cmd::param("integer", "0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile.")},
+             {"stepCycles", cmd::param("integer", "Number of clock cycles to step.")}
+         }),
+         [sh, fpgaWb](cmd::Context&, const QJsonObject& args) {
+             if (!*fpgaWb) {
+                 auto* w = new FpgaWorkbenchWidget(sh);
+                 w->setWindowFlag(Qt::Window, true);
+                 w->setAttribute(Qt::WA_DeleteOnClose);
+                 w->setWindowTitle("Digital Glass-Box & Virtual FPGA Workbench");
+                 w->resize(920, 620);
+                 *fpgaWb = w;
+             }
+             FpgaWorkbenchWidget* w = fpgaWb->data();
+             if (args.contains("switches")) w->setSwitches(static_cast<uint8_t>(args["switches"].toInt()));
+             if (args.contains("buttons")) w->setButtons(static_cast<uint8_t>(args["buttons"].toInt()));
+             if (args.contains("demoProgram")) w->setDemoProgram(args["demoProgram"].toInt());
+             if (args.contains("stepCycles")) w->stepCycles(args["stepCycles"].toInt());
+             if (args.contains("tab")) w->setTab(args["tab"].toInt());
+             w->show();
+             w->raise();
+             QJsonObject st = w->stateJson();
+             st["open"] = true;
+             return QJsonValue(st);
+         }});
+    add({"fpga_workbench_state",
+         "Reads the live Virtual FPGA Board, animated FSM, and Glass-Box pipeline trace state without changing focus.",
+         cmd::object({}, {}),
+         [fpgaWb](cmd::Context&, const QJsonObject&) {
+             if (!*fpgaWb) return QJsonValue(QJsonObject{{"open", false}});
+             QJsonObject st = fpgaWb->data()->stateJson();
+             st["open"] = fpgaWb->data()->isVisible();
              return QJsonValue(st);
          }});
 }

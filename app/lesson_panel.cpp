@@ -300,6 +300,8 @@ QWidget* LessonPanel::stepsPage(const QJsonObject& state) {
             column->addWidget(text(body, page));
         };
         part("Why", now["why"].toString());
+        if (const QString pred = now["predict"].toString(); !pred.isEmpty())
+            part("Predict, then test", pred);
         part("Look for", now["look"].toString());
         if (const QString ind = now["industry"].toString(); !ind.isEmpty())
             part("Industry Equivalent (Cadence / Synopsys / Siemens)", ind);

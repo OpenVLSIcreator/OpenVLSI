@@ -17,7 +17,7 @@ actions are scriptable and exposed to agents over MCP.
 | TreeSPICE | `acutesim_engine/` (submodule) | Simulator: op/dc/tran/ac/noise/sens/tf/pz, RF (`pss`/`pac`/`hb`/...), Monte Carlo |
 | Design database | `oadb/` | Libraries (one SQLite file each), cells, views, properties; undo/redo |
 | Command layer | `cmd/` | Every action is a typed, validated, undoable, logged command |
-| GUI | `app/` | Schematic, layout, waveform, ADE, timing, verification, Physics Visualizer and OpenVLSI Academy |
+| GUI | `app/` | Schematic, layout, 2.5D/3D layout & EM, SI Eye/TDR/PEX, waveform, ADE, Physics Visualizer, Virtual FPGA & Academy |
 | Academy & Examples | `lessons/`, `examples/open_m1_soc/` | Interactive VLSI foundations, M1-class SoC capstone (NPU/GPU/Audio/Video/Mixed-Signal), graduate TreeSPICE labs |
 | MCP server | `mcp/`, `openvlsi-mcp` | The command registry as MCP tools |
 | Flow backends | `flow/`, `dft/`, `layout/` | Yosys / OpenROAD / KLayout drivers, STA, formal, UVM, DFT, rule-deck compiler |
@@ -54,9 +54,10 @@ full list is in [docs/api.md](docs/api.md).
 
 ## Documentation
 
-[guide](docs/guide.md) · [API](docs/api.md) · [industry crosswalk](docs/industry-crosswalk.md) · [kits](docs/kits.md) ·
-[menus](docs/menus.md) · [lessons](docs/lessons.md) · [shuttles](docs/shuttles.md) · [open tools](docs/open-tools.md) ·
-[rebuild status](docs/rebuild.md) · [suite map](docs/suite.md)
+[guide](docs/guide.md) · [API](docs/api.md) · [industry crosswalk](docs/industry-crosswalk.md) ·
+[SI & parasitics textbook](docs/si-parasitics-textbook.md) · [M1-class SoC textbook](docs/soc-m1-textbook.md) ·
+[kits](docs/kits.md) · [menus](docs/menus.md) · [lessons](docs/lessons.md) · [shuttles](docs/shuttles.md) ·
+[open tools](docs/open-tools.md) · [rebuild status](docs/rebuild.md) · [suite map](docs/suite.md)
 
 ## Contributing
 

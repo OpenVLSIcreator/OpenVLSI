@@ -59,12 +59,20 @@ def run_verilator_lint(rtl_dir):
         print("  [SKIP] verilator not on PATH; Python golden checks completed")
         return True
     files = sorted(os.path.join(rtl_dir, f) for f in os.listdir(rtl_dir) if f.endswith(".sv"))
-    for sv in files:
+    submods = [f for f in files if not f.endswith("open_m1_top.sv")]
+    for sv in submods:
         r = subprocess.run([ver, "--lint-only", "-Wall", sv], capture_output=True, text=True)
         if r.returncode != 0:
             print(f"  [FAIL] verilator lint failed on {os.path.basename(sv)}:\n{r.stderr}")
             return False
         print(f"  [PASS] verilator --lint-only -Wall {os.path.basename(sv)}")
+    # Lint integrated open_m1_top.sv with all submodules
+    r_top = subprocess.run([ver, "--lint-only", "-Wall", "--top-module", "open_m1_top"] + files,
+                           capture_output=True, text=True)
+    if r_top.returncode != 0:
+        print(f"  [FAIL] verilator top lint failed on open_m1_top.sv:\n{r_top.stderr}")
+        return False
+    print("  [PASS] verilator --lint-only -Wall --top-module open_m1_top (full SoC integration)")
     return True
 
 

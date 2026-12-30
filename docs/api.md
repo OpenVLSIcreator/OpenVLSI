@@ -181,6 +181,18 @@ Opens the flow Gate/Checker table and step provenance browser.
 
 Opens the flylines toggle panel (net connections, path analyzer, data flow, register trace, clock trunk).
 
+### `ui_fpga_workbench`
+
+Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, Arty S7-25 / ECP5 export).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `buttons` | integer |  | 4-bit pushbutton state (0..15). |
+| `demoProgram` | integer |  | 0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile. |
+| `stepCycles` | integer |  | Number of clock cycles to step. |
+| `switches` | integer |  | 4-bit switch state (0..15). |
+| `tab` | integer |  | Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export. |
+
 ### `ui_func_safety`
 
 Opens the functional safety and technology library verification panel.
@@ -241,6 +253,21 @@ Shows the jobs below, each with what it prints as it runs; job chooses one.
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `job` | string |  | a job, as jobs_list names it |
+
+### `ui_layout_3d`
+
+Opens the interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasitics, HBM Packaging, and Palace EM Export visualizer.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `cell` | string |  | Optional cell name to extrude into 3D. |
+| `cutPos` | number |  | Cross-section A-A' cut position (0.0..1.0). |
+| `explode` | number |  | Z explode factor (0.0..1.0). |
+| `library` | string |  | Optional workspace library to extrude into 3D. |
+| `pkgMode` | integer |  | 3D-IC packaging mode: 0=BGA, 1=2.5D HBM Interposer, 2=3D HBM TSV, 3=3D Hybrid Bond. |
+| `preset` | integer |  | Preset structure: 0=M1-M3 Crossing, 1=Spiral Inductor, 2=MOM Cap, 3=Diff Microstrip. |
+| `tab` | integer |  | Active tab: 0=3D Stackup, 1=A-A' E-Field, 2=2.5D/3D HBM, 3=Palace EM Export. |
+| `view` | string |  | Optional layout view name (default: layout). |
 
 ### `ui_layout_chrome`
 
@@ -487,6 +514,20 @@ Opens the SI and waveform-aware delay calculation panel (EWM toggle).
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `spef` | string |  | Optional path to a SPEF file with coupling capacitances. |
+
+### `ui_si_eye_analyzer`
+
+Opens the Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Overlay, TDR Impedance, and Smith Chart Analyzer.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `bitRateGbps` | number |  | Data rate [Gb/s]. |
+| `crosstalkPct` | number |  | Coupled-line aggressor crosstalk [%]. |
+| `enablePostRc` | boolean |  | true=Post-RC PEX, false=Post-C only. |
+| `lossDb` | number |  | Channel Nyquist insertion loss [dB]. |
+| `pexCapFf` | number |  | Post-layout PEX extra capacitance [fF]. |
+| `pexResOhm` | number |  | Post-layout PEX extra resistance [Ohm]. |
+| `tab` | integer |  | Active tab: 0=Eye Diagram, 1=Pre vs Post PEX, 2=TDR & Crosstalk, 3=Smith Chart. |
 
 ### `ui_sim_launcher`
 
@@ -3416,6 +3457,10 @@ Zooms a layout's viewer about its centre: 2 is twice as close.
 
 ## Layout
 
+### `layout_3d_state`
+
+Reads the current 2.5D/3D Layout Visualizer state and MoM extracted parasitics without changing focus.
+
 ### `layout_chop`
 
 Cuts a window out of right-angled shapes, as Chop does: what is left of each becomes new shapes. Returns their ids (one undo step).
@@ -4846,6 +4891,10 @@ Writes a schematic's table of devices to a CSV file: a row an instance, a column
 | `path` | string | yes | the file to write |
 | `view` | string | yes | view name |
 
+### `fpga_workbench_state`
+
+Reads the live Virtual FPGA Board, animated FSM, and Glass-Box pipeline trace state without changing focus.
+
 ### `instances_set_params`
 
 Sets parameters of several instances, each its own, as one undo step ("" removes one); each obeys its device's form.
@@ -5103,6 +5152,10 @@ Adds a drawing shape (line, rect, polygon, ellipse, label) to a symbol or schema
 | `points` | array | yes | points [[x, y], ...], in database units |
 | `text` | string |  | a label's text |
 | `view` | string | yes | view name |
+
+### `si_eye_state`
+
+Reads the current Signal Integrity Eye/PEX/TDR/Smith Analyzer metrics without changing focus.
 
 ### `signoff_view_select`
 
