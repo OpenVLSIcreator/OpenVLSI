@@ -19,9 +19,11 @@
     </a>
     <nav aria-label="Primary navigation">
       <a href="#playground">Simulator</a>
+      <a href="#physics">Physics</a>
+      <a href="#em">3D / EM</a>
+      <a href="#yosys">Verilog</a>
       <a href="#benchmarks">Benchmarks</a>
       <a href="#tinytapeout">Tiny Tapeout</a>
-      <a href="#desktop">Desktop App</a>
     </nav>
     <a class="btn btn-primary btn-sm" href="https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.3" target="_blank" rel="noopener">Download v0.1.3</a>
   </header>
@@ -79,6 +81,74 @@
           <canvas id="wave-canvas" width="760" height="310" aria-label="Simulation waveform chart"></canvas>
           <label for="sim-log" class="field-label">Solver Output</label>
           <pre id="sim-log" class="log-box" tabindex="0">Select a preset and click Run Simulation.</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="physics" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Device Physics Lab (MOSFET I-V, Subthreshold &amp; C-V)</h2>
+          <p>Interactive real-time compact model physics explorer. Adjust channel length, oxide thickness, threshold voltage, and temperature to inspect Ion/Ioff, subthreshold swing, and gate capacitance.</p>
+        </div>
+        <span class="badge ok">100% Client-Side</span>
+      </div>
+      <div class="slider-grid">
+        <label class="slider-item"><span>Channel Length L</span><strong id="phys-l-val">130 nm</strong><input id="phys-l" type="range" min="28" max="500" step="2" value="130"></label>
+        <label class="slider-item"><span>Oxide Thickness tox</span><strong id="phys-tox-val">2.4 nm</strong><input id="phys-tox" type="range" min="1.0" max="8.0" step="0.1" value="2.4"></label>
+        <label class="slider-item"><span>Threshold Vth</span><strong id="phys-vth-val">0.40 V</strong><input id="phys-vth" type="range" min="0.15" max="0.75" step="0.01" value="0.40"></label>
+        <label class="slider-item"><span>Temperature T</span><strong id="phys-temp-val">27 °C</strong><input id="phys-temp" type="range" min="-40" max="125" step="1" value="27"></label>
+      </div>
+      <div id="phys-metrics" class="card-row"></div>
+      <div class="three-col-plots">
+        <figure class="plot-card"><figcaption>Output Characteristic (Id vs Vds)</figcaption><canvas id="phys-iv-canvas" width="360" height="220"></canvas></figure>
+        <figure class="plot-card"><figcaption>Subthreshold Transfer (log10 Id vs Vgs)</figcaption><canvas id="phys-sub-canvas" width="360" height="220"></canvas></figure>
+        <figure class="plot-card"><figcaption>MOS Gate Capacitance (Cgg/Cox vs Vgs)</figcaption><canvas id="phys-cv-canvas" width="360" height="220"></canvas></figure>
+      </div>
+    </section>
+
+    <section id="em" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>2.5D/3D Metal Stackup &amp; 2D Laplace E-Field Solver</h2>
+          <p>Drag the 3D stackup to inspect layers (<code>poly</code>, <code>li1</code>, coupled <code>met1</code>, <code>met2</code>, <code>met3</code>). Adjust geometry to solve Laplace's equation live for coupling capacitance <code>Cc</code> (Gauss flux integral).</p>
+        </div>
+        <span class="badge ok">Real-Time SOR Field Solver</span>
+      </div>
+      <div class="slider-grid three">
+        <label class="slider-item"><span>Metal Width</span><strong id="em-width-val">0.60 µm</strong><input id="em-width" type="range" min="0.25" max="1.60" step="0.05" value="0.60"></label>
+        <label class="slider-item"><span>Trace Spacing</span><strong id="em-space-val">0.50 µm</strong><input id="em-space" type="range" min="0.20" max="1.80" step="0.05" value="0.50"></label>
+        <label class="slider-item"><span>Dielectric εr</span><strong id="em-er-val">3.9</strong><input id="em-er" type="range" min="2.2" max="7.5" step="0.1" value="3.9"></label>
+      </div>
+      <div id="em-metrics" class="card-row"></div>
+      <div class="two-col-plots">
+        <figure class="plot-card"><figcaption>Interactive 2.5D/3D Stackup (Drag to Orbit)</figcaption><canvas id="em-3d-canvas" width="540" height="270"></canvas></figure>
+        <figure class="plot-card"><figcaption>Cross-Section |E| Field Heatmap (1V Aggressor vs 0V Victim)</figcaption><canvas id="em-field-canvas" width="540" height="270"></canvas></figure>
+      </div>
+    </section>
+
+    <section id="yosys" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Verilog RTL-to-Gates Synthesis Lab (<code>@yowasp/yosys</code> WASM)</h2>
+          <p>Runs real Yosys compiled to WebAssembly inside a Web Worker. First synthesis downloads the Yosys WASM bundle directly from jsDelivr CDN (cached by your browser).</p>
+        </div>
+        <span id="rtl-status" class="badge" role="status" aria-live="polite">On-demand WASM</span>
+      </div>
+      <div class="lab-toolbar">
+        <label for="rtl-preset">Preset RTL</label>
+        <select id="rtl-preset" aria-label="Preset Verilog module"></select>
+        <button id="rtl-synth-btn" class="btn btn-primary" type="button">Synthesize in Browser</button>
+      </div>
+      <div id="rtl-stats" class="card-row"></div>
+      <div class="lab-grid">
+        <div class="editor-col">
+          <label for="rtl-editor" class="field-label">Verilog Source</label>
+          <textarea id="rtl-editor" spellcheck="false" autocomplete="off" rows="12" style="min-height: 240px;" aria-label="Editable Verilog RTL source"></textarea>
+        </div>
+        <div class="editor-col">
+          <label for="rtl-log" class="field-label">Yosys Synthesis Log &amp; Gate Stats</label>
+          <pre id="rtl-log" class="log-box" style="height: 240px;" tabindex="0">Click Synthesize in Browser to run @yowasp/yosys.</pre>
         </div>
       </div>
     </section>
@@ -163,5 +233,6 @@
   </footer>
 
   <script type="module" src="app.js"></script>
+  <script type="module" src="labs.js"></script>
 </body>
 </html>
