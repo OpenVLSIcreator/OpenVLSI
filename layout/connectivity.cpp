@@ -77,20 +77,23 @@ void rectangles(const std::vector<std::pair<double, double>>& points, const std:
     }
 }
 
-void collect(oadb::Workspace& ws, const Tech& tech, const std::string& lib, const std::string& cell, const std::string& view, const Xform& at, std::vector<Metal>& out, int depth) {
+void collect(oadb::Workspace& ws, const Tech& tech, const std::string& lib, const std::string& cell, const std::string& view, const Xform& at, std::vector<Metal>& out, std::vector<std::pair<int, Rect>>& plates, int depth) {
     if (depth > 32) throw std::runtime_error(cell + " is placed 32 levels deep: does it hold itself?");
     oadb::Library& l = ws.library(lib);
-    std::map<LayerKey, int> metal, cut;
+    std::map<LayerKey, int> metal, cut, plate;  // plate: of the capacitors whose contacts are on that via's layer
     for (size_t m = 0; m < tech.metals.size(); ++m) metal[tech.metals[m].layer] = int(m);
     for (size_t v = 0; v < tech.vias.size(); ++v) cut[tech.vias[v].cutLayer] = int(v);
+    for (const DeviceSpec& d : tech.devices)
+        if (const auto v = d.make == "capacitor" ? cut.find(d.cut) : cut.end(); v != cut.end()) plate[d.plate] = v->second;
     const auto put = [&](const oadb::LayoutShape& s, const std::vector<std::pair<double, double>>& own) {
-        const auto m = metal.find({s.layer, s.datatype}), v = cut.find({s.layer, s.datatype});
+        const auto m = metal.find({s.layer, s.datatype}), v = cut.find({s.layer, s.datatype}), p = plate.find({s.layer, s.datatype});
         std::vector<std::pair<double, double>> placed;
         for (const auto& [x, y] : own) placed.emplace_back(), at.apply(x, y, placed.back().first, placed.back().second);
+        if (p != plate.end()) return rectangles(placed, [&](const Rect& r) { plates.push_back({p->second, r}); });
         rectangles(placed, [&](const Rect& r) { out.push_back({m == metal.end(), m == metal.end() ? v->second : m->second, r, -1}); });
     };
     for (const auto& s : l.layoutShapes(cell, view)) {
-        if (s.kind == "text" || (!metal.count({s.layer, s.datatype}) && !cut.count({s.layer, s.datatype}))) continue;
+        if (s.kind == "text" || (!metal.count({s.layer, s.datatype}) && !cut.count({s.layer, s.datatype}) && !plate.count({s.layer, s.datatype}))) continue;
         if (s.kind == "path") {
             const std::vector<double> quads = pathQuads(s.points, s.width, s.pathType);
             for (size_t k = 0; k + 8 <= quads.size(); k += 8) put(s, {{quads[k], quads[k + 1]}, {quads[k + 2], quads[k + 3]}, {quads[k + 4], quads[k + 5]}, {quads[k + 6], quads[k + 7]}});
@@ -104,14 +107,18 @@ void collect(oadb::Workspace& ws, const Tech& tech, const std::string& lib, cons
     for (const auto& i : l.layoutInstances(cell, view))
         for (int c = 0; c < std::max(1, i.cols); ++c)
             for (int r = 0; r < std::max(1, i.rows); ++r)
-                collect(ws, tech, i.lib.empty() ? lib : i.lib, i.cell, i.view.empty() ? "layout" : i.view, Xform::of(i, c, r).then(at), out, depth + 1);
+                collect(ws, tech, i.lib.empty() ? lib : i.lib, i.cell, i.view.empty() ? "layout" : i.view, Xform::of(i, c, r).then(at), out, plates, depth + 1);
 }
 
 }  // namespace
 
 std::vector<Metal> metalOf(oadb::Workspace& ws, const Tech& tech, const std::string& library, const std::string& cell, const std::string& view) {
     std::vector<Metal> out;
-    collect(ws, tech, library, cell, view, Xform{}, out, 0);
+    std::vector<std::pair<int, Rect>> plates;
+    collect(ws, tech, library, cell, view, Xform{}, out, plates, 0);
+    for (const auto& [via, p] : plates)  // ponytail: each against all; a chip of thousands of capacitors wants them sorted
+        for (Metal& m : out)
+            if (m.cut && m.index == via && touching(m.r, p)) m.onPlate = true;
     return out;
 }
 
@@ -120,7 +127,7 @@ static void eachJoint(const Tech& tech, const std::vector<Metal>& metal, const s
     std::vector<size_t> order(metal.size());
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return metal[a].r.x0 < metal[b].r.x0; });
-    const auto lands = [&](const Metal& cut, const Metal& m) { return m.index == tech.vias[size_t(cut.index)].lower || m.index == tech.vias[size_t(cut.index)].upper; };
+    const auto lands = [&](const Metal& cut, const Metal& m) { return (m.index == tech.vias[size_t(cut.index)].lower && !cut.onPlate) || m.index == tech.vias[size_t(cut.index)].upper; };
     for (size_t i = 0; i < order.size(); ++i)
         for (size_t j = i + 1; j < order.size() && metal[order[j]].r.x0 <= metal[order[i]].r.x1; ++j) {
             const Metal &a = metal[order[i]], &b = metal[order[j]];

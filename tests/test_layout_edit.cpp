@@ -18,6 +18,7 @@
 #include <QSettings>
 #include <QTreeWidget>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <filesystem>
@@ -182,6 +183,29 @@ int main(int argc, char** argv) {
             return a;
         };
         const auto rect = QJsonArray{QJsonArray{0, 0}, QJsonArray{100, 100}};
+
+        // A MIM capacitor's plates are two nets, in a process that has a cut of its own for its contacts and in one that uses a via's layer; and a via beside it joins
+        for (const char* process : {"sg13g2", "sky130"}) {
+            const layout::Tech& t = layout::needTechNamed(process);
+            const auto cap = std::find_if(t.devices.begin(), t.devices.end(), [](const layout::DeviceSpec& d) { return d.make == "capacitor"; });
+            const std::string lib = std::string("mim_") + process;
+            check(call("library_create", {{"library", QString::fromStdString(lib)}, {"process", process}}).ok && call("cell_create", {{"library", QString::fromStdString(lib)}, {"cell", "c"}}).ok &&
+                      call("view_create", {{"library", QString::fromStdString(lib)}, {"cell", "c"}, {"view", "layout"}, {"type", "layout"}}).ok, "a library to draw it in");
+            oadb::Library& l = session.workspace().library(lib);
+            const layout::Generated g = layout::capCell(t, *cap, cap->minW * 2, cap->minL * 2);
+            for (const auto& s : g.shapes) l.addLayoutShape("c", "layout", s);
+            const auto apart = [&] {
+                const auto metal = layout::metalOf(session.workspace(), t, lib, "c", "layout");
+                const auto joined = layout::joinedMetal(t, metal);
+                std::set<size_t> pieces;
+                for (size_t k = 0; k < metal.size(); ++k) if (!metal[k].cut) pieces.insert(joined[k]);
+                return pieces.size();
+            };
+            check(apart() == 2, std::string("a capacitor of ") + process + " is no short: its two plates' metals are " + std::to_string(apart()) + " nets");
+            const int64_t far = cap->minW * 4;
+            for (const auto& s : layout::viaShapes(t, cap->bottom, far, 0, 1, 1)) l.addLayoutShape("c", "layout", s);
+            check(apart() == 3, "and a via beside it joins its own two metals");
+        }
 
         // Refusals
         check(!call("layout_shape_add", with({{"layer", "Metal1"}, {"kind", "rect"}, {"points", rect}})).ok, "a layer name needs a process");

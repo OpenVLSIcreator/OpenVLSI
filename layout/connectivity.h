@@ -8,7 +8,9 @@
 
 namespace layout {
 
-struct Metal { bool cut; int index; Rect r; int net; };  // a rectangle on a metal, or a cut of a via; net: whose it is, where someone says so, else -1
+// A rectangle on a metal, or a cut of a via; net: whose it is, where someone says so, else -1. onPlate: the cut is a capacitor's contact, on its plate and not
+// on the metal under that: a process may use an ordinary via's layer for both (SkyWater's via3)
+struct Metal { bool cut; int index; Rect r; int net; bool onPlate = false; };
 // A layout view's metal and cuts, all it places included. A polygon is several rectangles; one with slanted edges its bounding box
 std::vector<Metal> metalOf(oadb::Workspace& ws, const Tech& tech, const std::string& library, const std::string& cell, const std::string& view);
 std::vector<size_t> joinedMetal(const Tech& tech, const std::vector<Metal>& metal);  // for each, a number that those joined to it share
