@@ -1,5 +1,6 @@
 // The app's session for a page (web/core-worker.js): the desktop's commands, checks and results as calls that take and return JSON text, and what its
 // schematic and layout editors draw, from the same code (app/scene, layout/flatten).
+#include "acutesim_engine/engine_api/engine_callbacks.h"
 #include "app/scene.h"
 #include "app/session.h"
 #include "layout/flatten.h"
@@ -116,7 +117,14 @@ EMSCRIPTEN_KEEPALIVE const char* ov_commands() {
 }
 
 // Runs a command on a JSON object of arguments
+// Where the page sets a 1 to stop the simulations of the call that runs: it cannot ask, as the engine's thread is busy. The next call clears it
+EMSCRIPTEN_KEEPALIVE void* ov_stop() {
+    static_assert(sizeof(std::atomic<bool>) == 1);
+    return &acutesim::stopAll();
+}
+
 EMSCRIPTEN_KEEPALIVE const char* ov_call(const char* name, const char* args) {
+    acutesim::stopAll() = false;
     if (!session) return failed("no workspace is open");
     QJsonParseError bad;
     const QJsonDocument doc = QJsonDocument::fromJson(args, &bad);

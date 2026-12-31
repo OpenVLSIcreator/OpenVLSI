@@ -542,6 +542,9 @@ int main(int argc, char** argv) {
         const QJsonObject lit = call("layout_net", of(net, {{"at", QJsonArray{200, 1000}}})).value.toObject();
         check(lit["labels"].toArray() == QJsonArray{"sig"} && lit["cuts"].toInt() == 2 && std::abs(lit["area_um2"].toObject()["Metal1"].toDouble() - (0.4 * 5 * 2 + 3.2 * 0.4)) < 1e-9 && std::abs(lit["area_um2"].toObject()["Metal2"].toDouble() - 5 * 0.4) < 1e-9,
               "a net through its vias and a placed cell, and not what passes over: " + text(lit["area_um2"]) + ", " + std::to_string(lit["cuts"].toInt()) + " cuts");
+        const QJsonObject named = call("layout_net", of(net, {{"net", "sig"}})).value.toObject();
+        check(named["shapes"] == lit["shapes"] && named["area_um2"] == lit["area_um2"], "the same net by its label's name");
+        check(!call("layout_net", of(net, {{"net", "gis"}})).ok && !call("layout_net", net).ok && !call("layout_net", of(net, {{"net", "sig"}, {"at", QJsonArray{200, 1000}}})).ok, "a name that is not there, neither, and both are refused");
         // From the foot of the left wire to the right one's: along the bottom, not over the top
         const QJsonObject way = call("layout_net", of(net, {{"at", QJsonArray{200, 1000}}, {"to", QJsonArray{3800, 1000}}})).value.toObject();
         check(way["path"].toArray().size() == 3 && way["length_um"].toDouble() > 3.6 && way["length_um"].toDouble() <= 5.2, "the short way round: " + text(way["path"]) + " " + text(way["length_um"]));

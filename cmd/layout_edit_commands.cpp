@@ -1241,10 +1241,11 @@ void addLayoutEditCommands(Registry& r) {
                return QJsonValue(QJsonObject{{"nets", nets}, {"shorts", shorts}, {"clean", rep.clean()}});
            },
            true});
-    r.add({"layout_net", "What a point of a layout's metal is joined to, through its vias and all the cells it places: every rectangle as [layer, x0, y0, x1, y1], the area on each metal, the labels of this view on it, and for a generated layout its "
+    r.add({"layout_net", "What a point of a layout's metal, or a net given by name, is joined to, through its vias and all the cells it places: every rectangle as [layer, x0, y0, x1, y1], the area on each metal, the labels of this view on it, and for a generated layout its "
                          "nets (more than one: a short). With to, the way along the metal from one point to the other, and its length. Metals and the cuts between them only, not what a transistor joins.",
-           object({{"library", kLib}, {"cell", kCell}, {"at", param("array", "a point on metal, [x, y] in database units")}},
-                  {{"view", kView}, {"metal", param("string", "the metal there (default: the highest)")}, {"to", param("array", "another point, [x, y]")}, {"to_metal", param("string", "the metal there (default: the highest of the same net)")}}),
+           object({{"library", kLib}, {"cell", kCell}},
+                  {{"view", kView}, {"at", param("array", "a point on metal, [x, y] in database units")}, {"net", param("string", "instead of at: a net's name, the schematic's or a label's; all its pieces, joined yet or not")},
+                   {"metal", param("string", "the metal there (default: the highest)")}, {"to", param("array", "another point, [x, y]")}, {"to_metal", param("string", "the metal there (default: the highest of the same net)")}}),
            [](Context& c, const QJsonObject& a) {
                oadb::Library& l = libOf(c, a);
                const std::string lib = str(a, "library"), cell = str(a, "cell"), view = viewOf(a);
@@ -1268,27 +1269,43 @@ void addLayoutEditCommands(Registry& r) {
                    const auto& m = metal[k];
                    return QJsonArray{q(m.cut ? t.vias[(size_t)m.index].name : t.metals[(size_t)m.index].name), (double)m.r.x0, (double)m.r.y0, (double)m.r.x1, (double)m.r.y1};
                };
-               const size_t from = pick("at", "metal", std::nullopt), net = joined[from];
+               if (a.contains("at") == a.contains("net") || (a.contains("to") && !a.contains("at"))) throw std::invalid_argument("give at, a point, or net, a name (and to only with at)");
+               const auto terminals = l.prop(cell, view, "connectivity") ? layout::terminalsOf(c.workspace, lib, t, cell, view) : std::vector<layout::NetTerminal>{};
+               const auto meet = [](const layout::Rect& p, const layout::Rect& r) { return p.x0 <= r.x1 && r.x0 <= p.x1 && p.y0 <= r.y1 && r.y0 <= p.y1; };
+               const size_t from = a.contains("at") ? pick("at", "metal", std::nullopt) : 0;
+               std::set<size_t> pieces;  // of joined metal: one from a point, those its terminals and labels are on for a name
+               if (a.contains("at")) pieces.insert(joined[from]);
+               else {
+                   const std::string wanted = str(a, "net");
+                   const auto on = [&](int m, const layout::Rect& r) {
+                       for (size_t k = 0; k < metal.size(); ++k)
+                           if (!metal[k].cut && metal[k].index == m && meet(metal[k].r, r)) pieces.insert(joined[k]);
+                   };
+                   for (const auto& n : terminals) if (n.net == wanted) on(n.metal, n.r);
+                   for (const auto& s : l.layoutShapes(cell, view))
+                       for (size_t m = 0; m < t.metals.size(); ++m)
+                           if (s.kind == "text" && s.text == wanted && s.layer == t.metals[m].layer.first) on((int)m, {s.points[0].x, s.points[0].y, s.points[0].x, s.points[0].y});
+                   if (pieces.empty()) throw std::invalid_argument("the layout has no net " + wanted);
+               }
                QJsonArray shapes, labels, nets;
                std::map<int, layout::Region> on;
                int cuts = 0;
                for (size_t k = 0; k < metal.size(); ++k)
-                   if (joined[k] == net) {
+                   if (pieces.count(joined[k])) {
                        shapes.append(row(k));
                        if (metal[k].cut) ++cuts;
                        else on[metal[k].index].push_back(metal[k].r);
                    }
                const auto has = [&](int m, const layout::Rect& r) {  // of the net's own: a point or a terminal on it
                    const auto it = on.find(m);
-                   return it != on.end() && std::any_of(it->second.begin(), it->second.end(), [&](const layout::Rect& b) { return r.x0 <= b.x1 && b.x0 <= r.x1 && r.y0 <= b.y1 && b.y0 <= r.y1; });
+                   return it != on.end() && std::any_of(it->second.begin(), it->second.end(), [&](const layout::Rect& b) { return meet(b, r); });
                };
                std::set<std::string> said, known;
                for (const auto& s : l.layoutShapes(cell, view))
                    for (size_t m = 0; m < t.metals.size(); ++m)
                        if (s.kind == "text" && s.layer == t.metals[m].layer.first && has((int)m, {s.points[0].x, s.points[0].y, s.points[0].x, s.points[0].y})) said.insert(s.text);
-               if (l.prop(cell, view, "connectivity"))
-                   for (const auto& n : layout::terminalsOf(c.workspace, lib, t, cell, view))
-                       if (has(n.metal, n.r)) known.insert(n.net);
+               for (const auto& n : terminals)
+                   if (has(n.metal, n.r)) known.insert(n.net);
                for (const auto& s : said) labels.append(q(s));
                for (const auto& s : known) nets.append(q(s));
                QJsonObject area;
@@ -1302,7 +1319,7 @@ void addLayoutEditCommands(Registry& r) {
                if (a.contains("to")) {
                    int64_t length = 0;
                    QJsonArray way;
-                   for (const size_t k : layout::metalPath(t, metal, from, pointOf(a["at"]), pick("to", "to_metal", net), pointOf(a["to"]), &length)) way.append(row(k));
+                   for (const size_t k : layout::metalPath(t, metal, from, pointOf(a["at"]), pick("to", "to_metal", joined[from]), pointOf(a["to"]), &length)) way.append(row(k));
                    out["path"] = way;
                    out["length_um"] = length * um;
                }

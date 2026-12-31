@@ -2,6 +2,8 @@
 // lends (Module.tools, web/studio/core-worker.js); any other tool is refused with what to do instead.
 #include "subprocess.h"
 
+#include "acutesim_engine/engine_api/engine_callbacks.h"
+
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -92,11 +94,11 @@ SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCal
         if (stderrCb) stderrCb(r.stderr_output);
         return r;
     }
-    // ponytail: one simulation at a time, as the working directory and the output are the whole module's, and it cannot be stopped midway;
-    // a module of its own per simulation lifts all three
+    // ponytail: one simulation at a time, as the working directory and the output are the whole module's; a module of its own per simulation lifts both
     static std::mutex one;
     const std::lock_guard<std::mutex> hold(one);
-    if (cancel_ && *cancel_) {
+    const auto stopped = [&] { return (cancel_ && *cancel_) || stopAll(); };  // stopAll: the page's Stop (web/core/bridge.cpp)
+    if (stopped()) {
         r.cancelled = true;
         return r;
     }
@@ -121,7 +123,7 @@ SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCal
     r.stderr_output = err.text() + threw;
     r.stdout_output = out.text();
     fs::current_path(was, ec);
-    if (cancel_ && *cancel_) r.cancelled = true;
+    if (stopped()) r.cancelled = true;
     if (stdoutCb && !r.stdout_output.empty()) stdoutCb(r.stdout_output);
     if (stderrCb && !r.stderr_output.empty()) stderrCb(r.stderr_output);
     return r;

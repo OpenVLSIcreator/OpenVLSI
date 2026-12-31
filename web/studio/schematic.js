@@ -10,7 +10,7 @@ const snap = (v) => Math.round(v / GRID) * GRID;
 
 export class SchematicView {
   constructor(where, shell) {
-    this.where = where; this.shell = shell; this.scene = null; this.chosen = new Set(); this.tool = 'select'; this.points = []; this.at = [0, 0]; this.orient = 'R0'; this.names = []; this.notes = [];
+    this.where = where; this.shell = shell; this.scene = null; this.chosen = new Set(); this.tool = 'select'; this.points = []; this.at = [0, 0]; this.orient = 'R0'; this.names = []; this.notes = []; this.nets = null; this.lit = null;
     this.surface = new Surface({ draw: (s, r) => this.draw(s, r), closest: 0.55 });
     this.status = el('span', { class: 'said', role: 'status' });
     this.bar = el('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Schematic tools' });
@@ -35,7 +35,22 @@ export class SchematicView {
     if (first) { this.tools(); this.fit(); this.say(this.broken ?? ''); }
     this.panel();
     this.surface.redraw();
+    if (this.is('schematic')) look('schematic_check', this.where).then((v) => { this.nets = v; if (first) this.light(this.shell.probed); this.surface.redraw(); }, () => { this.nets = null; });
   }
+  // The net a wire, a name or a pin is on; and what another view, or this one, has lit
+  netOf(i) { return !i ? null : i.kind === 'wire' ? this.nets?.wires[i.key] : i.kind === 'label' ? this.nets?.labels[i.key] : i.kind === 'pin' ? i.key : null; }
+  isLit(i) { const l = this.lit; return !!l && (l.net ? this.netOf(i) === l.net : i.kind === 'instance' && i.key === l.instance); }
+  light(what) {
+    this.lit = what && what.library === this.where.library && what.cell === this.where.cell ? what : null;
+    this.surface.redraw();
+  }
+  probe() {
+    const o = this.objects(), i = o.length === 1 ? this.scene.items.find((x) => x.kind === o[0].kind && x.key === o[0].key) : null, net = this.netOf(i);
+    const what = i && this.is('schematic') && (net || i.kind === 'instance') ? { library: this.where.library, cell: this.where.cell, ...(net ? { net } : { instance: i.key }) } : null;
+    if (net) this.say(`Net ${net}`);
+    this.light(what); this.shell.probe(what, this);
+  }
+  plot() { const net = this.lit?.net; net ? this.shell.plot(this.where, net) : this.say('Click on a wire first: V plots its voltage'); }
   fit() {
     const [x0, y0, x1, y1] = this.scene.bounds;
     this.surface.fit(this.scene.items.length ? [x0, y0, x1, y1] : [-900, -600, 900, 600]);
@@ -135,7 +150,7 @@ export class SchematicView {
       const i = this.scene.items[item], key = i && `${i.kind}:${i.key}`;
       if (!down) down = null; else down.key = key;
       if (!key) { if (!e.shiftKey) this.chosen.clear(); } else if (e.shiftKey) { this.chosen.has(key) ? this.chosen.delete(key) : this.chosen.add(key); } else if (!this.chosen.has(key)) this.chosen = new Set([key]);
-      this.panel(); this.surface.redraw();
+      this.panel(); this.probe(); this.surface.redraw();
     });
     c.addEventListener('pointermove', (e) => {
       const p = at(e);
@@ -162,7 +177,7 @@ export class SchematicView {
       e.preventDefault();
       const some = this.chosen.size > 0, inst = this.objects().find((o) => o.kind === 'instance');
       menu(e.clientX, e.clientY, [{ text: 'Rotate', key: 'R', off: !some, run: () => this.turn('R90') }, { text: 'Flip', key: 'Shift+R', off: !some, run: () => this.turn('MY') }, { text: 'Delete', key: 'Del', off: !some, run: () => this.remove() },
-        { text: 'Open what it places', key: 'Shift+E', off: !inst, run: () => this.descend() }, '-', { text: 'Place a part…', key: 'I', run: () => this.askInstance() }, { text: 'Wire', key: 'W', run: () => this.use('wire') }, { text: 'Fit', key: 'F', run: () => this.fit() }]);
+        { text: 'Open what it places', key: 'Shift+E', off: !inst, run: () => this.descend() }, { text: 'Plot its voltage', key: 'V', off: !this.lit?.net, run: () => this.plot() }, '-', { text: 'Place a part…', key: 'I', run: () => this.askInstance() }, { text: 'Wire', key: 'W', run: () => this.use('wire') }, { text: 'Fit', key: 'F', run: () => this.fit() }]);
     });
     c.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) {
@@ -172,7 +187,7 @@ export class SchematicView {
       }
       const sch = this.is('schematic'), k = (e.shiftKey ? 'Shift+' : '') + (e.key.length === 1 ? e.key.toUpperCase() : e.key);
       const run = { Escape: () => { if (this.points.length > 1) this.finish(); this.use('select'); }, Delete: () => this.remove(), Backspace: () => this.remove(), U: () => this.undo(), 'Shift+U': () => this.undo('edit_redo'), F: () => this.fit(), Q: () => this.shell.panelFocus(), M: () => this.chosen.size && this.use('move'), P: () => this.askNames('pin'), 'Shift+E': () => this.descend(), ']': () => this.surface.zoom(1.5), '[': () => this.surface.zoom(1 / 1.5), Enter: () => this.finish(),
-        ...(sch ? { I: () => this.askInstance(), W: () => this.use('wire'), L: () => this.askNames('label'), R: () => this.turn('R90'), 'Shift+R': () => this.turn('MY'), X: () => this.check(), Y: () => this.symbol(), S: () => this.shell.simulate(this.where) } : { L: () => this.use('line'), R: () => this.use('rect'), 'Shift+O': () => this.turn('R90'), Y: () => this.turn('MY') }) }[k];
+        ...(sch ? { I: () => this.askInstance(), W: () => this.use('wire'), L: () => this.askNames('label'), R: () => this.turn('R90'), 'Shift+R': () => this.turn('MY'), X: () => this.check(), Y: () => this.symbol(), S: () => this.shell.simulate(this.where), V: () => this.plot() } : { L: () => this.use('line'), R: () => this.use('rect'), 'Shift+O': () => this.turn('R90'), Y: () => this.turn('MY') }) }[k];
       const pan = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
       if (pan) { this.surface.fitTo = null; this.surface.x += pan[0] * 60 / this.surface.scale; this.surface.y += pan[1] * 60 / this.surface.scale; this.surface.redraw(); e.preventDefault(); } else if (run) { e.preventDefault(); run(); }
     });
@@ -265,6 +280,13 @@ export class SchematicView {
     const move = this.drag && !this.drag.box ? [snap(this.drag.to[0] - this.drag.from[0]), snap(this.drag.to[1] - this.drag.from[1])] : null;
     for (const i of this.scene?.items ?? []) {
       const sel = this.chosen.has(`${i.kind}:${i.key}`);
+      if (this.isLit(i)) {  // under it, a broad band
+        g.save(); g.strokeStyle = g.fillStyle = color('mark0'); g.globalAlpha = 0.5; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath();
+        for (let k = 0; k < i.segs.length; k += 5) { g.moveTo(s.px(i.segs[k]), s.py(i.segs[k + 1])); g.lineTo(s.px(i.segs[k + 2]), s.py(i.segs[k + 3])); }
+        g.stroke();
+        if (!i.segs.length) { const [x0, y0, x1, y1] = i.box; g.fillRect(s.px(x0) - 3, s.py(y1) - 3, (x1 - x0) * s.scale + 6, (y1 - y0) * s.scale + 6); }
+        g.restore();
+      }
       put(i, 0, 0, sel ? 7 : null);
       if (sel && move) put(i, ...move, 8);
       if (sel && this.tool === 'move' && this.points.length) put(i, this.at[0] - this.points[0][0], this.at[1] - this.points[0][1], 8);

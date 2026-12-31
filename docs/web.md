@@ -26,6 +26,14 @@ node web/studio/check.mjs       # the whole page in a real Chrome, by keys and c
 
 The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`): browsers give threads to isolated pages only.
 
+## One net in every view
+
+**Side by side** puts two views next to each other. A click on a wire, a name or a pin in a schematic lights that net in the cell's layout, a click on metal lights it in the schematic, and a curve's name in a plot does both; a part lights the cells drawn for it. **V** on a wire plots its voltage in the cell's last simulation. The layout side asks the engine (`layout_net` with a net's name), so it knows every piece of a net, joined yet or not.
+
+## Stopping
+
+What has run for a second says so at the top, with **Stop**. The engine's thread is busy then and hears no messages, so Stop writes to a byte of its memory that TreeSPICE looks at before each linear solve: a simulation ends in about 0.1 s. What has not ended after three seconds (KLayout has no such byte) goes with the whole engine, which starts again on the project as it was before that command. Its undo history is then gone.
+
 ## The processes' transistors
 
 SkyWater 130 and IHP SG13G2 simulate with their foundries' own models. A desktop computer loads each compiled model as a shared library; a page has none, so they are part of the module:
@@ -73,4 +81,4 @@ A project open in a second tab is worked on in that tab's memory alone, and the 
 ## What is not here yet
 
 - **Place and route** (OpenROAD). Verilog is synthesized by Yosys in the page.
-- A simulation cannot be stopped once it runs, and they run one at a time.
+- Simulations run one at a time.

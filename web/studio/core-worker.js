@@ -4,7 +4,11 @@
 const WORK = '/work', FILE = `${WORK}/openvlsi.libs`, KEPT = 'openvlsi-project';
 let m = null, folder = null, kept = new Map(), saving = null, again = false;
 
-const text = (f, ...a) => JSON.parse(m.ccall(f, 'string', a.map((x) => (typeof x === 'number' ? 'number' : 'string')), a));
+// Text goes in by the heap: Emscripten's own way is the stack, which a command with a big drawing in it overflows
+function text(f, ...a) {
+  const held = a.map((x) => (typeof x === 'number' ? 0 : m.stringToNewUTF8(x)));
+  try { return JSON.parse(m.ccall(f, 'string', a.map(() => 'number'), a.map((x, k) => held[k] || x))); } finally { held.forEach((p) => p && m._free(p)); }
+}
 
 // ---- The project's files, in memory
 function* files(dir = WORK) {
@@ -143,12 +147,13 @@ const asks = {
     fetchFor(Object.values(r.value));
     const commands = text('ov_commands').value;
     for (const c of commands) if (c.readOnly) reads.add(c.name);
-    return { storage, commands };
+    return { storage, commands, stop: { memory: m.HEAPF32.buffer, at: m.ccall('ov_stop', 'number') } };
   },
   async call({ name, args }) {
     if (name === 'kit_install' && args?.kit) fetchFor([args.kit]);
     if (KLAYOUT.has(name)) await Promise.all([ready, fetchKlayout()]);
     else if (!reads.has(name)) await ready;
+    if (!reads.has(name) || KLAYOUT.has(name)) while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
     const r = text('ov_call', name, JSON.stringify(args ?? {}));
     if (!r.ok) throw new Error(r.error);
     return r.value;
@@ -200,10 +205,14 @@ function must(r) {
   return r.value;
 }
 
+let up;
+const started = new Promise((f) => { up = f; });  // what is asked before the engine is there waits for it
 onmessage = async ({ data: { id, ask, ...a } }) => {
   const give = [];
   try {
+    if (ask !== 'start') await started;
     const value = await asks[ask](a, give);
+    if (ask === 'start') up();
     postMessage({ id, value }, give);
   } catch (e) {
     postMessage({ id, error: String(e.message ?? e) });

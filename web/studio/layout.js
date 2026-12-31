@@ -12,7 +12,7 @@ const rgb = (hex) => { const n = parseInt((hex || '#888888').slice(1), 16); retu
 
 export class LayoutView {
   constructor(where, shell) {
-    this.where = where; this.shell = shell; this.data = null; this.layers = []; this.off = new Set(); this.layer = 0; this.tool = 'select'; this.found = null; this.points = []; this.at = [0, 0]; this.lines = [];
+    this.where = where; this.shell = shell; this.data = null; this.layers = []; this.off = new Set(); this.layer = 0; this.tool = 'select'; this.found = null; this.points = []; this.at = [0, 0]; this.lines = []; this.lit = [];
     this.surface = new Surface({ draw: (s, r) => this.draw(s, r) });
     this.over = el('canvas', { class: 'over' });
     this.surface.box.append(this.over);
@@ -41,9 +41,47 @@ export class LayoutView {
       this.upload();
       if (first) { this.layer = Math.max(0, this.layers.findIndex((l) => l.shapes && /met1|metal1/i.test(l.name))); this.fit(); }
       this.say(`${data.shapes.toLocaleString()} shapes, ${data.instances.toLocaleString()} instances${data.box.length ? `, ${this.um(data.box[2] - data.box[0])} by ${this.um(data.box[3] - data.box[1])} µm` : ''}`);
+      this.from = (await look('prop_get', { ...this.where, key: 'connectivity' }).catch(() => null))?.instances ?? {};  // of a generated layout: whose each placed cell is
+      this.light(first ? this.shell.probed : this.what, first);
     } catch (e) { this.say(`✗ ${e.message}`); }
     this.list();
     this.surface.redraw();
+  }
+  // What a view of this cell has lit: a net's metal, all its pieces; or a part's own cells
+  async light(what, quiet) {
+    this.what = what && what.library === this.where.library && what.cell === this.where.cell ? what : null;
+    const now = this.what;
+    let boxes = [];
+    if (now?.net) boxes = (await look('layout_net', { ...this.where, net: now.net }).catch(() => ({ shapes: [] }))).shapes.map((r) => r.slice(1));
+    else if (now?.instance) boxes = await this.partBoxes(now.instance);
+    if (this.what !== now) return;
+    this.lit = boxes.slice(0, 20000);
+    if (now && !quiet) {
+      this.say(boxes.length ? `${now.net ? 'Net' : 'Part'} ${now.net ?? now.instance}` : `${now.net ?? now.instance} is not in this layout`);
+      const s = this.surface, seen = ([x0, y0, x1, y1]) => s.px(x1) > 0 && s.px(x0) < s.w && s.py(y0) > 0 && s.py(y1) < s.h;
+      if (boxes.length && !boxes.some(seen)) this.fit();
+    }
+    this.surface.redraw();
+  }
+  async partBoxes(name) {
+    const ids = Object.entries(this.from ?? {}).filter(([, v]) => v.instance === name).map(([id]) => Number(id));
+    if (!ids.length) return [];
+    const { instances } = await look('layout_objects_get', { ...this.where, instances: ids });
+    return Promise.all(instances.map(async (i) => {
+      const [x0, y0, x1, y1] = (await ask('layout', { library: i.library || this.where.library, cell: i.cell, view: i.view || 'layout' })).box, a = i.angle * Math.PI / 180;
+      const at = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => { const v = i.mirrorX ? -y : y; return [i.at[0] + x * Math.cos(a) - v * Math.sin(a), i.at[1] + x * Math.sin(a) + v * Math.cos(a)]; });
+      return [Math.min(...at.map((p) => p[0])), Math.min(...at.map((p) => p[1])), Math.max(...at.map((p) => p[0])), Math.max(...at.map((p) => p[1]))];
+    }));
+  }
+  // What is under a click, to every view of the cell: the net of a metal there, else the part a placed cell is
+  async probe(p, f) {
+    let what = null;
+    if (f) {
+      const { library, cell } = this.where, on = await look('layout_net', { ...this.where, at: p.map(Math.round) }).catch(() => null), net = on && (on.nets[0] ?? on.labels[0]), part = this.from?.[-f.object]?.instance;
+      if (net) what = { library, cell, net }; else if (part && !part.startsWith('tie ')) what = { library, cell, instance: part };
+      if (on?.nets.length > 1) this.say(`Shorted: ${on.nets.join(', ')}`);
+    }
+    await this.light(what); this.shell.probe(what, this);
   }
   um(dbu) { return Number((dbu * (this.data?.unit_m || 1e-9) * 1e6).toFixed(3)); }
   fit() { const b = this.data?.box; this.surface.fit(b?.length ? b : [-2000, -2000, 2000, 2000]); }
@@ -116,6 +154,9 @@ export class LayoutView {
     g.font = '11px ui-monospace, Menlo, Consolas, monospace'; g.fillStyle = color('canvas-ink');
     if ((this.data?.labels.length ?? 0) < 4000) for (const [x, y, layer, t] of this.data?.labels ?? []) { const px = s.px(x + ox), py = s.py(y + oy); if (px > -50 && px < s.w && py > 0 && py < s.h + 12) g.fillText(t, px + 3, py - 3); }
     const box = ([x0, y0, x1, y1], how, dash = []) => { g.strokeStyle = how; g.lineWidth = 2; g.setLineDash(dash); g.strokeRect(s.px(x0), s.py(y1), (x1 - x0) * s.scale, (y1 - y0) * s.scale); g.setLineDash([]); };
+    g.save(); g.fillStyle = color('mark0'); g.globalAlpha = 0.55;
+    for (const [x0, y0, x1, y1] of this.lit) g.fillRect(s.px(x0), s.py(y1), Math.max(1, (x1 - x0) * s.scale), Math.max(1, (y1 - y0) * s.scale));
+    g.restore();
     if (this.found) box(this.found.box, color('via'));
     g.strokeStyle = color('warn'); g.lineWidth = 1.25; g.beginPath();
     for (const [a, b] of this.lines) { g.moveTo(s.px(a[0]), s.py(a[1])); g.lineTo(s.px(b[0]), s.py(b[1])); }
@@ -189,7 +230,7 @@ export class LayoutView {
         this.found = hits.length ? hits[same >= 0 ? (same + 1) % hits.length : 0] : null;  // the same place again: the next one under it
         const f = this.found, name = f && (this.layers.find((l) => l.layer === f.layer && l.datatype === f.datatype)?.name ?? `${f.layer}/${f.datatype}`);
         this.shell.panel(f ? name : null, f && el('dl', {}, ...[['Layer', `${name} ${f.layer}/${f.datatype}`], ['Width', `${this.um(f.box[2] - f.box[0])} µm`], ['Height', `${this.um(f.box[3] - f.box[1])} µm`], ['Left', `${this.um(f.box[0])} µm`], ['Bottom', `${this.um(f.box[1])} µm`], ['In', f.cell]].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, String(v))])));
-        return this.surface.redraw();
+        this.probe(p, f); return this.surface.redraw();
       }
       if (this.points.length === 2) this.points = [];
       this.points.push(s);

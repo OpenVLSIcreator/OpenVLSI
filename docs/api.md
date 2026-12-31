@@ -3734,14 +3734,15 @@ Joins shapes of a layout view that overlap or touch, each layer's on its own: as
 
 ### `layout_net`
 
-What a point of a layout's metal is joined to, through its vias and all the cells it places: every rectangle as [layer, x0, y0, x1, y1], the area on each metal, the labels of this view on it, and for a generated layout its nets (more than one: a short). With to, the way along the metal from one point to the other, and its length. Metals and the cuts between them only, not what a transistor joins.
+What a point of a layout's metal, or a net given by name, is joined to, through its vias and all the cells it places: every rectangle as [layer, x0, y0, x1, y1], the area on each metal, the labels of this view on it, and for a generated layout its nets (more than one: a short). With to, the way along the metal from one point to the other, and its length. Metals and the cuts between them only, not what a transistor joins.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
-| `at` | array | yes | a point on metal, [x, y] in database units |
+| `at` | array |  | a point on metal, [x, y] in database units |
 | `cell` | string | yes | cell name |
 | `library` | string | yes | library name |
 | `metal` | string |  | the metal there (default: the highest) |
+| `net` | string |  | instead of at: a net's name, the schematic's or a label's; all its pieces, joined yet or not |
 | `to` | array |  | another point, [x, y] |
 | `to_metal` | string |  | the metal there (default: the highest of the same net) |
 | `view` | string |  | the layout view (default "layout") |

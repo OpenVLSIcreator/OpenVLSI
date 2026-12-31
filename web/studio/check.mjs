@@ -62,7 +62,7 @@ try {
 
   await until(`/Saved/.test(document.getElementById('kept').textContent)`, 'the save');
   await send('Page.reload'); await until(`!!document.querySelector('.welcome') && [...document.querySelectorAll('.cell')].some((c) => /filter/.test(c.textContent))`, 'the project after a reload', 60);
-  check(true, 'a reload finds the project again');
+  check((await js(`studio.look('ade_history_list', { library: 'mychip', cell: 'filter', view: 'maestro' })`)).length === 1, 'a reload finds the project again, and what it simulated');
 
   await js(`studio.shell.starter('analog_pex_crossprobe')`); await until(`studio.shell.active?.scene?.items?.length > 20`, 'the op-amp');
   await js(`studio.shell.open({ library: 'starter_pex', cell: 'miller_amp', view: 'layout' }, 'layout'); true`); await until(`studio.shell.active?.data?.shapes > 10`, 'its layout'); await sleep(400);
@@ -101,6 +101,40 @@ try {
   const finds = await js(`[...document.querySelectorAll('.finds button b')].map((b) => b.textContent)`);
   check(finds.some((f) => /^M1/.test(f)), `a 50 nm sliver of metal breaks ${finds} (${Date.now() - from} ms)`);
   await on(`document.querySelector('.finds button')`); check(await js(`studio.shell.active.lines.length >= 4 && studio.shell.active.surface.scale > 0`), 'and a click shows where');
+  // One net in every view: clicked in the schematic it lights in the layout beside it, and the other way round; and a simulation's curves join in
+  await js(`(async () => {
+    const c = studio.call, at = { library: 'ihp', cell: 'inv', view: 'schematic' };
+    await c('edit_undo', { library: 'ihp' }); await c('wire_add', { ...at, points: [[0, 100], [300, 100], [300, 500], [0, 500]] });
+    await c('cell_create', { library: 'ihp', cell: 'tb' }); await c('view_create', { library: 'ihp', cell: 'tb', type: 'schematic' });
+    studio.shell.open(at, 'schematic');
+  })()`);
+  await until(`studio.shell.active?.scene?.type === 'schematic' && Object.values(studio.shell.active.nets?.wires ?? {}).includes('Y')`, 'the wire');
+  await on(button('Side by side')); await until(`studio.shell.panes.every(Boolean) && studio.shell.panes.every((t) => t.view.element.offsetWidth > 100)`, 'two views'); await sleep(400);
+  const lay = `studio.shell.panes.find((t) => t.type === 'layout').view`, sch = `studio.shell.panes.find((t) => t.type === 'schematic').view`;
+  const spot = async (view, x, y) => js(`(() => { const s = ${view}.surface, r = s.canvas.getBoundingClientRect(); return [r.left + s.px(${x}), r.top + s.py(${y})]; })()`);
+  await click(...await spot(sch, 300, 200)); await until(`${lay}.lit.length > 2 && ${lay}.what?.net === 'Y'`, 'the net in the layout');
+  check(true, `a click on wire Y lights its ${await js(`${lay}.lit.length`)} pieces of metal in the layout beside it`);
+  const gate = await js(`studio.look('layout_net', { library: 'ihp', cell: 'inv', net: 'A' }).then((n) => { const r = n.shapes.find((s) => s[0] === 'Metal1'); return [(r[1] + r[3]) / 2, (r[2] + r[4]) / 2]; })`);
+  await click(...await spot(lay, ...gate)); await until(`${sch}.lit?.net === 'A'`, 'the net in the schematic');
+  check(await js(`${sch}.scene.items.filter((i) => ${sch}.isLit(i)).length >= 2`), 'and a click on the gate\'s metal lights its names in the schematic');
+  await js(`studio.shell.beside(); studio.shell.tabs.find((t) => /filter schematic/.test(t.title)) && studio.shell.pick(studio.shell.tabs.find((t) => /filter schematic/.test(t.title))); studio.shell.open({ library: 'mychip', cell: 'filter', view: 'schematic' }, 'schematic'); true`);
+  await until(`studio.shell.active?.where?.cell === 'filter' && studio.shell.active.nets`, 'the filter'); await js(`studio.shell.active.fit(); true`); await sleep(300);
+  await js(`studio.shell.simulate({ library: 'mychip', cell: 'filter' }); true`); await until(`studio.shell.active?.setup?.tests?.length === 1 && studio.shell.active?.history?.points?.length`, 'its simulation');
+  await js(`studio.shell.active.plot(studio.shell.active.history.points[0]); true`); await until(`studio.shell.active?.traces?.length === 1`, 'its waves'); await on(button('Clear'));
+  await js(`studio.shell.pick(studio.shell.tabs.find((t) => t.view.where?.cell === 'filter' && t.type === 'schematic')); true`); await sleep(200);
+  await click(...await world(-400, 200)); await key('v'); await until(`studio.shell.active?.traces?.length === 1`, 'the plot');
+  check(await js(`studio.shell.active.traces.filter((t) => studio.shell.active.isLit(t)).length === 1`), `V on a wire plots it, in front: ${await js(`studio.shell.active.traces.map((t) => t.expression).join()`)}`);
+
+  // Stop: a simulation of a thousand million steps ends at once and the engine goes on; a rule deck that does not answer goes with the engine, and the project is there
+  await js(`window.long = studio.call('simulate', { library: 'mychip', cell: 'filter', view: 'schematic', cards: ['.tran 1p 1m'] }).then(() => 'ended', (e) => e.message); true`);
+  await until(`!document.getElementById('busy').hidden`, 'word of what runs'); from = Date.now(); await on(`document.getElementById('halt')`);
+  const how = await js(`window.long`); check(/stopped/.test(how) && Date.now() - from < 2500 && (await js(`studio.look('workspace_libraries')`)).includes('mychip'), `Stop ends a long simulation in ${Date.now() - from} ms: ${how.slice(0, 40)}`);
+  await js(`(async () => { const shapes = []; for (let k = 0; k < 60000; ++k) shapes.push({ layer: [8, 10, 30, 5, 1][k % 5], datatype: 0, kind: 'polygon', points: [[0, 0], [400, 0], [400, 300], [0, 300]].map(([x, y]) => [x + 700 * (k % 250) + (k % 5) * 90, y + 600 * Math.floor(k / 250) + (k % 7) * 40]) });
+    await studio.call('cell_create', { library: 'ihp', cell: 'big' }); await studio.call('view_create', { library: 'ihp', cell: 'big', type: 'layout' }); await studio.call('layout_objects_add', { library: 'ihp', cell: 'big', view: 'layout', content: { shapes, instances: [], library: 'ihp', metersPerDbu: 1e-9, tech: 'sg13g2' } });
+    await studio.call('cell_create', { library: 'ihp', cell: 'huge' }); await studio.call('view_create', { library: 'ihp', cell: 'huge', type: 'layout' }); await studio.call('layout_instance_add', { library: 'ihp', cell: 'huge', view: 'layout', master: 'big', at: [0, 0], cols: 6, rows: 6, colStep: [170010, 0], rowStep: [0, 140010] }); })()`);
+  await js(`window.long = studio.call('verify_drc', { library: 'ihp', cell: 'huge', view: 'layout' }).then((v) => 'ended ' + v.violations, (e) => e.message); true`);
+  await until(`/Verify drc/.test(document.getElementById('doing').textContent) && !document.getElementById('busy').hidden`, 'word of the check'); from = Date.now(); await on(`document.getElementById('halt')`);
+  const gone = await js(`window.long`); check(gone === 'Stopped' && (await js(`studio.look('library_views', { library: 'ihp' })`)).big?.length === 1 && await js(`document.getElementById('busy').hidden`), `a check that does not answer goes with the engine, back in ${Date.now() - from} ms with the project whole: ${gone}`);
   const round = await js(`(async () => { const { zip, unzip } = await import('/studio/zip.js'), out = {}; for (const f of await studio.ask('list')) out[f.path.slice(6)] = await studio.ask('read', { path: f.path });
     const packed = await zip(out).arrayBuffer(); await studio.ask('replace', { entries: {} }); const empty = (await studio.look('workspace_libraries')).length; await studio.ask('replace', { entries: await unzip(packed) }); return [empty, packed.byteLength, Object.keys(await studio.look('library_views', { library: 'mychip' }))]; })()`);
   check(round[0] === 0 && round[2].includes('filter'), `a project goes out as a .zip of ${Math.round(round[1] / 1000)} kB and comes back whole`);

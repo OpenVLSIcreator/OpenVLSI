@@ -1,5 +1,5 @@
 // A simulation view: its tests and their analyses, variables, corners and outputs with limits; Run, and the results against the limits.
-import { call, look, on } from './core.js';
+import { call, look, on, stop } from './core.js';
 import { WaveView } from './waves.js';
 import { dialog, el, si } from './ui.js';
 
@@ -8,7 +8,7 @@ export class SimulateView {
     this.where = where; this.shell = shell; this.setup = null; this.history = null;
     this.body = el('div', { class: 'sheet' });
     this.said = el('span', { class: 'said', role: 'status' });
-    this.go = el('button', { class: 'primary', onclick: () => this.run() }, 'Run');
+    this.go = el('button', { class: 'primary', onclick: () => (this.running ? stop() : this.run()) }, 'Run');
     this.element = el('div', { class: 'editor' }, el('div', { class: 'toolbar' }, this.go, this.said), this.body);
     this.stop = on('changed', (e) => { if (e.name === 'edit_undo' || e.name === 'edit_redo') this.load(); });
     this.ready = this.load();
@@ -81,7 +81,7 @@ export class SimulateView {
   }
   async run() {
     if (!(await this.keep())) return;
-    this.go.disabled = true; this.said.textContent = 'Running…';
+    this.running = true; this.go.textContent = 'Stop'; this.said.textContent = 'Running…';
     const t = performance.now();
     try {
       this.history = await call('ade_run', this.where);
@@ -89,17 +89,19 @@ export class SimulateView {
       this.said.textContent = bad.length ? `✗ ${bad[0].error ?? bad[0].status}` : `${this.history.points.length} ${this.history.points.length === 1 ? 'point' : 'points'} in ${Math.round(performance.now() - t)} ms, on this computer`;
       this.draw();
       if (!this.setup.outputs.length && !bad.length) this.plot(this.history.points[0]);
-    } catch (e) { this.said.textContent = `✗ ${e.message}`; } finally { this.go.disabled = false; }
+    } catch (e) { this.said.textContent = `✗ ${e.message}`; } finally { this.running = false; this.go.textContent = 'Run'; }
   }
   async plot(point) {
     const first = await look('results_get', { run: point.dir, plot: 0 }).catch(() => null);
     const names = Object.keys(first?.vectors ?? {}).filter((v) => /^v\(/.test(v)).map((v) => v.slice(2, -1)), freq = first?.complex, op = !first || Object.values(first.vectors)[0]?.length === 1;
     const best = ['out', 'vout'].find((n) => names.includes(n)) ?? names[0];
     if (op) { const all = Object.entries(first?.vectors ?? {}); return dialog({ title: 'Operating point', body: el('dl', { class: 'op' }, all.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, si(typeof v[0] === 'object' ? v[0].re : v[0], 5))])) }); }
-    this.shell.show(new WaveView({ run: point.dir, title: `${point.test} ${point.corner}`, expressions: best ? [freq ? `dB20(VF(${best}))` : `VT(${best})`] : [] }), 'wave', `${this.where.cell} waves`);
+    const of = (n) => (freq ? `dB20(VF(${n}))` : /^DC/i.test(first?.name) ? `VDC(${n})` : `VT(${n})`);
+    this.shell.show(new WaveView({ run: point.dir, title: `${point.test} ${point.corner}`, expressions: best ? [of(best)] : [], of, ...this.design(point) }), 'wave', `${this.where.cell} waves`);
   }
+  design(point) { const [library, cell, view] = (this.setup.tests.find((t) => t.name === point.test)?.design ?? '').split('/'); return { shell: this.shell, where: cell ? { library, cell, view } : null }; }
   async behind(point, output) {
     const b = await look('wave_behind', { run: point.dir, expression: output.expression }).catch(() => null);
-    this.shell.show(new WaveView({ run: point.dir, title: output.name, expressions: b?.waves?.length ? b.waves : [output.expression], marks: (b?.places ?? []).map((p) => p.x) }), 'wave', output.name);
+    this.shell.show(new WaveView({ run: point.dir, title: output.name, expressions: b?.waves?.length ? b.waves : [output.expression], marks: (b?.places ?? []).map((p) => p.x), of: (n) => (/VF\(/.test(output.expression) ? `dB20(VF(${n}))` : /VDC\(/.test(output.expression) ? `VDC(${n})` : `VT(${n})`), ...this.design(point) }), 'wave', output.name);
   }
 }

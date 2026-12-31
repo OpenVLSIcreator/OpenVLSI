@@ -1,5 +1,5 @@
 // The window: the project on the left, tools in tabs, what is selected on the right, every command below.
-import { ask, call, commands, look, on, start, tell } from './core.js';
+import { ask, call, commands, look, on, start, stop, tell } from './core.js';
 import { LayoutView } from './layout.js';
 import { RtlView } from './rtl.js';
 import { SchematicView } from './schematic.js';
@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 const TYPES = { schematic: 'design', symbol: 'symbol', layout: 'layout', maestro: 'maestro', wave: 'wave', rtl: 'rtl' };
 
 class Shell {
-  tabs = []; active = null; stage = 'design'; folded = new Set(JSON.parse(localStorage.getItem('studio.folded') ?? '["analogLib"]'));
+  tabs = []; active = null; panes = [null, null]; at = 0; split = false; before = []; stage = 'design'; folded = new Set(JSON.parse(localStorage.getItem('studio.folded') ?? '["analogLib"]'));
 
   // ---- Tabs
   show(view, type, title, key = {}) {
@@ -28,25 +28,45 @@ class Shell {
     if (!Made) { this.say(`${titled(type)} views open in the desktop app`); return null; }
     return this.show(new Made(where, this), type, `${where.cell} ${where.view}`, where);
   }
-  pick(tab) {
+  pick(tab, clicked = false) {  // clicked: by a click in it, which nothing may move from under
+    if (tab) this.before = [tab, ...this.before.filter((t) => t !== tab)];
+    if (!this.split || !tab) { this.panes = [tab ?? null, null]; this.at = 0; if (!tab) this.split = false; } else if (this.panes.includes(tab)) this.at = this.panes.indexOf(tab); else this.panes[this.at] = tab;
     this.active = tab?.view ?? null;
-    for (const t of this.tabs) t.view.element.hidden = t !== tab;
+    for (const t of this.tabs) { const k = this.panes.indexOf(t); t.view.element.hidden = k < 0; t.view.element.style.order = k; t.view.element.classList.toggle('front', this.split && t === tab); }
+    $('tools').classList.toggle('split', this.split);
     $('start').hidden = !!tab;
     this.drawTabs();
-    this.panel(null);
-    tab?.view.shown?.();
+    if (!clicked) { this.panel(null); tab?.view.shown?.(); }
     document.title = tab ? `${tab.title} · OpenVLSI` : 'OpenVLSI Studio';
+  }
+  // Two views at once: this one, and the last other one, of the same cell if there is
+  beside() {
+    if (this.split) { this.split = false; return this.pick(this.tabs.find((t) => t.view === this.active)); }
+    const here = this.tabs.find((t) => t.view === this.active), others = this.before.filter((t) => t !== here && this.tabs.includes(t));
+    const other = others.find((t) => t.view.where?.cell === here?.view.where?.cell) ?? others[0];
+    if (!here || !other) return this.say('Open a second view, and it goes beside this one');
+    this.split = true; this.panes = [here, other]; this.at = 0;
+    this.pick(other); this.pick(here);
+  }
+  // A net or a part, by its name in a cell: every view of that cell shows it. From null: to those just opened
+  probe(what, from) { this.probed = what; for (const t of this.tabs) if (t.view !== from) t.view.light?.(what); }
+  plot(where, net) {
+    const t = this.before.find((x) => this.tabs.includes(x) && x.type === 'wave' && x.view.where?.library === where.library && x.view.where?.cell === where.cell);
+    if (!t) return this.say('Simulate this cell first: its waves then take any net');
+    t.view.add(t.view.of(net)); if (!this.panes.includes(t)) this.pick(t);
   }
   shut(tab) {
     if (tab.view.dirty && !confirm(`${tab.title} has changes that are not saved. Close it?`)) return;
     tab.view.close?.(); tab.view.element.remove();
     const k = this.tabs.indexOf(tab);
     this.tabs.splice(k, 1);
+    if (this.panes.includes(tab)) this.split = false;
     this.pick(tab.view === this.active || !this.active ? this.tabs[Math.min(k, this.tabs.length - 1)] : this.tabs.find((t) => t.view === this.active));
   }
   drawTabs() {
     $('tabs').replaceChildren(el('button', { role: 'tab', 'aria-selected': String(!this.active), onclick: () => this.pick(null) }, 'Start'),
-      ...this.tabs.map((t) => el('div', { class: 'tab', 'aria-selected': String(t.view === this.active) }, el('button', { role: 'tab', 'aria-selected': String(t.view === this.active), onclick: () => this.pick(t) }, icon(TYPES[t.type]), t.title), el('button', { class: 'quiet', 'aria-label': `Close ${t.title}`, onclick: () => this.shut(t) }, '×'))));
+      ...this.tabs.map((t) => el('div', { class: 'tab', 'aria-selected': String(t.view === this.active) }, el('button', { role: 'tab', 'aria-selected': String(t.view === this.active), onclick: () => this.pick(t) }, icon(TYPES[t.type]), t.title), el('button', { class: 'quiet', 'aria-label': `Close ${t.title}`, onclick: () => this.shut(t) }, '×'))),
+      this.tabs.length > 1 && this.active && el('button', { class: 'beside', 'aria-pressed': String(this.split), title: 'Two views at once; click in one to work there', onclick: () => this.beside() }, 'Side by side'));
   }
 
   // ---- Properties, on the right
@@ -172,11 +192,11 @@ const pickFile = (accept) => new Promise((yes) => { const i = el('input', { type
 let cellsKnown = [];
 async function learnCells() {
   const out = [];
-  for (const library of await look('workspace_libraries')) for (const [cell, views] of Object.entries(await look('library_views', { library }))) for (const v of views) if (['schematic', 'symbol', 'layout', 'maestro'].includes(v.type)) out.push({ library, cell, view: v.view, type: v.type });
+  for (const library of await look('workspace_libraries')) for (const [cell, views] of Object.entries(await look('library_views', { library }).catch(() => ({})))) for (const v of views) if (['schematic', 'symbol', 'layout', 'maestro'].includes(v.type)) out.push({ library, cell, view: v.view, type: v.type });
   cellsKnown = out;
 }
 function keys() {
-  const rows = [['Anywhere', '⌘K', 'Find a command'], ['Drawing', 'F', 'Fit'], ['', '[ ]', 'Zoom out, in; or the wheel'], ['', 'Arrows, middle button', 'Move the view'], ['', 'U, Shift+U', 'Undo, redo'], ['', 'Del', 'Delete'], ['Schematic', 'I', 'Place a part'], ['', 'W', 'Wire'], ['', 'L', 'Name a wire'], ['', 'P', 'Pin'], ['', 'R, Shift+R', 'Rotate, flip'], ['', 'M', 'Move'], ['', 'Q', 'Properties'], ['', 'X', 'Check'], ['', 'Shift+E', 'Open what a part places'], ['', 'S', 'Simulate'], ['Layout', 'R', 'Rectangle'], ['', 'K', 'Ruler'], ['', 'G', 'Start from the schematic'], ['', 'W', 'Route every net'], ['', 'N', 'Show what is not joined']];
+  const rows = [['Anywhere', '⌘K', 'Find a command'], ['Drawing', 'F', 'Fit'], ['', '[ ]', 'Zoom out, in; or the wheel'], ['', 'Arrows, middle button', 'Move the view'], ['', 'U, Shift+U', 'Undo, redo'], ['', 'Del', 'Delete'], ['Schematic', 'I', 'Place a part'], ['', 'W', 'Wire'], ['', 'L', 'Name a wire'], ['', 'P', 'Pin'], ['', 'R, Shift+R', 'Rotate, flip'], ['', 'M', 'Move'], ['', 'Q', 'Properties'], ['', 'X', 'Check'], ['', 'Shift+E', 'Open what a part places'], ['', 'V', 'Plot a wire\'s voltage'], ['', 'S', 'Simulate'], ['Layout', 'R', 'Rectangle'], ['', 'K', 'Ruler'], ['', 'G', 'Start from the schematic'], ['', 'W', 'Route every net'], ['', 'N', 'Show what is not joined']];
   dialog({ title: 'Keyboard shortcuts', body: el('table', { class: 'keys' }, el('tbody', {}, rows.map((r) => el('tr', {}, el('th', {}, r[0]), el('td', {}, el('kbd', {}, r[1])), el('td', {}, r[2]))))) });
 }
 
@@ -195,6 +215,10 @@ $('project').addEventListener('click', (e) => { const r = e.currentTarget.getBou
 addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) shell.palette(); } });
 // The drawing in front has the keys again once a dialog is done
 on('closed', () => setTimeout(() => { if (!document.querySelector('dialog[open]')) shell.active?.surface?.canvas.focus(); }));
+$('tools').addEventListener('pointerdown', (e) => { const t = shell.split && shell.tabs.find((x) => x.view !== shell.active && x.view.element.contains(e.target)); if (t) shell.pick(t, true); }, true);
+on('busy', ({ name, seconds }) => { $('busy').hidden = false; $('doing').textContent = `${titled(name)}, ${seconds} s`; });
+on('idle', () => { $('busy').hidden = true; $('halt').disabled = false; $('halt').textContent = 'Stop'; });
+$('halt').addEventListener('click', () => { $('halt').disabled = true; $('halt').textContent = 'Stopping…'; stop(); });
 addEventListener('beforeunload', (e) => { if (shell.tabs.some((t) => t.view.dirty)) e.preventDefault(); });
 
 // The command window: what was run, and a line to run more
