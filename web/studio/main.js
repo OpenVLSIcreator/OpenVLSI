@@ -5,7 +5,7 @@ import { Lessons } from './lessons.js';
 import { RtlView } from './rtl.js';
 import { SchematicView } from './schematic.js';
 import { SimulateView } from './simulate.js';
-import { commandDialog, dialog, el, fields, icon, menu, save, titled } from './ui.js';
+import { commandDialog, dialog, el, fields, icon, menu, renew, save, titled } from './ui.js';
 import { unzip, zip } from './zip.js';
 
 const $ = (id) => document.getElementById(id);
@@ -101,7 +101,7 @@ class Shell {
       }
       if (!cells.length) out.push(el('button', { class: 'row cell hint', onclick: () => this.newCell(library) }, 'New cell…'));
     }
-    nav.replaceChildren(...out);
+    renew(nav, ...out);
   }
   fold(library) { this.folded.has(library) ? this.folded.delete(library) : this.folded.add(library); localStorage.setItem('studio.folded', JSON.stringify([...this.folded])); this.navigator(); }
   libraryMenu(e, library) { menu(e.clientX, e.clientY, [{ text: 'New cell…', run: () => this.newCell(library) }, { text: 'Import GDS…', run: () => this.importGds(library) }, '-', { text: 'Take out of the project', run: () => call('library_undefine', { library }).catch((x) => this.say(x.message)) }]); }
@@ -187,7 +187,7 @@ class Shell {
 
   async recent() {
     const [all, learn] = await Promise.all([look('starter_list'), this.lessons.cards()]), mine = cellsKnown.filter((c) => c.type !== 'symbol' && !/^(analogLib|sg13g2|sky130)$/.test(c.library)).slice(0, 12);
-    $('start').replaceChildren(el('div', { class: 'welcome' }, el('h1', {}, 'OpenVLSI Studio'), el('p', {}, 'Draw, simulate and lay out a circuit. The engine is the desktop app\'s own, running in this browser; your designs stay on this computer.'),
+    renew($('start'), el('div', { class: 'welcome' }, el('h1', {}, 'OpenVLSI Studio'), el('p', {}, 'Draw, simulate and lay out a circuit. The engine is the desktop app\'s own, running in this browser; your designs stay on this computer.'),
       el('div', { class: 'cols' },
         el('section', {}, el('h2', {}, 'Start'), el('button', { class: 'link', onclick: () => this.newLibrary() }, 'New library'), el('button', { class: 'link', onclick: () => this.newRtl() }, 'New digital design'), el('button', { class: 'link', onclick: () => this.importProject() }, 'Open a project file'), el('button', { class: 'link', onclick: () => this.palette() }, 'Find a command'),
           mine.length ? el('h2', {}, 'In this project') : null, mine.map((c) => el('button', { class: 'link', onclick: () => this.open(c, c.type) }, `${c.cell} ${c.view}`, el('small', {}, c.library)))),

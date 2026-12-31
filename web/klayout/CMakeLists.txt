@@ -21,7 +21,7 @@ set_source_files_properties("${K}/tl/tl/tlTimer.cc" PROPERTIES COMPILE_DEFINITIO
 set_source_files_properties("${K}/buddies/src/bd/strmrun.cc" PROPERTIES COMPILE_DEFINITIONS _force_link_target=_strmrun_link_target)  # defined in a header, once a library: here all are one
 list(FILTER sources EXCLUDE REGEX "Qt\\.cc$|HttpStreamCurl|WebDAV|tlGit|tlFileSystemWatcher")
 file(GLOB_RECURSE plugins "${K}/plugins/streamers/*/db_plugin/*.cc" "${K}/plugins/tools/net_tracer/db_plugin/*.cc")
-list(FILTER plugins INCLUDE REGEX "/streamers/(common|gds2|oasis)/")  # the layouts a deck is given
+list(FILTER plugins INCLUDE REGEX "/streamers/(common|gds2|oasis|lefdef)/")  # the layouts a deck is given, and the routed ones of the digital flow
 file(GLOB stubs "${K}/pyastub/*.cc")
 if(RUBY_BUILD)
     file(GLOB ruby "${K}/rba/rba/*.cc")

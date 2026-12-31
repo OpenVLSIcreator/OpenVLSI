@@ -11,7 +11,7 @@ KEPT = "ant cts dbSta dpl drt dst est fin grt gpl gui ifp odb pad pdn ppl psm rc
 LEFT_OUT = "cgt cut dft exa mpl par ram rmp syn web wmk".split()  # what needs OR-Tools or ABC, a server, or is not on the way from a netlist to its layout (of web, what the others draw with stays)
 
 (copy / "src").mkdir(parents=True, exist_ok=True)
-sync = ["rsync", "-a", "--delete", "--exclude=test/", "--exclude=tests/", "--exclude=.git", "--exclude=CMakeLists.txt", *[f"--exclude={f}" for f in ("dbITerm.h", "dbBTerm.h", "dbModITerm.h", "dbCore.h", "mbff.cpp", "messages.cmake")], "--exclude=doc/", "--exclude=/sta/examples/"]
+sync = ["rsync", "-a", "--delete", "--exclude=test/", "--exclude=tests/", "--exclude=.git", "--exclude=CMakeLists.txt", *[f"--exclude={f}" for f in ("dbITerm.h", "dbBTerm.h", "dbModITerm.h", "dbCore.h", "mbff.cpp", "messages.cmake", "TritonRoute.cpp")], "--exclude=doc/", "--exclude=/sta/examples/"]
 subprocess.run([*sync, *[str(source / "src" / m) for m in KEPT], str(copy / "src")], check=True)
 for d in ("include", "etc", "third-party/gif-h", "third-party/lodepng"):
     (copy / d).mkdir(parents=True, exist_ok=True)
@@ -41,10 +41,12 @@ for m in LEFT_OUT:
         text = re.sub(rf"^  {members[m]}\s*= new {m}::[^;]*;\n", "", text, flags=re.M)
 text, n = re.subn(r"  if \(web_server_[^{]*\{[^}]*\}\n", "", text)
 write(copy / "src/OpenRoad.cc", text)
-for f in ("Tech.cc", "OpenRoad.i", "OpenRoad.tcl", "Metrics.tcl", "Exception.i"):
+write(copy / "src/Design.cc", (source / "src/Design.cc").read_text().replace('#include "wmk/Watermark.h"\n', ""))
+for f in ("Tech.cc", "Design.i", "options.i", "OpenRoad.i", "OpenRoad.tcl", "Metrics.tcl", "Exception.i"):
     write(copy / "src" / f, (source / "src" / f).read_text())
 web = copy / "src/web/CMakeLists.txt"
 write(web, web.read_text().split("swig_lib(")[0])  # gui_core alone
+(copy / "src/sta/doc").mkdir(exist_ok=True)  # where its build writes
 sta = copy / "src/sta/CMakeLists.txt"
 write(sta, sta.read_text().replace("if(ipo_supported)", "if(FALSE)"))  # one part joined at link time and the rest not is slow for nothing
 write(copy / "src/cmake/messages.cmake", "function(messages)\nendfunction()\n")  # its check of the messages' numbers, which writes into the source
@@ -63,6 +65,8 @@ edit("odb/src/db/dbITerm.h", ("class _dbITerm : public", "class alignas(8) _dbIT
 edit("odb/src/db/dbBTerm.h", ("class _dbBTerm : public", "class alignas(8) _dbBTerm : public"))
 edit("odb/src/db/dbModITerm.h", ("class _dbModITerm : public", "class alignas(8) _dbModITerm : public"))
 edit("odb/src/db/dbCore.h", ("  uint32_t page_addr_;\n  uint32_t alloc_cnt_;\n", "  uint32_t page_addr_;\n  uint32_t alloc_cnt_;\n  uint32_t filler_;\n"))
+# Its test that OpenMP gives it two threads: here there is one (stand-ins/omp.h)
+edit("drt/src/TritonRoute.cpp", ("omp_get_num_threads() != 2", "false"))
 write(copy / "src/gpl/src/mbff.cpp", (here / "stand-ins/mbff.cpp").read_text())
 write(copy / "src/CMakeLists.txt", (here / "src.cmake").read_text())
 write(copy / "CMakeLists.txt", (here / "CMakeLists.txt").read_text())

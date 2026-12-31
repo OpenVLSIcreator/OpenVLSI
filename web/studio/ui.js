@@ -14,6 +14,15 @@ export function el(tag, props = {}, ...children) {
   return e;
 }
 
+// What an element shows, put in place only when it differs: a click that begins on a button has to end on the same one
+export function renew(box, ...now) {
+  const next = box.cloneNode(false);
+  next.append(...now);
+  if (next.isEqualNode(box)) return false;
+  box.replaceChildren(...next.childNodes);
+  return true;
+}
+
 // The desktop's own icons, on a 24 x 24 grid (app/icons.cpp)
 const PATHS = {
   design: 'M4 12H10M10 7V17M13 6V18M13 8H20V3M13 16H20V21', symbol: 'M6 4L19 12L6 20ZM2 9H6M2 15H6M19 12H23', rtl: 'M8 7L3 12L8 17M16 7L21 12L16 17M14 5L10 19',

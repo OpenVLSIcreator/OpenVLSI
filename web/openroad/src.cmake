@@ -8,8 +8,8 @@ endforeach()
 set(OPENROAD_VERSION "browser")
 set(OPENROAD_GIT_DESCRIBE "browser")
 configure_file(${CMAKE_SOURCE_DIR}/include/ord/Version.hh.cmake ${CMAKE_BINARY_DIR}/include/ord/Version.hh)
-add_executable(openroad OpenRoad.cc Tech.cc ${DEPS_BESIDE}/main.cpp)
+add_executable(openroad OpenRoad.cc Tech.cc Design.cc ${DEPS_BESIDE}/main.cpp)
 target_include_directories(openroad PUBLIC ../include ${CMAKE_BINARY_DIR}/include)
-target_link_libraries(openroad ifp pad ord gpl dpl fin rsz ppl stt dbSta sta_swig OpenSTA odb odbtcl rcx cts grt tap drt dst psm ant upf utl pdn est gui gui_core ${TCL_LIBRARY} Boost::boost ZLIB::ZLIB ${CUDD_LIB})
-target_link_options(openroad PRIVATE -Os -pthread -fwasm-exceptions -sMODULARIZE=1 -sEXPORT_NAME=createOpenROAD -sENVIRONMENT=worker,node -sFORCE_FILESYSTEM=1 -lproxyfs.js -sEXPORTED_RUNTIME_METHODS=FS,PROXYFS,callMain
-    -sINVOKE_RUN=0 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=128MB -sSTACK_SIZE=16MB "SHELL:--embed-file ${TCL_SCRIPTS}@/tcl8.6")
+target_link_libraries(openroad ifp pad ord gpl dpl fin rsz ppl stt dbSta sta_swig OpenSTA odb odbtcl rcx cts grt tap drt dst psm ant upf utl pdn est gui gui_core ${TCL_LIBRARY} Boost::iostreams Boost::serialization Boost::thread ZLIB::ZLIB ${CUDD_LIB} ${DEPS}/lemon/lib/libemon.a)
+target_link_options(openroad PRIVATE -Os -pthread -fwasm-exceptions -sMODULARIZE=1 -sEXPORT_NAME=createOpenROAD -sENVIRONMENT=worker,node -sFORCE_FILESYSTEM=1 -lproxyfs.js -sEXPORTED_RUNTIME_METHODS=FS,PROXYFS,ENV,callMain
+    -sINVOKE_RUN=0 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=128MB -sSTACK_SIZE=16MB -Wl,--error-limit=0 "SHELL:--embed-file ${TCL_SCRIPTS}@/tcl8.6")

@@ -1,6 +1,6 @@
 // The desktop app's lessons beside the work (docs/lessons.md): the engine reads them, looks at the design and ticks what is done; this shows where one is.
 import { ask, call, look, on } from './core.js';
-import { el } from './ui.js';
+import { el, renew } from './ui.js';
 
 // Where this window does a thing by another name than the desktop's, which the lessons were written for. web/studio/check.mjs sees that nothing is left over
 export const HERE = [
@@ -120,7 +120,8 @@ export class Lessons {
         n.hints && el('details', {}, el('summary', {}, 'Hints'), el('ul', {}, n.hints.map((h) => el('li', {}, ...told(h, s.library, n.words))))), n.quiz && this.quiz(n.quiz),
         Object.keys(n.words ?? {}).length && more('Words', el('dl', { class: 'words' }, Object.entries(n.words).flatMap(([w, t]) => [el('dt', {}, w), el('dd', {}, t)])))].flat().filter(Boolean));
     }
-    this.box.replaceChildren(...out);
+    const doing = this.doing;
+    if (!renew(this.box, ...out)) this.doing = this.box.querySelector('.acts .primary') ?? doing;
   }
   quiz(q) {
     const said = el('p', { role: 'status' }), all = q.choices.map((c, k) => el('button', { class: 'choice', onclick: () => { said.textContent = `${k === q.answer ? 'Right.' : 'Not that one.'} ${k === q.answer ? q.explain : ''}`; all.forEach((b, i) => { b.className = `choice${i === k ? (k === q.answer ? ' pass' : ' fail') : ''}`; }); } }, c));
