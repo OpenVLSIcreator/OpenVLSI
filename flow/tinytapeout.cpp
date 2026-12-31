@@ -186,11 +186,13 @@ TtEnvironment detectTtEnvironment(const QString& projectDir, const QString& ttTo
     TtEnvironment env;
     env.dockerPath = findExe("docker");
     env.hasDocker = !env.dockerPath.isEmpty();
+#if QT_CONFIG(process)
     if (env.hasDocker && probeDockerDaemon) {
         QProcess p;
         p.start(env.dockerPath, {"info", "--format", "{{.ServerVersion}}"});
         env.dockerRunning = p.waitForFinished(3000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
     }
+#endif
     env.gitPath = findExe("git");
     env.hasGit = !env.gitPath.isEmpty();
     env.python3Path = findExe("python3");
@@ -379,6 +381,12 @@ TtRunResult runTtPipeline(const QString& projectDir, const QString& pdk, const Q
         return res;
     }
 
+#if !QT_CONFIG(process)
+    (void)timeoutMs;
+    res.ok = false;
+    res.summary = "Programs do not run in the browser: export the free GitHub Actions gds.yaml, or use the desktop app.";
+    return res;
+#else
     QString combined;
     for (const TtCommandSpec& cmd : res.commands) {
         if (cmd.step == "precheck" && !useDocker && !QFileInfo::exists(QDir(env.ttToolsDir).filePath("precheck/precheck.py"))) {
@@ -424,6 +432,7 @@ TtRunResult runTtPipeline(const QString& projectDir, const QString& pdk, const Q
     res.summary = res.ok ? QString("Tiny Tapeout pipeline passed for %1 (%2 checks parsed).").arg(res.info.topModule).arg(res.checks.size())
                          : QString("Tiny Tapeout precheck reported failures for %1.").arg(res.info.topModule);
     return res;
+#endif
 }
 
 }  // namespace flow

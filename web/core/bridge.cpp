@@ -1,0 +1,164 @@
+// The app's session for a page (web/core-worker.js): the desktop's commands, checks and results as calls that take and return JSON text, and what its
+// schematic and layout editors draw, from the same code (app/scene, layout/flatten).
+#include "app/scene.h"
+#include "app/session.h"
+#include "layout/flatten.h"
+
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+
+#include <emscripten/emscripten.h>
+
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <string>
+
+namespace {
+std::unique_ptr<app::Session> session;
+std::map<QString, app::Scene> scenes;       // "library/cell/view": what each open editor draws
+std::map<QString, layout::Flat> layouts;
+
+// Valid until the next call: the page copies it at once
+const char* reply(const QJsonObject& o) {
+    static std::string text;
+    text = QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString();
+    return text.c_str();
+}
+const char* failed(const QString& why) { return reply({{"ok", false}, {"error", why}}); }
+
+template <class F>
+const char* guarded(F f) {
+    if (!session) return failed("no workspace is open");
+    try {
+        return reply({{"ok", true}, {"value", f()}});
+    } catch (const std::exception& e) {
+        return failed(QString::fromStdString(e.what()));
+    }
+}
+
+QString keyOf(const char* lib, const char* cell, const char* view) { return QString::fromUtf8(lib) + "/" + cell + "/" + view; }
+
+QJsonObject drawn(const app::Display& g, size_t firstDot = 0) {  // flat lists: [x0, y0, x1, y1, role, ...], [x, y, half, role, ...]
+    QJsonArray segs, dots, texts;
+    for (const auto& s : g.segs) segs << s.a.x() << s.a.y() << s.b.x() << s.b.y() << (int)s.role;
+    for (size_t k = firstDot; k < g.dots.size(); ++k) dots << g.dots[k].at.x() << g.dots[k].at.y() << g.dots[k].half << (int)g.dots[k].role;
+    for (const auto& t : g.texts) texts << QJsonArray{t.at.x(), t.at.y(), t.text, t.justify, (int)t.role};
+    return {{"segs", segs}, {"dots", dots}, {"texts", texts}};
+}
+QJsonArray boxOf(const QRectF& b) { return {b.left(), b.top(), b.right(), b.bottom()}; }
+QJsonObject itemOf(const app::Item& i) {
+    QJsonObject o = drawn(i.geometry);
+    o["kind"] = i.kind, o["key"] = i.key, o["box"] = boxOf(i.box);
+    return o;
+}
+}  // namespace
+
+extern "C" {
+
+// Opens the workspace file, made when it is not there
+EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
+    namespace fs = std::filesystem;
+    try {
+        scenes.clear(), layouts.clear();
+        session.reset();
+        const fs::path at(file);
+        fs::create_directories(at.parent_path());
+        // where the session looks for the simulator; flow/subprocess_web.cpp runs the one in the module
+        std::ofstream(QCoreApplication::applicationDirPath().toStdString() + "/treespice") << "in the module\n";
+        session = std::make_unique<app::Session>(QString::fromStdString(at.string()));
+        return reply({{"ok", true}, {"value", true}});
+    } catch (const std::exception& e) {
+        return failed(QString::fromStdString(e.what()));
+    }
+}
+
+// Every command: [{name, description, params, readOnly}]
+EMSCRIPTEN_KEEPALIVE const char* ov_commands() {
+    return guarded([] {
+        QJsonArray all;
+        for (const cmd::Command* c : session->registry().commands()) all.append(QJsonObject{{"name", c->name}, {"description", c->description}, {"params", c->params}, {"readOnly", c->readOnly}});
+        return QJsonValue(all);
+    });
+}
+
+// Runs a command on a JSON object of arguments
+EMSCRIPTEN_KEEPALIVE const char* ov_call(const char* name, const char* args) {
+    if (!session) return failed("no workspace is open");
+    QJsonParseError bad;
+    const QJsonDocument doc = QJsonDocument::fromJson(args, &bad);
+    if (bad.error != QJsonParseError::NoError || !doc.isObject()) return failed("the arguments are not a JSON object: " + bad.errorString());
+    const cmd::Result r = session->call(QString::fromUtf8(name), doc.object());
+    return r.ok ? reply({{"ok", true}, {"value", r.value}}) : failed(r.error);
+}
+
+// What a schematic or symbol view draws, object by object: {type, bounds, items: [{kind, key, box, segs, dots, texts}], junctions}
+EMSCRIPTEN_KEEPALIVE const char* ov_scene(const char* lib, const char* cell, const char* view) {
+    return guarded([&] {
+        app::Scene& s = scenes[keyOf(lib, cell, view)];
+        if (const QString why = s.load(*session, lib, cell, view); !why.isEmpty()) throw std::runtime_error(why.toStdString());
+        QJsonArray items;
+        size_t dots = 0;
+        for (const auto& i : s.items()) items.append(itemOf(i)), dots += i.geometry.dots.size();
+        app::Display all;
+        s.draw(all, {});
+        return QJsonValue(QJsonObject{{"type", s.type()}, {"bounds", boxOf(s.bounds())}, {"items", items}, {"junctions", drawn(all, dots)["dots"]}});
+    });
+}
+
+// The object under a point within a tolerance (-1: none), and whether a wire ends there: {item, connects}
+EMSCRIPTEN_KEEPALIVE const char* ov_hit(const char* lib, const char* cell, const char* view, double x, double y, double tolerance) {
+    return guarded([&] {
+        const app::Scene& s = scenes[keyOf(lib, cell, view)];
+        return QJsonValue(QJsonObject{{"item", s.hit({x, y}, tolerance)}, {"connects", s.connects({x, y})}});
+    });
+}
+
+// A master's symbol as it would be placed: an item
+EMSCRIPTEN_KEEPALIVE const char* ov_placed(const char* lib, const char* cell, const char* view, double x, double y, const char* orient) {
+    return guarded([&] {
+        app::Scene s;
+        return QJsonValue(itemOf(s.placed(*session, lib, cell, view, {x, y}, orient, "")));
+    });
+}
+
+// A layout through its hierarchy, as the desktop's viewer tessellates it. Coordinates are floats about an origin; tri and line are addresses of
+// x, y pairs in the module's memory, good until this layout is asked for again: copy them. shapes: x0 y0 x1 y1, then layer and object as numbers
+EMSCRIPTEN_KEEPALIVE const char* ov_layout(const char* lib, const char* cell, const char* view, int levels) {
+    return guarded([&] {
+        layout::Flat& f = layouts[keyOf(lib, cell, view)];
+        f = layout::Hierarchy(session->workspace(), lib, cell, view).flatten(levels < 0 ? 1 << 30 : levels);
+        const auto at = [](const std::vector<float>& v) { return (double)reinterpret_cast<uintptr_t>(v.data()); };
+        QJsonArray layers, labels;
+        for (const auto& l : f.layers)
+            layers.append(QJsonObject{{"layer", l.key.first}, {"datatype", l.key.second}, {"shapes", (qint64)l.shapes}, {"tri", at(l.tri)}, {"triFloats", (qint64)l.tri.size()},
+                                      {"line", at(l.line)}, {"lineFloats", (qint64)l.line.size()}});
+        for (const auto& t : f.labels) labels.append(QJsonArray{t.x, t.y, (int)t.layer, QString::fromStdString(t.text)});
+        return QJsonValue(QJsonObject{{"origin", QJsonArray{f.originX, f.originY}}, {"box", f.box.empty() ? QJsonArray() : QJsonArray{f.box.x0, f.box.y0, f.box.x1, f.box.y1}},
+                                      {"layers", layers}, {"labels", labels}, {"shapes", (qint64)f.shapes.size()}, {"instances", (qint64)f.instances},
+                                      {"unit_m", layout::unitOf(session->workspace().library(lib), cell, view)}});
+    });
+}
+
+// The shapes under a point (database units), smallest first, up to 32: [{box, layer, datatype, object, cell}]
+EMSCRIPTEN_KEEPALIVE const char* ov_layout_hit(const char* lib, const char* cell, const char* view, double x, double y, double tolerance) {
+    return guarded([&] {
+        const layout::Flat& f = layouts[keyOf(lib, cell, view)];
+        const double px = x - f.originX, py = y - f.originY;
+        std::multimap<double, const layout::FlatShape*> under;
+        for (const auto& s : f.shapes)
+            if (px >= s.x0 - tolerance && px <= s.x1 + tolerance && py >= s.y0 - tolerance && py <= s.y1 + tolerance) under.emplace(double(s.x1 - s.x0) * (s.y1 - s.y0), &s);
+        QJsonArray out;
+        for (const auto& [area, s] : under) {
+            if (out.size() == 32) break;
+            const auto& key = f.layers[s->layer].key;
+            out.append(QJsonObject{{"box", QJsonArray{s->x0 + f.originX, s->y0 + f.originY, s->x1 + f.originX, s->y1 + f.originY}}, {"layer", key.first}, {"datatype", key.second},
+                                   {"object", (qint64)s->object}, {"cell", QString::fromStdString(f.masters[s->master])}});
+        }
+        return QJsonValue(out);
+    });
+}
+}

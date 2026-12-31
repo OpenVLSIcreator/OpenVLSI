@@ -1,0 +1,103 @@
+// A browser starts no processes. TreeSPICE is linked into the module and runs here as a call; any other tool is refused with what to do instead.
+#include "subprocess.h"
+
+#include <cstdio>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <mutex>
+
+#include <fcntl.h>
+#include <unistd.h>
+
+int treespice_main(int argc, char** argv);  // acutesim_engine/cli/engine_cli_main.cpp's main, renamed by web/core
+
+namespace acutesim::orchestration {
+
+namespace fs = std::filesystem;
+
+Subprocess::Subprocess(const std::string& command, const std::vector<std::string>& args) : command_(command), args_(args) {}
+void Subprocess::setWorkingDirectory(const std::string& path) { workDir_ = path; }
+void Subprocess::setEnvironment(const std::map<std::string, std::string>& env) { env_ = env; }
+void Subprocess::setTimeout(std::chrono::milliseconds timeout) { timeout_ = timeout; }
+void Subprocess::setCancelFlag(const std::atomic<bool>* cancel) { cancel_ = cancel; }
+SubprocessResult Subprocess::run() { return runWithStreaming(nullptr, nullptr); }
+
+namespace {
+// What goes to a descriptor while this stands goes to a file of its own; text() ends it
+class Caught {
+public:
+    Caught(int fd, std::string file) : fd_(fd), file_(std::move(file)), was_(dup(fd)) {
+        const int to = open(file_.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+        dup2(to, fd_);
+        close(to);
+    }
+    std::string text() {
+        dup2(was_, fd_);
+        close(was_);
+        std::ifstream in(file_, std::ios::binary);
+        const std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::error_code ignored;
+        fs::remove(file_, ignored);
+        return all;
+    }
+
+private:
+    int fd_;
+    std::string file_;
+    int was_;
+};
+
+void flushAll() {
+    std::cout.flush(), std::cerr.flush(), std::clog.flush();
+    std::fflush(nullptr);
+}
+}  // namespace
+
+SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCallback stderrCb) {
+    SubprocessResult r;
+    const std::string tool = fs::path(command_).filename().string();
+    if (tool != "treespice") {
+        r.exit_code = 127;
+        r.stderr_output = tool + " does not run in the browser: use the desktop app for this step\n";
+        if (stderrCb) stderrCb(r.stderr_output);
+        return r;
+    }
+    // ponytail: one simulation at a time, as the working directory and the output are the whole module's, and it cannot be stopped midway;
+    // a module of its own per simulation lifts all three
+    static std::mutex one;
+    const std::lock_guard<std::mutex> hold(one);
+    if (cancel_ && *cancel_) {
+        r.cancelled = true;
+        return r;
+    }
+    std::error_code ec;
+    const fs::path was = fs::current_path(ec);
+    if (!workDir_.empty()) fs::current_path(workDir_, ec);
+    std::vector<std::string> words{command_};
+    words.insert(words.end(), args_.begin(), args_.end());
+    std::vector<char*> argv;
+    for (auto& w : words) argv.push_back(w.data());
+    argv.push_back(nullptr);
+    fs::create_directories("/tmp", ec);
+    flushAll();
+    Caught out(1, "/tmp/.treespice.out"), err(2, "/tmp/.treespice.err");
+    std::string threw;
+    try {
+        r.exit_code = treespice_main((int)words.size(), argv.data());
+    } catch (const std::exception& e) {
+        r.exit_code = 1, threw = std::string(e.what()) + "\n";
+    }
+    flushAll();
+    r.stderr_output = err.text() + threw;
+    r.stdout_output = out.text();
+    fs::current_path(was, ec);
+    if (cancel_ && *cancel_) r.cancelled = true;
+    if (stdoutCb && !r.stdout_output.empty()) stdoutCb(r.stdout_output);
+    if (stderrCb && !r.stderr_output.empty()) stderrCb(r.stderr_output);
+    return r;
+}
+
+}  // namespace acutesim::orchestration

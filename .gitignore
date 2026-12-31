@@ -239,3 +239,4 @@ datasets/
 
 !web/*.html
 web/.vercel/
+build-web/

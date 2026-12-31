@@ -75,7 +75,7 @@ std::string formatTimestamp(const QJsonObject& rec) {
         }
         if (v.isDouble() && v.toDouble() > 0) {
             const qint64 secs = static_cast<qint64>(v.toDouble());
-            return ss(QDateTime::fromSecsSinceEpoch(secs, QTimeZone::utc()).toString(Qt::ISODate));
+            return ss(QDateTime::fromSecsSinceEpoch(secs, QTimeZone::UTC).toString(Qt::ISODate));
         }
     }
     return {};

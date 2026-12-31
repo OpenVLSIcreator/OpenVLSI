@@ -206,7 +206,9 @@ std::unique_ptr<Library> Library::create(const std::string& path, const std::str
     need(!std::filesystem::exists(path), "oadb: " + path + " already exists");
     sqlite3* db = openFile(path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
     try {
+#ifndef __EMSCRIPTEN__  // a page has one process, and keeps each library as one file
         execOn(db, "PRAGMA journal_mode=WAL");  // readers in other processes while one writes
+#endif
         execOn(db, std::string("BEGIN;") + kTables + kTables2 + kTables4 + "COMMIT;");
         Stmt s(db, "INSERT INTO meta(key, value) VALUES('schema', ?1), ('name', ?2)");
         s.bind(1, std::to_string(kSchema)).bind(2, name).step();

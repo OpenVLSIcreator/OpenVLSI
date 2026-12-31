@@ -35,11 +35,22 @@ if(OPENVLSI_GPU)
     FetchContent_MakeAvailable(dawn)
 endif()
 
+if(EMSCRIPTEN)  # shared memory for std::thread, and exceptions as the browser's own
+    add_compile_options(-pthread -fwasm-exceptions)
+    add_link_options(-pthread -fwasm-exceptions)
+endif()
 add_subdirectory(acutesim_engine)
 
-# Homebrew's full qt first: a machine with both qt and a newer qtbase otherwise mixes the two's plugins
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network ShaderTools Svg HINTS /opt/homebrew/opt/qt /usr/local/opt/qt)
-find_package(SQLite3 REQUIRED)
+if(EMSCRIPTEN)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Core)
+    add_library(SQLite::SQLite3 INTERFACE IMPORTED)
+    target_compile_options(SQLite::SQLite3 INTERFACE -sUSE_SQLITE3)  # emscripten's port of it
+    target_link_options(SQLite::SQLite3 INTERFACE -sUSE_SQLITE3)
+else()
+    # Homebrew's full qt first: a machine with both qt and a newer qtbase otherwise mixes the two's plugins
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network ShaderTools Svg HINTS /opt/homebrew/opt/qt /usr/local/opt/qt)
+    find_package(SQLite3 REQUIRED)
+endif()
 # ponytail: Qt 6.9.0's FindWrapOpenGL links AGL, which the macOS 26 SDK no longer has; drop it (delete this once Homebrew's
 # Qt no longer links it)
 if(TARGET WrapOpenGL::WrapOpenGL)
@@ -69,7 +80,11 @@ add_library(openvlsi_sch STATIC sch/schematic.cpp sch/stretch.cpp sch/probe_stor
 target_link_libraries(openvlsi_sch PUBLIC oadb)
 
 # ── Worker processes (a process group with a watchdog), and simulation: netlister, TreeSPICE runs, raw files ─────
-add_library(openvlsi_proc STATIC flow/subprocess.cpp)
+if(EMSCRIPTEN)
+    add_library(openvlsi_proc STATIC flow/subprocess_web.cpp)
+else()
+    add_library(openvlsi_proc STATIC flow/subprocess.cpp)
+endif()
 target_include_directories(openvlsi_proc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(openvlsi_sim STATIC sim/netlist.cpp sim/run.cpp sim/calc.cpp sim/meas_engine.cpp sim/osdi_manager.cpp sim/impedance_match.cpp sim/profiler.cpp flow/fst_ghw_meta.cpp sim/behind.cpp sim/ade.cpp sim/analyses.cpp sim/parts.cpp sim/op.cpp sim/hints.cpp sim/verifier.cpp sim/chip_deck.cpp sim/high_sigma.cpp sim/veriloga.cpp flow/vcd.cpp)
 target_link_libraries(openvlsi_sim PUBLIC openvlsi_sch openvlsi_proc Qt6::Core)
@@ -86,6 +101,20 @@ target_link_libraries(openvlsi_cmd PUBLIC oadb openvlsi_sch openvlsi_sim openvls
 # ── MCP server: the command registry over stdio JSON-RPC ─────────────────────────────────────────────────────────
 add_library(openvlsi_mcp STATIC mcp/server.cpp)
 target_link_libraries(openvlsi_mcp PUBLIC openvlsi_cmd)
+# ── Flow backends (Yosys / OpenROAD / KLayout drivers, report parsers) and the RV32I SoC ─────────────────────────
+add_library(openvlsi_flow STATIC flow/yosys_log_parser.cpp flow/openroad_report_parser.cpp
+            flow/klayout_report_parser.cpp flow/def_parser.cpp flow/rtl_flow.cpp flow/memory.cpp flow/crosstalk.cpp flow/dynamic.cpp flow/coverage.cpp flow/run_facts.cpp flow/rudy.cpp flow/mpw_precheck.cpp flow/tinytapeout.cpp flow/cdc_checker.cpp flow/liberty_export.cpp flow/formal_unbounded.cpp flow/uvm_runner.cpp flow/sta_pba.cpp)
+target_include_directories(openvlsi_flow PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(openvlsi_flow PUBLIC openvlsi_proc openvlsi_kit)  # the tools run as processes: nothing of the engine
+add_library(openvlsi_soc STATIC soc/rv32i.cpp soc/soc.cpp)
+target_include_directories(openvlsi_soc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(openvlsi_soc PUBLIC acutesim_engine)
+
+# ── In a browser: the same commands as one WebAssembly module (docs/web.md). No windows, no Tcl, no processes ─────
+if(EMSCRIPTEN)
+    add_subdirectory(web/core)
+    return()
+endif()
 add_executable(openvlsi-mcp mcp/main.cpp)
 target_link_libraries(openvlsi-mcp PRIVATE openvlsi_mcp Qt6::Network)
 # each executable that simulates finds treespice beside it, copied on every build: as the executable's POST_BUILD the
@@ -136,15 +165,6 @@ if(APPLE AND MACDEPLOYQT)
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/deploy_macos.sh ${MACDEPLOYQT} ${CMAKE_BINARY_DIR}/deploy/OpenVLSI.app
         DEPENDS OpenVLSI openvlsi-mcp VERBATIM)
 endif()
-
-# ── Flow backends (Yosys / OpenROAD / KLayout drivers, report parsers) and the RV32I SoC ─────────────────────────
-add_library(openvlsi_flow STATIC flow/yosys_log_parser.cpp flow/openroad_report_parser.cpp
-            flow/klayout_report_parser.cpp flow/def_parser.cpp flow/rtl_flow.cpp flow/memory.cpp flow/crosstalk.cpp flow/dynamic.cpp flow/coverage.cpp flow/run_facts.cpp flow/rudy.cpp flow/mpw_precheck.cpp flow/tinytapeout.cpp flow/cdc_checker.cpp flow/liberty_export.cpp flow/formal_unbounded.cpp flow/uvm_runner.cpp flow/sta_pba.cpp)
-target_include_directories(openvlsi_flow PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(openvlsi_flow PUBLIC openvlsi_proc openvlsi_kit)  # the tools run as processes: nothing of the engine
-add_library(openvlsi_soc STATIC soc/rv32i.cpp soc/soc.cpp)
-target_include_directories(openvlsi_soc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(openvlsi_soc PUBLIC acutesim_engine)
 
 # ── Tests ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 enable_testing()
