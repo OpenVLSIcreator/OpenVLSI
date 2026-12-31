@@ -12,7 +12,10 @@
 #include <QSettings>
 
 #include <emscripten/emscripten.h>
+#include <unistd.h>
 
+#include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -69,6 +72,11 @@ QJsonObject itemOf(const app::Item& i) {
 
 extern "C" {
 
+// A run's record names the process that builds it, and one that is gone was interrupted: each start of the engine is a process of its own
+static const pid_t self = 2 + (pid_t)(emscripten_random() * 1e9f);
+pid_t getpid() { return self; }
+int kill(pid_t of, int) { return of == self ? 0 : (errno = ESRCH, -1); }
+
 // Threads come from a pool made as the page loads (web/core/CMakeLists.txt): what asks how many cores there are, to start that many, gets what the pool can give
 int emscripten_num_logical_cores() { return 4; }
 
@@ -99,6 +107,9 @@ EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
         setenv("KLAYOUT_CMD", "/tools/klayout", 1);  // these are there once the page has them (flow/subprocess_web.cpp)
         setenv("IVERILOG_EXE", "/tools/iverilog", 1);
         setenv("VVP_EXE", "/tools/vvp", 1);
+        setenv("MAKE_EXE", "/tools/gmake", 1);  // (web/openroad/flow.js)
+        setenv("YOSYS_EXE", "/tools/yosys", 1);
+        setenv("OPENROAD_EXE", "/tools/openroad", 1);
         // how far each lesson has gone is a file of the project's
         QCoreApplication::setOrganizationName("OpenVLSI");
         QSettings::setDefaultFormat(QSettings::IniFormat);

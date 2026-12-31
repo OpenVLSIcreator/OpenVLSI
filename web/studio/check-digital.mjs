@@ -25,6 +25,14 @@ await run(async () => {
   check(/blinky\.v:10: .*syntax/i.test(line) && there.includes('+ + ;'), `a mistake is named, and a click goes to it: ${line}`);
   await edit('count + + ; 8', 'count + 8'); await on(button('Check')); await until(`/Nothing wrong|No error/.test(studio.shell.active.said.textContent)`, 'it to be right again'); check(true, `mended: ${await said()}`);
 
+  // A chip of it: Yosys, OpenROAD and KLayout in the page, from the dialog to the layout on the screen
+  await js(`studio.shell.source('/work/rtl/blinky/blinky.v'); true`); await on(button('Build a chip')); await until(`!!document.querySelector('dialog[open] select')`, 'the form');
+  let started = Date.now(); await on(`document.querySelector('dialog[open] .primary')`); await until(`!!studio.shell.active.verdict?.textContent || /✗/.test(studio.shell.active.said?.textContent)`, 'the chip', 120);
+  const built = await js(`(() => { const v = studio.shell.active; return v.verdict ? [v.verdict.textContent, [...v.element.querySelectorAll('tbody tr')].slice(0, 8).map((r) => r.textContent).join(' | ')] : [v.said.textContent + ' ' + [...document.querySelectorAll('#log div')].slice(-4).map((x) => x.textContent.slice(0, 300)).join(' ')]; })()`);
+  check(/^Clean/.test(built[0]), `Verilog to a chip, ${Math.round((Date.now() - started) / 1000)} s with the tools' download: ${built}`);
+  await on(button('Open the layout')); await until(`studio.shell.active?.data?.shapes > 100`, 'its layout', 60);
+  check(true, `and its layout is on the screen: ${await js(`studio.shell.active.data.shapes`)} shapes`);
+
   // A testbench that never ends by itself, and Stop
   await js(`(async () => { await studio.ask('write', { path: '/work/rtl/blinky/tb_blinky.v', bytes: new TextEncoder().encode('module tb; reg c = 0; always #1 c = ~c; endmodule\\n') }); })()`);
   await js(`window.long = studio.call('test_run', { name: 'long', testbench: ['/work/rtl/blinky/tb_blinky.v'], top: 'tb', level: 'rtl', verilog: ['/work/rtl/blinky/blinky.v'], time_limit_ns: 1e9 }).then((r) => JSON.stringify(r), (e) => e.message); true`);

@@ -1,6 +1,7 @@
 // A digital design's source, saved by the engine, and synthesized by Yosys in a worker of its own.
 import { call, look } from './core.js';
 import { forFpga } from './fpga.js';
+import { build } from './chip.js';
 import { test, TestView } from './test.js';
 import { el } from './ui.js';
 
@@ -21,7 +22,7 @@ export class RtlView {
     } });
     this.said = el('span', { class: 'said', role: 'status' });
     this.out = el('div', { class: 'log', hidden: true });
-    this.element = el('div', { class: 'editor' }, el('div', { class: 'toolbar' }, el('button', { onclick: () => this.save() }, 'Save', el('kbd', {}, '⌘S')), el('button', { onclick: () => this.check() }, 'Check'), el('button', { class: 'primary', onclick: () => this.test() }, 'Run the testbench'), el('button', { onclick: () => this.synthesize() }, 'Synthesize'), el('button', { onclick: async () => { await this.save(); forFpga(this).catch((e) => { this.said.textContent = `✗ ${e.message}`; }); } }, 'Build for an FPGA…'), ''), this.text, this.out, el('div', { class: 'foot' }, this.said));
+    this.element = el('div', { class: 'editor' }, el('div', { class: 'toolbar' }, el('button', { onclick: () => this.save() }, 'Save', el('kbd', {}, '⌘S')), el('button', { onclick: () => this.check() }, 'Check'), el('button', { class: 'primary', onclick: () => this.test() }, 'Run the testbench'), el('button', { onclick: () => this.synthesize() }, 'Synthesize'), el('button', { onclick: async () => { const d = await this.design(); await this.save(); build(d, this); } }, 'Build a chip…'), el('button', { onclick: async () => { await this.save(); forFpga(this).catch((e) => { this.said.textContent = `✗ ${e.message}`; }); } }, 'Build for an FPGA…'), ''), this.text, this.out, el('div', { class: 'foot' }, this.said));
     this.ready = look('rtl_read', { file }).then((t) => { this.text.value = t; }, (e) => { this.said.textContent = e.message; });
   }
   close() {}

@@ -1,12 +1,13 @@
 // node web/openroad/check.mjs <a desktop run's folder> <OpenROAD-flow-scripts>/flow: a design the desktop took to a layout (implementation/<design>/run.N), taken
 // there again from its Verilog by the browser's programs. Up to the floorplan the netlist and the databases have to be the same; from the first placement on each finds its own way (its
 // solver is of another version, build.sh), so there the layout has to be whole, routed and to meet its clock.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const need = createRequire(import.meta.url), here = path.dirname(new URL(import.meta.url).pathname), engine = path.join(here, '../engine'), [run, flow] = process.argv.slice(2).map((p) => path.resolve(p));
-const { toolOn, makeOn } = need(path.join(here, 'flow.js')), program = async (f) => ({ create: need(path.join(engine, `${f}.js`)), module: await WebAssembly.compile(readFileSync(path.join(engine, `${f}.wasm`))) });
+const { toolOn, makeOn } = need(path.join(here, 'flow.js')), program = async (f) => ({ create: need(path.join(engine, `${f}.js`)), module: await WebAssembly.compile(existsSync(path.join(engine, `${f}.wasm`)) ? readFileSync(path.join(engine, `${f}.wasm`)) : gunzipSync(readFileSync(path.join(engine, `${f}.wasm.gz`)))) });
 let bad = 0;
 const check = (ok, what) => { console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${what}`); if (!ok) ++bad; };
 const only = (d) => readdirSync(d).find((f) => !f.startsWith('.')), platform = only(path.join(run, 'results')), design = only(path.join(run, 'results', platform)), tail = `${platform}/${design}/base`;

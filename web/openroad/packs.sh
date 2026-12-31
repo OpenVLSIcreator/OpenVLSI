@@ -9,7 +9,7 @@ rm -f "$packs/flow.zip"; (cd "$ORFS/flow" && find scripts platforms/common -type
 for kit in ihp-sg13g2 sky130hd; do
   t=$(mktemp -d); mkdir -p "$t/flow"
   # (a link among them is the file it leads to)
-  (cd "$ORFS/flow/platforms/$kit" && find -L . -type f ! -path './drc/*' ! -path './lvs/*' ! -path './gds/*' ! -name 'RM_IHPSG13*' ! -name '*_io_*' ! -name '*_io.*' ! -name '*.lyp' ! -name '*.md' ! -name '*.py' ! -name '*_1p35V*' ! -name '*_1p65V*' ! -name '*_1p50V*' | tar cLf - -T -) | tar xf - -C "$t/flow"
+  (cd "$ORFS/flow/platforms/$kit" && find -L . -type f ! -path './drc/*' ! -path './lvs/*' ! -path './gds/*' ! -name 'RM_IHPSG13*' ! -name '*_io_*' ! -name '*_io.*' ! -name '*.md' ! -name '*.py' ! -name '*_1p35V*' ! -name '*_1p65V*' ! -name '*_1p50V*' | tar cLf - -T -) | tar xf - -C "$t/flow"
   mkdir -p "$t/flow/gds"; cp -L "$ORFS/flow/platforms/$kit"/gds/*stdcell*.gds "$ORFS/flow/platforms/$kit"/gds/sky130_fd_sc_hd.gds "$t/flow/gds" 2>/dev/null || true
   rm -f "$packs/$kit-flow.zip"; (cd "$t" && zip -q -9 -X -r "$packs/$kit-flow.zip" flow); rm -r "$t"
 done

@@ -48,6 +48,23 @@ node web/icarus/check.mjs $ICARUS_DIR/ivtest/ivltests    # its own tests, some 3
 
 Every one of those says the same in both, word for word, but for the size of a computer word (32 bits here), which one of them prints. The routed netlist with its layout's delays, Verilator and coverage stay with the desktop app.
 
+## From Verilog to a chip
+
+**Build a chip** beside a design's source takes it from Verilog to a layout in IHP SG13G2 or SkyWater 130: Yosys and OpenROAD by OpenROAD-flow-scripts' own scripts, then the foundry's design rules and the comparison of layout and netlist in KLayout. Each stage shows its cells, area, slack and power; **Open the layout** shows the result. A counter takes half a minute. The tools are about 25 MB to fetch, once.
+
+```bash
+OPENROAD_DIR=... YOSYS_DIR=... (and the libraries web/openroad/build.sh names) sh web/openroad/build.sh   # half an hour, once
+ORFS=/path/to/OpenROAD-flow-scripts sh web/openroad/packs.sh
+node web/openroad/check.mjs <a desktop run>/implementation/<design>/run.N <OpenROAD-flow-scripts>/flow
+```
+
+| Part | What it is |
+|---|---|
+| `web/openroad/flow.js` | What OpenROAD-flow-scripts' make files do: the settings from their `config.mk`, the steps in order. Also what their scripts ask of the system |
+| `web/openroad/` | The build of Yosys (with ABC and Tcl) and OpenROAD from their own sources, and stand-ins for what a page has no library of |
+
+The third command compares a run with the desktop's: the netlist and the databases up to the floorplan are the same byte for byte. From placement on the two differ a little (the browser's OpenROAD is built with a newer Eigen), and both route clean. OpenROAD runs on one thread here, so large designs take much longer than on a desktop. Memories and pads of a process, clustering of flip-flops, and macro placement are the desktop app's.
+
 ## Verilog on an FPGA
 
 **Build for an FPGA** beside a design's source asks for a board and its pins, already filled in where a port's name says what it is, and gives the clock it reaches, what it uses, where every cell lies with the slowest path through them, and the bitstream to load. Boards: iCEBreaker, iCEstick, the iCE40-HX8K breakout, TinyFPGA BX and ULX3S; another is a line in `web/studio/fpga.js`. The tools are Yosys, nextpnr and the chips' packers as [YoWASP](https://yowasp.org) builds them, fetched from a CDN the first time, at named versions.

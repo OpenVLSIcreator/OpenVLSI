@@ -1,6 +1,6 @@
 // Owns the engine (openvlsi_core.wasm) and the project. The project is the folder /work in the module's memory; each change is written through to the
 // browser's private storage (OPFS), so nothing leaves this computer and a reload finds it again.
-/* global importScripts, createOpenVLSI, createKLayout, icarusOn */
+/* global importScripts, createOpenVLSI, createKLayout, createOpenROAD, createYosys, icarusOn, toolOn, makeOn */
 const WORK = '/work', FILE = `${WORK}/openvlsi.libs`, KEPT = 'openvlsi-project';
 let m = null, folder = null, kept = new Map(), saving = null, again = false;
 
@@ -115,6 +115,27 @@ function fetchIcarus() {
     postMessage({ event: 'fetched', what: 'Icarus Verilog' });
   })().catch((e) => { icarus = null; throw new Error(`Icarus Verilog did not load: ${e.message ?? e}`); });
 }
+// ---- From Verilog to a layout (web/openroad): Yosys and OpenROAD, by OpenROAD-flow-scripts' own scripts, and what stands in for the make that starts them.
+// Fetched with the first run, and with it the process's cells.
+const FLOW = /^(flow_(run|continue|stage|eco|explore|slacks|clock_tree|heat_map|inspect|modules|stage_layout|cell_alternatives|floorplan)|timing_analyze|power_analyze)$/, cells = new Map();
+let flow = null;
+const unpack = async (name, to) => { const { unzip } = await import('/studio/zip.js'), r = await fetch(`/engine/packs/${name}.zip`); if (!r.ok) throw new Error(`${name} did not load (${r.status})`); for (const [f, bytes] of Object.entries(await unzip(await r.arrayBuffer()))) if (!f.endsWith('/')) put(to(f), bytes); };
+function fetchFlow(kit) {
+  if (PACKS.includes(kit) && !cells.has(kit)) { cells.set(kit, unpack(`${kit}-flow`, (f) => `/flow/platforms/${kit}/${f.replace(/^flow\//, '')}`)); cells.get(kit).catch(() => cells.delete(kit)); }
+  flow ??= (async () => {
+    postMessage({ event: 'fetching', what: 'Yosys and OpenROAD, which build chips (about 25 MB, once)' });
+    importScripts('/engine/openroad/flow.js', '/engine/openroad/openroad.js', '/engine/openroad/yosys.js');
+    const get = async (f) => { const r = await fetch(`/engine/openroad/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; };
+    const program = async (name) => WebAssembly.compile(await new Response((await get(`${name}.wasm.gz`)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    const [openroad, yosys, merge] = await Promise.all([program('openroad'), program('yosys'), get('merge.rb').then((r) => r.text()), unpack('flow', (f) => `/flow/${f}`), fetchKlayout()]);
+    put('/tools/merge.rb', new TextEncoder().encode(merge)); put('/flow/Makefile', new Uint8Array());
+    const tools = { openroad: toolOn(m.FS, 'openroad', { create: createOpenROAD, module: openroad }), yosys: toolOn(m.FS, 'yosys', { create: createYosys, module: yosys }), klayout: m.tools.klayout };
+    Object.assign(m.tools, tools, { gmake: makeOn(m.FS, tools, (what) => postMessage({ event: 'flow', what })) });
+    for (const n of ['openroad', 'yosys', 'gmake']) { m.FS.writeFile(`/tools/${n}`, 'in the page\n'); m.FS.chmod(`/tools/${n}`, 0o755); }
+    postMessage({ event: 'fetched', what: 'Yosys and OpenROAD' });
+  })().catch((e) => { flow = null; throw new Error(`the tools that build chips did not load: ${e.message ?? e}`); });
+  return Promise.all([flow, cells.get(kit), pack(kit)]);
+}
 // A run of KLayout is an instance of its own, started and gone within this call: -rd name=value sets what the script -r reads as $name
 function runKlayout(program, args, dir) {
   const words = ['/run.rb'];
@@ -123,7 +144,7 @@ function runKlayout(program, args, dir) {
   if (script.endsWith('.py')) return { code: 1, said: 'KLayout runs Ruby here, and this script is Python\n' };
   const print = (l) => { said += `${l}\n`; }, k = { print, printErr: print, instantiateWasm(imports, done) { const i = new WebAssembly.Instance(program, imports); done(i, program); return i.exports; } };
   createKLayout(k);
-  for (const at of ['/work', '/flow']) if (m.FS.analyzePath(at).exists) { k.FS.mkdirTree(at); k.FS.mount(k.PROXYFS, { root: at, fs: m.FS }, at); }
+  for (const at of ['/work', '/flow', '/tools']) if (m.FS.analyzePath(at).exists) { k.FS.mkdirTree(at); k.FS.mount(k.PROXYFS, { root: at, fs: m.FS }, at); }
   if (dir) k.FS.chdir(dir);
   try { return { code: k.callMain([...words, '-v', `deck=${script}`]) ?? 0, said }; } catch (e) { return { code: 1, said: `${said}${e?.stack ?? e}\n` }; }
 }
@@ -171,7 +192,8 @@ const asks = {
     if (checks || (name === 'lesson_start' && lessonChecks)) await Promise.all([ready, fetchKlayout()]);
     else if (!reads.has(name)) await ready;
     if (ICARUS.has(name)) await fetchIcarus();
-    if (!reads.has(name) || checks || name === 'test_run') while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
+    if (FLOW.test(name)) await fetchFlow(args.platform ?? (args.run && text('ov_call', 'flow_status', JSON.stringify({ run: args.run })).value?.platform));
+    if (!reads.has(name) || checks || name === 'test_run' || FLOW.test(name)) while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
     const r = text('ov_call', name, JSON.stringify(args ?? {}));
     if (!r.ok) throw new Error(r.error);
     return r.value;

@@ -153,7 +153,18 @@ export class LayoutView {
     g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, s.w, s.h);
     const [ox, oy] = this.data?.origin ?? [0, 0];
     g.font = '11px ui-monospace, Menlo, Consolas, monospace'; g.fillStyle = color('canvas-ink');
-    if ((this.data?.labels.length ?? 0) < 4000) for (const [x, y, layer, t] of this.data?.labels ?? []) { const px = s.px(x + ox), py = s.py(y + oy); if (px > -50 && px < s.w && py > 0 && py < s.h + 12) g.fillText(t, px + 3, py - 3); }
+    // A label that would lie over one already written is left out: a chip's cells name their supplies hundreds of times. The longest lists are the nested cells', so the last come first
+    const taken = new Set();
+    if ((this.data?.labels.length ?? 0) < 20000) for (let k = (this.data?.labels.length ?? 0) - 1; k >= 0; --k) {
+      const [x, y, , t] = this.data.labels[k], px = s.px(x + ox), py = s.py(y + oy);
+      if (px < -50 || px > s.w || py < 0 || py > s.h + 12) continue;
+      const row = Math.floor(py / 13), from = Math.floor(px / 24), to = Math.floor((px + 3 + 6.5 * t.length) / 24);
+      let free = true;
+      for (let c = from; c <= to && free; ++c) free = !taken.has(`${c},${row}`);
+      if (!free) continue;
+      for (let c = from; c <= to; ++c) taken.add(`${c},${row}`);
+      g.fillText(t, px + 3, py - 3);
+    }
     const box = ([x0, y0, x1, y1], how, dash = []) => { g.strokeStyle = how; g.lineWidth = 2; g.setLineDash(dash); g.strokeRect(s.px(x0), s.py(y1), (x1 - x0) * s.scale, (y1 - y0) * s.scale); g.setLineDash([]); };
     g.save(); g.fillStyle = color('mark0'); g.globalAlpha = 0.55;
     for (const [x0, y0, x1, y1] of this.lit) g.fillRect(s.px(x0), s.py(y1), Math.max(1, (x1 - x0) * s.scale), Math.max(1, (y1 - y0) * s.scale));
