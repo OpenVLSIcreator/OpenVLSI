@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenVLSI Studio</title>
+  <meta name="description" content="Chip design in the browser: schematics, SPICE simulation and layout on OpenVLSI's own C++ engine, compiled to WebAssembly. Designs stay on your computer.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="/studio/studio.css">
+</head>
+<body>
+  <header>
+    <a href="/" class="mark" aria-label="OpenVLSI home"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M6 6H18V18H6ZM9 3V6M15 3V6M9 18V21M15 18V21M3 9H6M3 15H6M18 9H21M18 15H21"/></svg>OpenVLSI</a>
+    <button id="project">Project</button>
+    <span id="kept" role="status"></span>
+    <button id="find">Find a command <kbd>⌘K</kbd></button>
+  </header>
+  <nav id="rail" aria-label="Stages"></nav>
+  <aside aria-label="Project"><input id="filter" placeholder="Filter cells" aria-label="Filter cells" autocomplete="off" spellcheck="false"><div id="nav"></div></aside>
+  <main>
+    <div id="tabs" role="tablist" aria-label="Open views"></div>
+    <div id="tools"><div id="start"></div><div id="loading"><p>Starting the engine…</p></div></div>
+  </main>
+  <aside id="panel" aria-label="Properties" hidden></aside>
+  <section id="below" aria-label="Commands" hidden><div id="log"></div><div class="line"><input id="run" placeholder='command {json}, as cell_list {"library": "mychip"}' aria-label="Run a command" autocomplete="off" spellcheck="false"><span id="count"></span></div></section>
+  <noscript>OpenVLSI Studio needs JavaScript.</noscript>
+  <script type="module" src="/studio/main.js"></script>
+</body>
+</html>

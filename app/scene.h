@@ -47,6 +47,7 @@ public:
     QString type() const { return view_["type"].toString(); }  // schematic or symbol
     const QJsonObject& view() const { return view_; }          // the view_get result
     const std::vector<Item>& items() const { return items_; }
+    const std::vector<QPointF>& pins() const { return pinPoints_; }  // where a wire can end on a part
     QRectF bounds() const;
     int find(const QString& kind, const QString& key) const;  // the item's index, or -1
 

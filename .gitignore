@@ -240,3 +240,4 @@ datasets/
 !web/*.html
 web/.vercel/
 build-web/
+web/engine/

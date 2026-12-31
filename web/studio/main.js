@@ -1,0 +1,227 @@
+// The window: the project on the left, tools in tabs, what is selected on the right, every command below.
+import { ask, call, commands, look, on, start, tell } from './core.js';
+import { LayoutView } from './layout.js';
+import { RtlView } from './rtl.js';
+import { SchematicView } from './schematic.js';
+import { SimulateView } from './simulate.js';
+import { commandDialog, dialog, el, fields, icon, menu, save, titled } from './ui.js';
+import { unzip, zip } from './zip.js';
+
+const $ = (id) => document.getElementById(id);
+const TYPES = { schematic: 'design', symbol: 'symbol', layout: 'layout', maestro: 'maestro', wave: 'wave', rtl: 'rtl' };
+
+class Shell {
+  tabs = []; active = null; stage = 'design'; folded = new Set(JSON.parse(localStorage.getItem('studio.folded') ?? '["analogLib"]'));
+
+  // ---- Tabs
+  show(view, type, title, key = {}) {
+    const tab = { view, type, title, key: JSON.stringify(key) === '{}' ? `${type}:${title}:${Date.now()}` : JSON.stringify(key) };
+    this.tabs.push(tab);
+    $('tools').append(view.element);
+    this.pick(tab);
+    return view;
+  }
+  open(where, type) {
+    const key = JSON.stringify(where), had = this.tabs.find((t) => t.key === key);
+    if (had) return this.pick(had), had.view;
+    const Made = { schematic: SchematicView, symbol: SchematicView, layout: LayoutView, maestro: SimulateView }[type];
+    if (!Made) { this.say(`${titled(type)} views open in the desktop app`); return null; }
+    return this.show(new Made(where, this), type, `${where.cell} ${where.view}`, where);
+  }
+  pick(tab) {
+    this.active = tab?.view ?? null;
+    for (const t of this.tabs) t.view.element.hidden = t !== tab;
+    $('start').hidden = !!tab;
+    this.drawTabs();
+    this.panel(null);
+    tab?.view.shown?.();
+    document.title = tab ? `${tab.title} · OpenVLSI` : 'OpenVLSI Studio';
+  }
+  shut(tab) {
+    if (tab.view.dirty && !confirm(`${tab.title} has changes that are not saved. Close it?`)) return;
+    tab.view.close?.(); tab.view.element.remove();
+    const k = this.tabs.indexOf(tab);
+    this.tabs.splice(k, 1);
+    this.pick(tab.view === this.active || !this.active ? this.tabs[Math.min(k, this.tabs.length - 1)] : this.tabs.find((t) => t.view === this.active));
+  }
+  drawTabs() {
+    $('tabs').replaceChildren(el('button', { role: 'tab', 'aria-selected': String(!this.active), onclick: () => this.pick(null) }, 'Start'),
+      ...this.tabs.map((t) => el('div', { class: 'tab', 'aria-selected': String(t.view === this.active) }, el('button', { role: 'tab', 'aria-selected': String(t.view === this.active), onclick: () => this.pick(t) }, icon(TYPES[t.type]), t.title), el('button', { class: 'quiet', 'aria-label': `Close ${t.title}`, onclick: () => this.shut(t) }, '×'))));
+  }
+
+  // ---- Properties, on the right
+  panel(title, body) { $('panel').hidden = !title; if (title) $('panel').replaceChildren(el('h2', {}, title), body ?? ''); }
+  panelFocus() { $('panel').querySelector('input:not([readonly])')?.focus(); }
+  say(t) { $('kept').textContent = t; }
+
+  // ---- The project, on the left
+  async navigator() {
+    const nav = $('nav'), filter = $('filter').value.trim().toLowerCase();
+    for (const b of document.querySelectorAll('#rail button[data-stage]')) b.setAttribute('aria-pressed', String(b.dataset.stage === this.stage));
+    if (this.stage === 'rtl') {
+      const all = await look('rtl_design_list'), out = [el('button', { class: 'make', onclick: () => this.newRtl() }, icon('plus'), 'New design')];
+      for (const d of all) out.push(el('div', { class: 'group' }, d.design ?? d), ...[...(d.verilog ?? []), ...(d.testbenches ?? [])].map((f) => el('button', { class: 'row', onclick: () => this.source(f, d.top) }, icon('rtl'), f.split('/').pop())));
+      return nav.replaceChildren(...out);
+    }
+    if (this.stage === 'files') {
+      const all = await ask('list');
+      return nav.replaceChildren(...all.map((f) => el('button', { class: 'row', title: 'Download', onclick: async () => save(f.path.split('/').pop(), new Blob([await ask('read', { path: f.path })])) }, icon('view'), f.path.slice(6), el('small', {}, f.size > 1e6 ? `${(f.size / 1e6).toFixed(1)} MB` : `${Math.ceil(f.size / 1e3)} kB`))));
+    }
+    const libraries = await look('workspace_libraries'), out = [el('button', { class: 'make', onclick: () => this.newLibrary() }, icon('plus'), 'New library')];
+    for (const library of libraries) {
+      const cells = Object.entries(await look('library_views', { library })).filter(([c]) => !filter || c.toLowerCase().includes(filter) || library.toLowerCase().includes(filter));
+      if (filter && !cells.length) continue;
+      const open = filter || !this.folded.has(library);
+      out.push(el('button', { class: 'row library', 'aria-expanded': String(!!open), onclick: () => this.fold(library), oncontextmenu: (e) => { e.preventDefault(); this.libraryMenu(e, library); } }, icon('library'), library, el('small', {}, String(cells.length))));
+      if (!open) continue;
+      for (const [cell, views] of cells) {
+        out.push(el('div', { class: 'row cell', oncontextmenu: (e) => { e.preventDefault(); this.cellMenu(e, library, cell, views); } }, icon('cell'), el('span', {}, cell),
+          el('span', { class: 'views' }, views.map((v) => el('button', { title: `Open ${cell} ${v.view}`, 'aria-label': `Open ${cell} ${v.view}`, onclick: () => this.open({ library, cell, view: v.view }, v.type) }, icon(TYPES[v.type] ?? 'view')))), el('button', { class: 'quiet', 'aria-label': `More for ${cell}`, onclick: (e) => this.cellMenu(e, library, cell, views) }, '⋯')));
+      }
+      if (!cells.length) out.push(el('button', { class: 'row cell hint', onclick: () => this.newCell(library) }, 'New cell…'));
+    }
+    nav.replaceChildren(...out);
+  }
+  fold(library) { this.folded.has(library) ? this.folded.delete(library) : this.folded.add(library); localStorage.setItem('studio.folded', JSON.stringify([...this.folded])); this.navigator(); }
+  libraryMenu(e, library) { menu(e.clientX, e.clientY, [{ text: 'New cell…', run: () => this.newCell(library) }, { text: 'Import GDS…', run: () => this.importGds(library) }, '-', { text: 'Take out of the project', run: () => call('library_undefine', { library }).catch((x) => this.say(x.message)) }]); }
+  cellMenu(e, library, cell, views) {
+    const has = (t) => views.some((v) => v.type === t), make = (type) => async () => { try { const view = await call('view_create', { library, cell, type }); this.open({ library, cell, view: typeof view === 'string' ? view : type }, type); } catch (x) { this.say(x.message); } };
+    menu(e.clientX, e.clientY, [...views.map((v) => ({ text: `Open ${v.view}`, run: () => this.open({ library, cell, view: v.view }, v.type) })), '-', ...[['schematic', 'New schematic'], ['layout', 'New layout'], ['maestro', 'New simulation']].filter(([t]) => !has(t)).map(([t, text]) => ({ text, run: make(t) })), '-',
+      { text: 'Copy…', run: () => commandDialog('cell_copy', { library, cell }) }, { text: 'Rename…', run: () => commandDialog('cell_rename', { library, cell }) }, { text: 'Delete…', run: () => dialog({ title: `Delete ${cell}?`, ok: 'Delete', body: el('p', {}, 'Its schematic, layout and other views go with it. Undo in the library brings it back.'), act: () => call('cell_delete', { library, cell }) }) }]);
+  }
+
+  // ---- Making things
+  newLibrary() {
+    const name = el('input', { value: 'mychip', spellcheck: false }), kit = el('select', {}, el('option', { value: '' }, 'None: ideal parts only'));
+    look('kit_list').then((ks) => kit.append(...ks.filter((k) => k.for.includes('layout')).map((k) => el('option', { value: k.name }, k.title))));
+    dialog({ title: 'New library', ok: 'Create', body: el('div', { class: 'fields' }, el('div', { class: 'field' }, el('label', {}, 'Name'), name), el('div', { class: 'field' }, el('label', {}, 'Process'), kit, el('small', {}, 'Its layers, rules and devices. The kits here are open ones.'))), act: async () => {
+      const library = name.value.trim();
+      await call('analog_lib_install');
+      let process;
+      if (kit.value) { const k = await call('kit_install', { kit: kit.value }); process = k.library; }
+      await call('library_create', { library, ...(process && { process }) });
+      this.newCell(library);
+    } });
+  }
+  newCell(library) {
+    const cell = el('input', { spellcheck: false, placeholder: 'amp' });
+    dialog({ title: `New cell in ${library}`, ok: 'Create', body: el('div', { class: 'fields' }, el('div', { class: 'field' }, el('label', {}, 'Name'), cell)), act: async () => { const c = cell.value.trim(); await call('cell_create', { library, cell: c }); const v = await call('view_create', { library, cell: c, type: 'schematic' }); this.open({ library, cell: c, view: typeof v === 'string' ? v : 'schematic' }, 'schematic'); } });
+  }
+  async offerParts() { await call('analog_lib_install'); this.active?.askInstance?.(); }
+  async newRtl() { const f = el('input', { spellcheck: false, placeholder: 'counter' }); dialog({ title: 'New digital design', ok: 'Create', body: el('div', { class: 'fields' }, el('div', { class: 'field' }, el('label', {}, 'Name'), f, el('small', {}, 'It starts as a small working counter with a testbench.'))), act: async () => { const d = await call('rtl_design_new', { design: f.value.trim() }); this.source(d.verilog[0], d.top); } }); }
+  source(file, top) { const had = this.tabs.find((t) => t.key === JSON.stringify({ file })); had ? this.pick(had) : this.show(new RtlView(file, top, this), 'rtl', file.split('/').pop(), { file }); }
+  async simulate({ library, cell }) {
+    const views = (await look('library_views', { library }))[cell] ?? [];
+    let v = views.find((x) => x.type === 'maestro')?.view;
+    if (!v) { const made = await call('view_create', { library, cell, type: 'maestro' }); v = typeof made === 'string' ? made : 'maestro'; }
+    this.open({ library, cell, view: v }, 'maestro');
+  }
+  async importGds(library) {
+    const f = await pickFile('.gds,.gds2,.gdsii');
+    if (!f) return;
+    try { const path = await ask('write', { path: `/work/${f.name.replace(/[^\w.-]/g, '_')}`, bytes: new Uint8Array(await f.arrayBuffer()) }); const r = await call('layout_import_gds', { library, file: path }); this.say(`${r.cells?.length ?? r.cells} cells read from ${f.name}`); if (r.top?.[0] ?? r.tops?.[0]) this.open({ library, cell: (r.top ?? r.tops)[0], view: 'layout' }, 'layout'); } catch (e) { dialog({ title: 'That file was not read', body: el('p', {}, e.message) }); }
+  }
+  async starter(id) {
+    this.say('Making the project…');
+    try { const r = await call('starter_open', { starter: id, simulate: true }); this.say(''); const [library, cell, view] = (r.open_view ?? '').split('/'); if (view) { this.open({ library, cell, view }, view.includes('layout') ? 'layout' : 'schematic'); } else { this.stage = 'rtl'; this.navigator(); if (r.rtl) this.source(r.rtl, r.design); } } catch (e) { this.say(e.message); }
+  }
+
+  // ---- The project as a file
+  async exportProject() { const out = {}; for (const f of await ask('list')) out[f.path.slice(6)] = await ask('read', { path: f.path }); save('openvlsi-project.zip', zip(out)); }
+  async importProject() {
+    const f = await pickFile('.zip');
+    if (!f) return;
+    dialog({ title: `Open ${f.name}?`, ok: 'Open it', body: el('p', {}, 'It takes the place of the project here now. Export that first if you want to keep it.'), act: async () => { await ask('replace', { entries: await unzip(await f.arrayBuffer()) }); for (const t of [...this.tabs]) { t.view.close?.(); t.view.element.remove(); } this.tabs = []; this.pick(null); this.navigator(); this.recent(); } });
+  }
+
+  // ---- Any command
+  palette() {
+    const find = el('input', { placeholder: 'Find a command or a cell', 'aria-label': 'Find a command or a cell', autocomplete: 'off' }), list = el('div', { class: 'choices', role: 'listbox' });
+    const all = [{ name: 'New library', run: () => this.newLibrary() }, { name: 'New digital design', run: () => this.newRtl() }, { name: 'Export the project', run: () => this.exportProject() }, { name: 'Open a project file', run: () => this.importProject() }, { name: 'Keyboard shortcuts', run: keys },
+      ...cellsKnown.map((c) => ({ name: `${c.cell} ${c.view}`, about: c.library, run: () => this.open(c, c.type) })), ...[...commands.values()].map((c) => ({ name: c.name, about: c.description, run: () => this.command(c.name) }))];
+    let shown = [], k = 0;
+    const show = () => {
+      const w = find.value.trim().toLowerCase().split(/[\s_]+/).filter(Boolean);
+      shown = all.map((a) => { const n = a.name.toLowerCase(), t = `${n} ${(a.about ?? '').toLowerCase()}`; return [a, w.every((x) => t.includes(x)) ? w.reduce((s, x) => s + (n.startsWith(x) ? 3 : n.includes(x) ? 2 : 0), 0) : -1]; }).filter(([, s]) => s >= 0).sort((a, b) => b[1] - a[1]).slice(0, 60).map(([a]) => a);
+      k = Math.max(0, Math.min(k, shown.length - 1));
+      list.replaceChildren(...shown.map((a, n) => el('button', { type: 'button', role: 'option', 'aria-selected': String(n === k), onclick: () => { d.close(); a.run(); } }, a.name, a.about && el('small', {}, a.about))));
+      list.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+    };
+    const d = el('dialog', { class: 'palette', 'aria-label': 'Find a command' }, find, list);
+    find.addEventListener('input', () => { k = 0; show(); });
+    find.addEventListener('keydown', (e) => { const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (by) { e.preventDefault(); k += by; show(); } if (e.key === 'Enter' && shown[k]) { e.preventDefault(); d.close(); shown[k].run(); } });
+    d.addEventListener('close', () => { d.remove(); tell('closed'); }); d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+    document.body.append(d); d.showModal(); show();
+  }
+  command(name) {
+    const c = commands.get(name), here = this.active?.where ?? {}, given = Object.fromEntries(Object.keys(c.params.properties ?? {}).filter((p) => here[p]).map((p) => [p, here[p]])), f = fields(c.params, given), out = el('pre', { class: 'log', hidden: true });
+    dialog({ title: titled(name), ok: 'Run', wide: true, body: el('div', {}, el('p', { class: 'about' }, c.description), f.box, out), act: async () => { const v = await call(name, f.read()); out.hidden = false; out.textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); return false; } });
+  }
+
+  async recent() {
+    const all = await look('starter_list'), mine = cellsKnown.filter((c) => c.type !== 'symbol' && !/^(analogLib|sg13g2|sky130)$/.test(c.library)).slice(0, 12);
+    $('start').replaceChildren(el('div', { class: 'welcome' }, el('h1', {}, 'OpenVLSI Studio'), el('p', {}, 'Draw, simulate and lay out a circuit. The engine is the desktop app\'s own, running in this browser; your designs stay on this computer.'),
+      el('div', { class: 'cols' },
+        el('section', {}, el('h2', {}, 'Start'), el('button', { class: 'link', onclick: () => this.newLibrary() }, 'New library'), el('button', { class: 'link', onclick: () => this.newRtl() }, 'New digital design'), el('button', { class: 'link', onclick: () => this.importProject() }, 'Open a project file'), el('button', { class: 'link', onclick: () => this.palette() }, 'Find a command'),
+          mine.length ? el('h2', {}, 'In this project') : null, mine.map((c) => el('button', { class: 'link', onclick: () => this.open(c, c.type) }, `${c.cell} ${c.view}`, el('small', {}, c.library)))),
+        el('section', {}, el('h2', {}, 'Examples, made and simulated here'), all.map((s) => el('button', { class: 'example', onclick: () => this.starter(s.id) }, el('b', {}, s.title), el('span', {}, s.summary)))))));
+  }
+}
+
+const pickFile = (accept) => new Promise((yes) => { const i = el('input', { type: 'file', accept, onchange: () => yes(i.files[0]) }); i.addEventListener('cancel', () => yes(null)); i.click(); });
+let cellsKnown = [];
+async function learnCells() {
+  const out = [];
+  for (const library of await look('workspace_libraries')) for (const [cell, views] of Object.entries(await look('library_views', { library }))) for (const v of views) if (['schematic', 'symbol', 'layout', 'maestro'].includes(v.type)) out.push({ library, cell, view: v.view, type: v.type });
+  cellsKnown = out;
+}
+function keys() {
+  const rows = [['Anywhere', '⌘K', 'Find a command'], ['Drawing', 'F', 'Fit'], ['', '[ ]', 'Zoom out, in; or the wheel'], ['', 'Arrows, middle button', 'Move the view'], ['', 'U, Shift+U', 'Undo, redo'], ['', 'Del', 'Delete'], ['Schematic', 'I', 'Place a part'], ['', 'W', 'Wire'], ['', 'L', 'Name a wire'], ['', 'P', 'Pin'], ['', 'R, Shift+R', 'Rotate, flip'], ['', 'M', 'Move'], ['', 'Q', 'Properties'], ['', 'X', 'Check'], ['', 'Shift+E', 'Open what a part places'], ['', 'S', 'Simulate'], ['Layout', 'R', 'Rectangle'], ['', 'K', 'Ruler'], ['', 'G', 'Start from the schematic'], ['', 'W', 'Route every net'], ['', 'N', 'Show what is not joined']];
+  dialog({ title: 'Keyboard shortcuts', body: el('table', { class: 'keys' }, el('tbody', {}, rows.map((r) => el('tr', {}, el('th', {}, r[0]), el('td', {}, el('kbd', {}, r[1])), el('td', {}, r[2]))))) });
+}
+
+const shell = new Shell();
+window.studio = { shell, call, look, ask };  // for tests, and for whoever likes a console
+
+$('rail').append(...[['design', 'design', 'Design'], ['rtl', 'rtl', 'Digital'], ['files', 'files', 'Files']].map(([s, i, t]) => el('button', { 'data-stage': s, title: t, 'aria-label': t, onclick: () => { shell.stage = s; $('filter').hidden = s !== 'design'; shell.navigator(); } }, icon(i), el('span', {}, t))),
+  el('button', { title: 'Commands', 'aria-label': 'Commands', class: 'low', onclick: () => { $('below').hidden = !$('below').hidden; } }, icon('console'), el('span', {}, 'Commands')));
+$('filter').addEventListener('input', () => shell.navigator());
+$('find').addEventListener('click', () => shell.palette());
+$('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'Keyboard shortcuts', run: keys }]); });
+addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) shell.palette(); } });
+// The drawing in front has the keys again once a dialog is done
+on('closed', () => setTimeout(() => { if (!document.querySelector('dialog[open]')) shell.active?.surface?.canvas.focus(); }));
+addEventListener('beforeunload', (e) => { if (shell.tabs.some((t) => t.view.dirty)) e.preventDefault(); });
+
+// The command window: what was run, and a line to run more
+const log = (line, kind = '') => { const l = $('log'); l.append(el('div', { class: kind }, line)); while (l.childElementCount > 400) l.firstChild.remove(); l.scrollTop = l.scrollHeight; };
+on('called', ({ name, args, value, error }) => { log(`${name} ${JSON.stringify(args)}`, 'ran'); log(error ? `✗ ${error}` : `→ ${JSON.stringify(value)?.slice(0, 400)}`, error ? 'fail' : 'gave'); });
+on('log', ({ line }) => log(line, 'gave'));
+on('saving', () => shell.say('Saving…'));
+on('saved', () => shell.say('Saved in this browser'));
+on('not-saved', ({ why }) => shell.say(`Not saved: ${why}. Export the project to keep it`));
+on('broken', ({ why }) => { $('loading').replaceChildren(el('p', {}, `The engine did not start: ${why}`)); });
+$('run').addEventListener('keydown', async (e) => {
+  if (e.key !== 'Enter' || !e.target.value.trim()) return;
+  const [, name, args] = e.target.value.trim().match(/^(\S+)\s*(.*)$/s);
+  try { const a = args ? JSON.parse(args) : {}; if (!commands.has(name)) throw new Error(`no command is called ${name}`); await call(name, a); e.target.value = ''; } catch (x) { if (!commands.has(name) || x instanceof SyntaxError) log(`✗ ${x.message}`, 'fail'); }
+});
+
+let waiting = null;
+on('changed', () => { clearTimeout(waiting); waiting = setTimeout(async () => { await learnCells(); shell.navigator(); shell.recent(); }, 60); });
+
+let step = 'starting';
+on('step', ({ what }) => { step = what; if ($('loading')) $('loading').firstChild.textContent = `${titled(what)}…`; });
+const slow = setTimeout(() => $('loading')?.append(el('p', {}, `This is taking longer than it should (${step}). `, el('button', { class: 'primary', onclick: () => location.reload() }, 'Reload'))), 15000);
+try {
+  if (!crossOriginIsolated) throw new Error('this page has to be served with its isolation headers (web/serve.mjs, or Vercel)');
+  const storage = await start();
+  clearTimeout(slow);
+  $('loading').remove();
+  $('count').textContent = `${commands.size} commands`;
+  await learnCells();
+  await shell.navigator();
+  await shell.recent();
+  shell.drawTabs();
+  shell.say({ kept: cellsKnown.length ? 'Your project, as you left it' : '', 'other-tab': 'Open in another tab too: what you do here is not kept', none: 'This browser keeps no files here (a private window?): export the project to keep it' }[storage]);
+} catch (e) { $('loading')?.replaceChildren(el('p', {}, `The engine did not start: ${e.message}`)); }

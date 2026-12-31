@@ -10,6 +10,7 @@
 
 #include <emscripten/emscripten.h>
 
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -59,12 +60,19 @@ QJsonObject itemOf(const app::Item& i) {
 
 extern "C" {
 
+// Threads come from a pool made as the page loads (web/core/CMakeLists.txt): what asks how many cores there are, to start that many, gets what the pool can give
+int emscripten_num_logical_cores() { return 4; }
+
 // Opens the workspace file, made when it is not there
 EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
     namespace fs = std::filesystem;
     try {
         scenes.clear(), layouts.clear();
         session.reset();
+        // no application object lives here, which Qt remarks on each time a path beside the program is asked for
+        qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& said) {
+            if (!said.startsWith("QCoreApplication::applicationDirPath")) std::fprintf(stderr, "%s\n", said.toUtf8().constData());
+        });
         const fs::path at(file);
         fs::create_directories(at.parent_path());
         // where the session looks for the simulator; flow/subprocess_web.cpp runs the one in the module
@@ -95,7 +103,7 @@ EMSCRIPTEN_KEEPALIVE const char* ov_call(const char* name, const char* args) {
     return r.ok ? reply({{"ok", true}, {"value", r.value}}) : failed(r.error);
 }
 
-// What a schematic or symbol view draws, object by object: {type, bounds, items: [{kind, key, box, segs, dots, texts}], junctions}
+// What a schematic or symbol view draws, object by object: {type, bounds, items: [{kind, key, box, segs, dots, texts}], junctions, pins}
 EMSCRIPTEN_KEEPALIVE const char* ov_scene(const char* lib, const char* cell, const char* view) {
     return guarded([&] {
         app::Scene& s = scenes[keyOf(lib, cell, view)];
@@ -105,7 +113,9 @@ EMSCRIPTEN_KEEPALIVE const char* ov_scene(const char* lib, const char* cell, con
         for (const auto& i : s.items()) items.append(itemOf(i)), dots += i.geometry.dots.size();
         app::Display all;
         s.draw(all, {});
-        return QJsonValue(QJsonObject{{"type", s.type()}, {"bounds", boxOf(s.bounds())}, {"items", items}, {"junctions", drawn(all, dots)["dots"]}});
+        QJsonArray pins;
+        for (const QPointF p : s.pins()) pins << p.x() << p.y();
+        return QJsonValue(QJsonObject{{"type", s.type()}, {"pins", pins}, {"bounds", boxOf(s.bounds())}, {"items", items}, {"junctions", drawn(all, dots)["dots"]}});
     });
 }
 

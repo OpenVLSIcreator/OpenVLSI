@@ -1,0 +1,189 @@
+// The layout viewer and editor. The triangles come from the desktop's own flattener (layout/flatten) and go straight to the graphics card, a buffer a layer,
+// so a chip of a million shapes pans as a cell does. Edits are the desktop's layout commands.
+import { ask, call, look, on } from './core.js';
+import { Surface, color } from './canvas.js';
+import { commandDialog, dialog, el, menu, save } from './ui.js';
+
+const VERT = `#version 300 es
+in vec2 p; uniform vec2 at, zoom; void main() { gl_Position = vec4((p - at) * zoom, 0., 1.); }`;
+const FRAG = `#version 300 es
+precision mediump float; uniform vec4 paint; out vec4 o; void main() { o = vec4(paint.rgb * paint.a, paint.a); }`;
+const rgb = (hex) => { const n = parseInt((hex || '#888888').slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
+
+export class LayoutView {
+  constructor(where, shell) {
+    this.where = where; this.shell = shell; this.data = null; this.layers = []; this.off = new Set(); this.layer = 0; this.tool = 'select'; this.found = null; this.points = []; this.at = [0, 0]; this.lines = [];
+    this.surface = new Surface({ draw: (s, r) => this.draw(s, r) });
+    this.over = el('canvas', { class: 'over' });
+    this.surface.box.append(this.over);
+    this.status = el('span', { class: 'said', role: 'status' });
+    const b = (text, key, run) => el('button', { title: `${text} (${key})`, onclick: () => { run(); this.surface.canvas.focus(); } }, text, el('kbd', {}, key));
+    this.bar = el('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Layout tools' }, b('Rectangle', 'R', () => this.use('rect')), b('Ruler', 'K', () => this.use('ruler')), b('Delete', 'Del', () => this.remove()), b('Undo', 'U', () => this.undo()), b('Redo', 'Shift+U', () => this.undo('edit_redo')), el('i'),
+      b('From schematic', 'G', () => this.generate()), b('Route', 'W', () => this.do('layout_route', {}, (v) => `Routed ${v.routed?.length ?? 0} nets${v.failed?.length ? `, ${v.failed.length} not` : ''}`)), b('Unrouted', 'N', () => this.connect()), el('i'), b('Fit', 'F', () => this.fit()), b('Export GDS', 'E', () => this.export()));
+    this.palette = el('div', { class: 'layers', 'aria-label': 'Layers' });
+    this.element = el('div', { class: 'editor' }, this.bar, el('div', { class: 'split' }, this.surface.box, this.palette), el('div', { class: 'foot' }, this.status, this.coords = el('span', { class: 'coords' })));
+    this.stop = on('changed', (e) => { if (!e.args?.library || e.args.library === this.where.library || true) this.load(); });
+    this.listen();
+    this.ready = this.load(true);
+  }
+  close() { this.stop(); this.gl?.getExtension('WEBGL_lose_context')?.loseContext(); }
+  shown() { this.surface.redraw(); this.surface.canvas.focus(); this.shell.panel(null); }
+  say(t) { this.status.textContent = t; }
+
+  async load(first) {
+    try {
+      const [data, table] = await Promise.all([ask('layout', this.where), look('layout_layers', { library: this.where.library }).catch(() => [])]);
+      this.data = data;
+      const known = new Map(table.map((l) => [`${l.layer}/${l.datatype}`, l]));
+      const used = new Map(data.layers.map((l) => [`${l.layer}/${l.datatype}`, l]));
+      this.layers = [...new Set([...table.map((l) => `${l.layer}/${l.datatype}`), ...used.keys()])].map((key, n) => ({ key, ...(known.get(key) ?? { layer: +key.split('/')[0], datatype: +key.split('/')[1], name: key, color: `hsl(${(n * 47) % 360} 60% 55%)` }), ...used.get(key) }));
+      if (first) for (const l of this.layers) if (l.visible === false) this.off.add(l.key);
+      this.upload();
+      if (first) { this.layer = Math.max(0, this.layers.findIndex((l) => l.shapes && /met1|metal1/i.test(l.name))); this.fit(); }
+      this.say(`${data.shapes.toLocaleString()} shapes, ${data.instances.toLocaleString()} instances${data.box.length ? `, ${this.um(data.box[2] - data.box[0])} by ${this.um(data.box[3] - data.box[1])} µm` : ''}`);
+    } catch (e) { this.say(`✗ ${e.message}`); }
+    this.list();
+    this.surface.redraw();
+  }
+  um(dbu) { return Number((dbu * (this.data?.unit_m || 1e-9) * 1e6).toFixed(3)); }
+  fit() { const b = this.data?.box; this.surface.fit(b?.length ? b : [-2000, -2000, 2000, 2000]); }
+
+  list() {
+    this.palette.replaceChildren(...this.layers.filter((l) => l.name).map((l) => {
+      const n = this.layers.indexOf(l);
+      return el('div', { class: `layer${n === this.layer ? ' on' : ''}${l.shapes ? '' : ' bare'}` },
+        el('input', { type: 'checkbox', checked: !this.off.has(l.key), 'aria-label': `Show ${l.name}`, onchange: (e) => { e.target.checked ? this.off.delete(l.key) : this.off.add(l.key); this.surface.redraw(); } }),
+        el('button', { onclick: () => { this.layer = n; this.list(); } }, el('i', { style: `background:${l.color}` }), l.name, el('small', {}, l.key)));
+    }));
+  }
+
+  // ---- The graphics card's part
+  upload() {
+    const gl = this.gl ??= this.surface.canvas.getContext('webgl2', { antialias: true, alpha: false, premultipliedAlpha: true });
+    if (!gl) return this.say('This browser has no WebGL 2, which layouts are drawn with');
+    if (!this.program) {
+      const make = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+      this.program = gl.createProgram();
+      gl.attachShader(this.program, make(gl.VERTEX_SHADER, VERT)); gl.attachShader(this.program, make(gl.FRAGMENT_SHADER, FRAG));
+      gl.linkProgram(this.program);
+      this.u = Object.fromEntries(['at', 'zoom', 'paint'].map((n) => [n, gl.getUniformLocation(this.program, n)]));
+      this.buffers = [];
+    }
+    for (const b of this.buffers) gl.deleteBuffer(b);
+    this.buffers = [];
+    for (const l of this.layers) for (const k of ['tri', 'line']) {
+      if (!l[k]?.length) continue;
+      const b = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, l[k], gl.STATIC_DRAW);
+      this.buffers.push(b);
+      l[`${k}Count`] = l[k].length / 2; l[`${k}Buffer`] = b; l[k] = null;  // the card has it now
+    }
+  }
+  draw(s, r) {
+    const gl = this.gl;
+    if (gl && this.program) {
+      gl.viewport(0, 0, s.canvas.width, s.canvas.height);
+      gl.clearColor(...rgb(color('canvas')), 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(this.program); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      const [ox, oy] = this.data?.origin ?? [0, 0];
+      gl.uniform2f(this.u.at, s.x - ox, s.y - oy); gl.uniform2f(this.u.zoom, 2 * s.scale / s.w, 2 * s.scale / s.h);
+      const p = gl.getAttribLocation(this.program, 'p');
+      gl.enableVertexAttribArray(p);
+      for (const l of this.layers) {
+        if (this.off.has(l.key)) continue;
+        const c = this.paintOf(l);
+        for (const [k, mode, a] of [['tri', gl.TRIANGLES, 0.32], ['line', gl.LINES, 0.95]]) {
+          if (!l[`${k}Buffer`] || (k === 'tri' && /bound|outline/i.test(l.name))) continue;  // a cell's outline is one
+          gl.bindBuffer(gl.ARRAY_BUFFER, l[`${k}Buffer`]); gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
+          gl.uniform4f(this.u.paint, ...c, a); gl.drawArrays(mode, 0, l[`${k}Count`]);
+        }
+      }
+    }
+    this.drawOver(s, r);
+  }
+  paintOf(l) {
+    if (l.color?.startsWith('#')) return rgb(l.color);
+    const e = el('i', { style: `color:${l.color}` }); document.body.append(e);
+    const c = getComputedStyle(e).color.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255); e.remove();
+    l.color = `#${c.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
+    return c;
+  }
+  drawOver(s, r) {  // names, what is selected, what is being drawn: over the picture
+    const c = this.over, g = c.getContext('2d');
+    if (c.width !== s.canvas.width || c.height !== s.canvas.height) { c.width = s.canvas.width; c.height = s.canvas.height; }
+    g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, s.w, s.h);
+    const [ox, oy] = this.data?.origin ?? [0, 0];
+    g.font = '11px ui-monospace, Menlo, Consolas, monospace'; g.fillStyle = color('canvas-ink');
+    if ((this.data?.labels.length ?? 0) < 4000) for (const [x, y, layer, t] of this.data?.labels ?? []) { const px = s.px(x + ox), py = s.py(y + oy); if (px > -50 && px < s.w && py > 0 && py < s.h + 12) g.fillText(t, px + 3, py - 3); }
+    const box = ([x0, y0, x1, y1], how, dash = []) => { g.strokeStyle = how; g.lineWidth = 2; g.setLineDash(dash); g.strokeRect(s.px(x0), s.py(y1), (x1 - x0) * s.scale, (y1 - y0) * s.scale); g.setLineDash([]); };
+    if (this.found) box(this.found.box, color('via'));
+    g.strokeStyle = color('warn'); g.lineWidth = 1.25; g.beginPath();
+    for (const [a, b] of this.lines) { g.moveTo(s.px(a[0]), s.py(a[1])); g.lineTo(s.px(b[0]), s.py(b[1])); }
+    g.stroke();
+    if (this.points.length) {
+      const a = this.points[0], b = this.points[1] ?? this.at;
+      if (this.tool === 'rect') box([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], this.layers[this.layer]?.color ?? color('via'), [5, 3]);
+      else {
+        g.strokeStyle = color('preview'); g.lineWidth = 1.5; g.beginPath(); g.moveTo(s.px(a[0]), s.py(a[1])); g.lineTo(s.px(b[0]), s.py(b[1])); g.stroke();
+        g.fillStyle = color('preview'); g.fillText(`${this.um(Math.hypot(b[0] - a[0], b[1] - a[1]))} µm  (${this.um(Math.abs(b[0] - a[0]))}, ${this.um(Math.abs(b[1] - a[1]))})`, s.px(b[0]) + 10, s.py(b[1]) - 8);
+      }
+    }
+    // a scale bar of a round length
+    const unit = (this.data?.unit_m || 1e-9) * 1e6, wide = 110 / s.scale * unit, e = 10 ** Math.floor(Math.log10(wide)), len = [5, 2, 1].find((k) => k * e <= wide) * e, w = len / unit * s.scale;
+    g.fillStyle = color('canvas-ink'); g.fillRect(14, s.h - 16, w, 2); g.fillText(`${Number(len.toPrecision(3))} µm`, 14, s.h - 22);
+    if (this.data && !this.data.shapes) { g.fillStyle = color('muted'); g.font = '13px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('Nothing drawn. Pick a layer and press R, or G to start from the schematic.', s.w / 2, s.h / 2); g.textAlign = 'left'; }
+  }
+
+  // ---- Tools
+  use(t) { this.tool = t; this.points = []; this.say({ select: '', rect: `Rectangle on ${this.layers[this.layer]?.name ?? 'no layer'}: two corners`, ruler: 'Ruler: from, then to' }[t]); this.surface.canvas.style.cursor = t === 'select' ? 'default' : 'crosshair'; this.surface.redraw(); }
+  async do(name, args, said) {
+    const { library, cell, view } = this.where;
+    this.say('Working…');
+    try { const v = await call(name, { library, cell, view, ...args }); this.say(said ? said(v) : ''); return v ?? true; } catch (e) { this.say(`✗ ${e.message}`); }
+  }
+  undo(which = 'edit_undo') { return call(which, { library: this.where.library }).then((v) => this.say(typeof v === 'string' ? v : ''), (e) => this.say(e.message)); }
+  async remove() {
+    if (!this.found) return this.say('Select something to delete');
+    const id = this.found.object, what = id < 0 ? { instances: [-id] } : { shapes: [id] };
+    this.found = null;
+    await this.do('layout_objects_delete', what);
+  }
+  async connect() {
+    const v = await this.do('layout_connectivity', {}, (x) => { const open = x.nets.filter((n) => n.flightLines.length).length; return open || x.shorts.length ? `${open} nets not joined yet${x.shorts.length ? `, ${x.shorts.length} shorted` : ''}` : 'Every net is joined'; });
+    this.lines = (v?.nets ?? []).flatMap((n) => n.flightLines.map(([x0, y0, x1, y1]) => [[x0, y0], [x1, y1]]));
+    this.surface.redraw();
+  }
+  generate() { return this.do('layout_generate', { view: this.where.view }, (v) => `${v.devices} devices placed; Route joins them`).then(() => this.fit()); }
+  async export() {
+    const file = `/work/${this.where.cell}.gds`;
+    if (await this.do('layout_export_gds', { file }, (n) => `${n} structures written`)) save(`${this.where.cell}.gds`, new Blob([await ask('read', { path: file })]));
+  }
+  listen() {
+    const c = this.surface.canvas, grid = 5, snap = (v) => Math.round(v / grid) * grid;
+    c.addEventListener('pointermove', (e) => { const p = this.surface.world(e); this.at = [snap(p[0]), snap(p[1])]; this.coords.textContent = `${this.um(this.at[0])}, ${this.um(this.at[1])} µm`; if (this.points.length) this.surface.redraw(); });
+    c.addEventListener('pointerdown', async (e) => {
+      if (e.button !== 0 || e.altKey) return;
+      const p = this.surface.world(e), s = [snap(p[0]), snap(p[1])];
+      if (this.tool === 'select') {
+        const hits = (await ask('layoutHit', { ...this.where, x: p[0], y: p[1], tolerance: 3 / this.surface.scale })).filter((h) => !this.off.has(`${h.layer}/${h.datatype}`));
+        const same = this.found && hits.findIndex((h) => h.object === this.found.object && h.layer === this.found.layer && h.datatype === this.found.datatype && `${h.box}` === `${this.found.box}`);
+        this.found = hits.length ? hits[same >= 0 ? (same + 1) % hits.length : 0] : null;  // the same place again: the next one under it
+        const f = this.found, name = f && (this.layers.find((l) => l.layer === f.layer && l.datatype === f.datatype)?.name ?? `${f.layer}/${f.datatype}`);
+        this.shell.panel(f ? name : null, f && el('dl', {}, ...[['Layer', `${name} ${f.layer}/${f.datatype}`], ['Width', `${this.um(f.box[2] - f.box[0])} µm`], ['Height', `${this.um(f.box[3] - f.box[1])} µm`], ['Left', `${this.um(f.box[0])} µm`], ['Bottom', `${this.um(f.box[1])} µm`], ['In', f.cell]].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, String(v))])));
+        return this.surface.redraw();
+      }
+      if (this.points.length === 2) this.points = [];
+      this.points.push(s);
+      if (this.tool === 'rect' && this.points.length === 2) { const l = this.layers[this.layer], points = this.points; this.points = []; if (points[0][0] !== points[1][0] && points[0][1] !== points[1][1]) await this.do('layout_shape_add', { layer: l.name && l.name !== l.key ? l.name : l.key, kind: 'rect', points }); }
+      this.surface.redraw();
+    });
+    c.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ text: 'Delete', key: 'Del', off: !this.found, run: () => this.remove() }, { text: 'Rectangle', key: 'R', run: () => this.use('rect') }, { text: 'Ruler', key: 'K', run: () => this.use('ruler') }, '-', { text: 'Place a device…', run: () => commandDialog('layout_device', { library: this.where.library }, { title: 'Device', done: (master) => this.do('layout_instance_add', { master, at: this.at }) }) }, { text: 'Fit', key: 'F', run: () => this.fit() }]); });
+    c.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(e.shiftKey ? 'edit_redo' : 'edit_undo'); } return; }
+      const k = (e.shiftKey ? 'Shift+' : '') + (e.key.length === 1 ? e.key.toUpperCase() : e.key), pan = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+      const run = { Escape: () => { this.use('select'); this.lines = []; }, Delete: () => this.remove(), Backspace: () => this.remove(), U: () => this.undo(), 'Shift+U': () => this.undo('edit_redo'), F: () => this.fit(), R: () => this.use('rect'), K: () => this.use('ruler'), G: () => this.generate(), W: () => this.do('layout_route', {}, (v) => `Routed ${v.routed?.length ?? 0} nets`), N: () => this.connect(), E: () => this.export(), ']': () => this.surface.zoom(1.5), '[': () => this.surface.zoom(1 / 1.5) }[k];
+      if (pan) { e.preventDefault(); this.surface.fitTo = null; this.surface.x += pan[0] * 60 / this.surface.scale; this.surface.y += pan[1] * 60 / this.surface.scale; this.surface.redraw(); } else if (run) { e.preventDefault(); run(); }
+    });
+  }
+}
+export { dialog };
