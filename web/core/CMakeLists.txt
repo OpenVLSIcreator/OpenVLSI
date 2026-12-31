@@ -21,3 +21,7 @@ target_link_options(openvlsi_core PRIVATE
     -lembind -sMODULARIZE=1 -sEXPORT_NAME=createOpenVLSI -sENVIRONMENT=web,worker,node -sFORCE_FILESYSTEM=1
     -sEXPORTED_RUNTIME_METHODS=FS,ccall,UTF8ToString,HEAPF32 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=8MB
     -sDEFAULT_PTHREAD_STACK_SIZE=4MB -sPTHREAD_POOL_SIZE=12 -sPTHREAD_POOL_SIZE_STRICT=2 -sEXIT_RUNTIME=0 --no-entry)
+# What is downloaded before the page starts: commands, forms and records are built for size; the simulator, its models and the geometry for speed
+foreach(t openvlsi_cmd openvlsi_flow openvlsi_sim openvlsi_sch openvlsi_kit oadb openvlsi_core treespice_call)
+    target_compile_options(${t} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Os>)
+endforeach()
