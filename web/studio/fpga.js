@@ -1,6 +1,6 @@
 // A design on an FPGA: the board and its pins, then what came of it: does it reach its clock, what it uses, where everything lies with the slowest path
 // through it, and the bitstream.
-import { ask, look } from './core.js';
+import { alongside, ask, look } from './core.js';
 import { color } from './canvas.js';
 import { dialog, el, save } from './ui.js';
 
@@ -16,12 +16,14 @@ export const BOARDS = [
 let worker = null, asked = 0;
 function build(work, heard) {
   worker ??= new Worker('/studio/fpga-worker.js', { type: 'module' });
-  return new Promise((yes, no) => {
+  let end;
+  return alongside(`building for ${work.board.name}`, new Promise((yes, no) => {
+    end = () => { worker.terminate(); worker = null; no(new Error('Stopped')); };
     const id = ++asked, hear = ({ data }) => { if (data.id !== id) return; if (data.step) return heard(data.step); worker.removeEventListener('message', hear); yes(data); };
     worker.addEventListener('message', hear);
     worker.onerror = (e) => no(new Error(e.message || 'the FPGA tools did not load'));
     worker.postMessage({ id, ...work });
-  });
+  }), () => end());
 }
 
 // The top module's ports, bit by bit, from its text: what the pins are asked for

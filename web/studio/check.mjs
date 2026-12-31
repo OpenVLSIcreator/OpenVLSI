@@ -123,6 +123,9 @@ await run(async () => {
   // Verilog to an FPGA's bitstream: the starter counter on a board, by the dialog (needs the network: Yosys and nextpnr come from it)
   if (!process.env.OFFLINE) {
     await js(`(async () => { const d = await studio.call('rtl_design_new', { design: 'blinky' }); studio.shell.source(d.verilog[0], d.top); await studio.shell.active.ready; })()`);
+    await on(button('Build for an FPGA')); await until(`document.querySelectorAll('dialog[open] .pins input').length === 11`, 'its pins');
+    await on(`document.querySelector('dialog[open] .primary')`); await until(`document.getElementById('busy').offsetParent && /Building for iCEBreaker/.test(document.getElementById('doing').textContent)`, 'the build to say so'); await on(`document.getElementById('halt')`);
+    await until(`/Stopped/.test(studio.shell.active.said.textContent) && document.getElementById('busy').hidden`, 'the build to stop', 5); check(true, 'Stop ends an FPGA build too');
     await on(button('Build for an FPGA')); await until(`document.querySelectorAll('dialog[open] .pins input').length === 11`, 'its pins'); from = Date.now();
     await on(`document.querySelector('dialog[open] .primary')`); await until(`/^Slowest path/.test([...document.querySelectorAll('.fpga h3')].at(-1)?.textContent) || /✗/.test(studio.shell.active.said?.textContent)`, 'the bitstream', 90);
     const chip = await js(`(() => { const v = studio.shell.active; return v.r ? [Object.values(v.r.report.fmax)[0].achieved, v.r.cells.length, v.r.bits.length, v.r.bits[0], [...document.querySelectorAll('.fpga td')][0].textContent] : [v.said.textContent]; })()`);
