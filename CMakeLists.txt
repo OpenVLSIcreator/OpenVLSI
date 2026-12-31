@@ -136,6 +136,8 @@ target_compile_definitions(openvlsi_app PUBLIC OPENVLSI_RELEASE_VERSION="${OPENV
 # Tcl for the Tcl console, embedded (Tcl 9 on macOS Homebrew, Tcl 8.6/9 on Linux)
 find_path(TCL_INCLUDE_DIR tcl.h PATHS /opt/homebrew/opt/tcl-tk/include/tcl-tk /usr/local/opt/tcl-tk/include/tcl-tk NO_DEFAULT_PATH)
 find_path(TCL_INCLUDE_DIR tcl.h PATH_SUFFIXES tcl9.1 tcl9.0 tcl8.6 tcl REQUIRED)
+# Homebrew's first: the SDK's own Tcl.framework is 8.5, found before any hint
+find_library(TCL_LIBRARY NAMES tcl9.1 tcl9.0 tcl8.6 PATHS /opt/homebrew/opt/tcl-tk/lib /usr/local/opt/tcl-tk/lib NO_DEFAULT_PATH)
 find_library(TCL_LIBRARY NAMES tcl9.1 tcl9.0 tcl91 tcl90 tcl8.6 tcl86 tcl HINTS /opt/homebrew/opt/tcl-tk/lib /usr/local/opt/tcl-tk/lib REQUIRED)
 target_link_libraries(openvlsi_app PUBLIC openvlsi_cmd openvlsi_mcp Qt6::Widgets Qt6::Network Qt6::Svg PRIVATE Qt6::GuiPrivate)  # QRhi: <rhi/qrhi.h>
 target_include_directories(openvlsi_app PRIVATE ${TCL_INCLUDE_DIR})
