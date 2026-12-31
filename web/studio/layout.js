@@ -196,11 +196,11 @@ export class LayoutView {
     this.surface.redraw();
   }
   // The process's own rule decks, run by KLayout: what they find, by rule, and each place marked in the layout
-  async verify(check) {
+  async verify(check, done = null) {  // done: a check that has run already, to show
     const drc = check === 'verify_drc', { library, cell, view } = this.where;
     this.say(drc ? 'Checking the design rules…' : 'Comparing with the schematic…');
     let run, found;
-    try { run = await call(check, { library, cell, view }); if (run.error) throw new Error(run.error); found = await look('verify_markers', { run: run.run }); } catch (e) { return this.say(`✗ ${e.message}`); }
+    try { run = done ?? await call(check, { library, cell, view }); if (run.error) throw new Error(run.error); found = await look('verify_markers', { run: run.run }); } catch (e) { return this.say(`✗ ${e.message}`); }
     const good = drc ? run.clean : run.matched, total = found.total;
     this.say(drc ? (good ? 'No design rule is broken' : `${total} places break ${found.rules.length} design rules`) : (good ? `Layout and schematic match: ${run.devices_layout} devices, ${run.nets_layout} nets` : 'Layout and schematic differ'));
     const boxOf = (points) => { const k = 1e-6 / (this.data?.unit_m || 1e-9), xs = points.map((p) => p[0] * k), ys = points.map((p) => p[1] * k); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
@@ -234,7 +234,7 @@ export class LayoutView {
       if (!side && !names.length) this.shell.panel(null);
     } catch (e) { this.say(`✗ ${e.message}`); }
   }
-  generate() { return this.do('layout_generate', { view: this.where.view }, (v) => `${v.devices} devices placed; Route joins them`).then(() => this.fit()); }
+  generate() { return this.do('layout_generate', { view: this.where.view }, (v) => `${v.devices} devices placed; Route joins them`).then(() => { this.fit(); return this.connect(); }); }
   async export() {
     const file = `/work/${this.where.cell}.gds`;
     if (await this.do('layout_export_gds', { file }, (n) => `${n} structures written`)) save(`${this.where.cell}.gds`, new Blob([await ask('read', { path: file })]));

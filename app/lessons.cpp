@@ -282,7 +282,7 @@ private:
         const QJsonArray kinds = object(object(c ? c->params.value("properties") : QJsonValue()).value("kind")).value("enum").toArray();
         QStringList list;
         for (const auto& k : kinds) list << k.toString();
-        if (!kind.isEmpty() && !list.contains(kind)) p.problem("kind", "is " + kind.toStdString() + " (known: " + joined(list) + ")");
+        if (c && !kind.isEmpty() && !list.contains(kind)) p.problem("kind", "is " + kind.toStdString() + " (known: " + joined(list) + ")");
         else if (kind.endsWith("_point")) p.required("x"), p.required("y");
         else if (kind != "window" && kind != "console" && kind != "plot") p.requiredText("text");
         unknownNames(p, "text", p.json().value("text"));
@@ -353,8 +353,10 @@ QStringList texts(const std::vector<std::string>& v) {
 Lessons::Lessons(Session& session, QObject* parent) : QObject(parent), session_(session), watch_(new QTimer(this)) {
     // What a person does shows in the next moment; what a run in the background does, and which tabs are open, no signal says
     watch_->setInterval(1000);
+#ifndef Q_OS_WASM  // a page has no event loop here: it asks after each change (web/core/window.cpp)
     connect(watch_, &QTimer::timeout, this, &Lessons::look);
     connect(&session_, &Session::changed, this, [this] { if (running() && !busy_) QTimer::singleShot(0, this, &Lessons::look); });
+#endif
 }
 
 QJsonObject Lessons::words(QStringList* problems) const {
@@ -401,7 +403,7 @@ QJsonArray Lessons::list() const {
         out.append(QJsonObject{{"lesson", l.id}, {"title", l.json.value("title").toString(l.id)}, {"about", l.json.value("about").toString()}, {"minutes", l.json.value("minutes")},
                                {"track", l.json.value("track").toString("foundations")}, {"level", l.json.value("level").toString("undergrad")},
                                {"model_tier", l.json.value("model_tier").toString()}, {"prereqs", l.json.value("prereqs").toArray()},
-                               {"where", l.where}, {"file", l.file},
+                               {"where", l.where}, {"file", l.file}, {"needs", l.json.value("needs").toArray()},
                                {"steps", count}, {"step", std::max(step, 0)}, {"begun", step >= 0}, {"done", count > 0 && step >= count}, {"problems", QJsonArray::fromStringList(l.problems)}});
     }
     return out;

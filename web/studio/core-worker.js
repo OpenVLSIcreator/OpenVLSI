@@ -88,8 +88,8 @@ const fetchFor = (kits) => { ready = ready.then(() => Promise.all([...new Set(ki
 
 // ---- KLayout, which runs a process's own rule decks (web/klayout): a program beside the engine, fetched with the first check. The engine starts it as the
 // desktop app does (flow/subprocess_web.cpp), and it reads and writes the engine's files.
-const KLAYOUT = new Set(['verify_drc', 'verify_lvs', 'verify_lvs_report', 'verify_erc', 'verify_extract', 'verify_markers', 'layout_fill']);
-let klayout = null;
+const KLAYOUT = new Set(['lesson_do', 'verify_drc', 'verify_lvs', 'verify_lvs_report', 'verify_erc', 'verify_extract', 'verify_markers', 'layout_fill']);
+let klayout = null, lessonChecks = false;  // the lesson being done checks a layout
 function fetchKlayout() {
   return klayout ??= (async () => {
     postMessage({ event: 'fetching', what: 'KLayout, which checks layouts' });
@@ -150,15 +150,18 @@ const asks = {
     return { storage, commands, stop: { memory: m.HEAPF32.buffer, at: m.ccall('ov_stop', 'number') } };
   },
   async call({ name, args }) {
+    if (name === 'lesson_start') { const l = text('ov_call', 'lesson_list', '{}').value?.find((x) => x.lesson === args.lesson); lessonChecks = !!l?.needs.some((n) => n.endsWith('-checks')); }
+    const checks = KLAYOUT.has(name) && (name !== 'lesson_do' || lessonChecks);
     if (name === 'kit_install' && args?.kit) fetchFor([args.kit]);
-    if (KLAYOUT.has(name)) await Promise.all([ready, fetchKlayout()]);
+    if (checks || (name === 'lesson_start' && lessonChecks)) await Promise.all([ready, fetchKlayout()]);
     else if (!reads.has(name)) await ready;
-    if (!reads.has(name) || KLAYOUT.has(name)) while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
+    if (!reads.has(name) || checks) while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
     const r = text('ov_call', name, JSON.stringify(args ?? {}));
     if (!r.ok) throw new Error(r.error);
     return r.value;
   },
   changed() { save(); },
+  plots: ({ plots }) => must(text('ov_plots', JSON.stringify(plots))),
   scene: ({ library, cell, view }) => must(text('ov_scene', library, cell, view)),
   hit: ({ library, cell, view, x, y, tolerance }) => must(text('ov_hit', library, cell, view, x, y, tolerance)),
   placed: ({ library, cell, view, orient }) => must(text('ov_placed', library, cell, view, 0, 0, orient)),

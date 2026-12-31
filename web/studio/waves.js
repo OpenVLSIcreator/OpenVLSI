@@ -1,5 +1,5 @@
 // Waveforms: calculator expressions of one run, as the engine evaluates them, on one plot with two cursors.
-import { look } from './core.js';
+import { look, tell } from './core.js';
 import { color } from './canvas.js';
 import { el, si } from './ui.js';
 
@@ -30,6 +30,7 @@ export class WaveView {
   async add(expression) {
     await this.addOf(expression, this.run, this.beside?.own);
     if (this.beside) await this.addOf(expression, this.beside.run, this.beside.name, true);
+    tell('plots');
   }
   async addOf(expression, run, name = '', dashed = false) {
     try {

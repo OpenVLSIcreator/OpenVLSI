@@ -4,10 +4,12 @@
 #include "app/scene.h"
 #include "app/session.h"
 #include "layout/flatten.h"
+#include "web/core/window.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSettings>
 
 #include <emscripten/emscripten.h>
 
@@ -75,10 +77,11 @@ EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
     namespace fs = std::filesystem;
     try {
         scenes.clear(), layouts.clear();
+        closeWindow();
         session.reset();
         // no application object lives here, which Qt remarks on each time a path beside the program is asked for
         qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& said) {
-            if (!said.startsWith("QCoreApplication::applicationDirPath")) std::fprintf(stderr, "%s\n", said.toUtf8().constData());
+            if (!said.startsWith("QCoreApplication::applicationDirPath") && !said.contains("Timers can only be used")) std::fprintf(stderr, "%s\n", said.toUtf8().constData());
         });
         const fs::path at(file);
         fs::create_directories(at.parent_path());
@@ -94,7 +97,12 @@ EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
         setenv("OPENVLSI_KIT_MODELS", "/packs", 1);  // the processes' own model files, which the page puts there
         setenv("ORFS_FLOW_HOME", "/flow", 1);        // and their rule decks, in platforms/<kit>
         setenv("KLAYOUT_CMD", "/tools/klayout", 1);  // there once the page has it (flow/subprocess_web.cpp)
+        // how far each lesson has gone is a file of the project's
+        QCoreApplication::setOrganizationName("OpenVLSI");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QString::fromStdString((at.parent_path() / ".settings").string()));
         session = std::make_unique<app::Session>(QString::fromStdString(at.string()));
+        openWindow(*session);
         QJsonObject kits;  // the libraries that are a process kit's, and whose: their models are the page's to fetch
         for (const auto& name : session->workspace().libraries()) {
             try {
@@ -116,13 +124,13 @@ EMSCRIPTEN_KEEPALIVE const char* ov_commands() {
     });
 }
 
-// Runs a command on a JSON object of arguments
 // Where the page sets a 1 to stop the simulations of the call that runs: it cannot ask, as the engine's thread is busy. The next call clears it
 EMSCRIPTEN_KEEPALIVE void* ov_stop() {
     static_assert(sizeof(std::atomic<bool>) == 1);
     return &acutesim::stopAll();
 }
 
+// Runs a command on a JSON object of arguments
 EMSCRIPTEN_KEEPALIVE const char* ov_call(const char* name, const char* args) {
     acutesim::stopAll() = false;
     if (!session) return failed("no workspace is open");
@@ -131,6 +139,12 @@ EMSCRIPTEN_KEEPALIVE const char* ov_call(const char* name, const char* args) {
     if (bad.error != QJsonParseError::NoError || !doc.isObject()) return failed("the arguments are not a JSON object: " + bad.errorString());
     const cmd::Result r = session->call(QString::fromUtf8(name), doc.object());
     return r.ok ? reply({{"ok", true}, {"value", r.value}}) : failed(r.error);
+}
+
+// The curves the page shows: [{run, traces: [{expression}]}]
+EMSCRIPTEN_KEEPALIVE const char* ov_plots(const char* now) {
+    plotsAre(QJsonDocument::fromJson(now).array());
+    return reply({{"ok", true}, {"value", true}});
 }
 
 // What a schematic or symbol view draws, object by object: {type, bounds, items: [{kind, key, box, segs, dots, texts}], junctions, pins}

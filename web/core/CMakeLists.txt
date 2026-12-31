@@ -4,8 +4,10 @@ target_compile_definitions(treespice_call PRIVATE main=treespice_main)
 target_link_libraries(treespice_call PUBLIC acutesim_engine)
 
 set(CMAKE_AUTOMOC ON)
-add_executable(openvlsi_core bridge.cpp qt_calls.cpp ${CMAKE_SOURCE_DIR}/app/session.cpp ${CMAKE_SOURCE_DIR}/app/session.h ${CMAKE_SOURCE_DIR}/app/scene.cpp)
+add_executable(openvlsi_core bridge.cpp window.cpp qt_calls.cpp ${CMAKE_SOURCE_DIR}/app/lessons.cpp ${CMAKE_SOURCE_DIR}/app/lessons.h ${CMAKE_SOURCE_DIR}/app/session.cpp ${CMAKE_SOURCE_DIR}/app/session.h ${CMAKE_SOURCE_DIR}/app/scene.cpp)
 target_link_libraries(openvlsi_core PRIVATE openvlsi_cmd treespice_call)
+file(GLOB lessons CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/lessons/*.json)
+qt_add_resources(openvlsi_core "lessons" PREFIX "/lessons" BASE "${CMAKE_SOURCE_DIR}/lessons" FILES ${lessons})
 # The processes' transistor models, compiled from Verilog-A for this module (web/core/models/build.sh). Without them ideal parts simulate, and a kit's do not
 set(OPENVLSI_WEB_MODELS "${CMAKE_BINARY_DIR}/models" CACHE PATH "what web/core/models/build.sh made")
 if(EXISTS "${OPENVLSI_WEB_MODELS}/models.cpp")

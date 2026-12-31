@@ -1,6 +1,7 @@
 // The window: the project on the left, tools in tabs, what is selected on the right, every command below.
 import { ask, call, commands, look, on, start, stop, tell } from './core.js';
 import { LayoutView } from './layout.js';
+import { Lessons } from './lessons.js';
 import { RtlView } from './rtl.js';
 import { SchematicView } from './schematic.js';
 import { SimulateView } from './simulate.js';
@@ -84,7 +85,7 @@ class Shell {
       return nav.replaceChildren(...out);
     }
     if (this.stage === 'files') {
-      const all = await ask('list');
+      const all = (await ask('list')).filter((f) => !f.path.includes('/.'));
       return nav.replaceChildren(...all.map((f) => el('button', { class: 'row', title: 'Download', onclick: async () => save(f.path.split('/').pop(), new Blob([await ask('read', { path: f.path })])) }, icon('view'), f.path.slice(6), el('small', {}, f.size > 1e6 ? `${(f.size / 1e6).toFixed(1)} MB` : `${Math.ceil(f.size / 1e3)} kB`))));
     }
     const libraries = await look('workspace_libraries'), out = [el('button', { class: 'make', onclick: () => this.newLibrary() }, icon('plus'), 'New library')];
@@ -136,6 +137,12 @@ class Shell {
     if (!v) { const made = await call('view_create', { library, cell, type: 'maestro' }); v = typeof made === 'string' ? made : 'maestro'; }
     this.open({ library, cell, view: v }, 'maestro');
   }
+  // A cell's layout, made from its schematic when there is none
+  async layOut({ library, cell }) {
+    const v = ((await look('library_views', { library }))[cell] ?? []).find((x) => x.type === 'layout');
+    if (v) return this.open({ library, cell, view: v.view }, 'layout');
+    try { const made = await call('view_create', { library, cell, type: 'layout' }), view = this.open({ library, cell, view: typeof made === 'string' ? made : 'layout' }, 'layout'); await view.ready; await view.generate(); } catch (e) { this.say(e.message); }
+  }
   async importGds(library) {
     const f = await pickFile('.gds,.gds2,.gdsii');
     if (!f) return;
@@ -179,12 +186,12 @@ class Shell {
   }
 
   async recent() {
-    const all = await look('starter_list'), mine = cellsKnown.filter((c) => c.type !== 'symbol' && !/^(analogLib|sg13g2|sky130)$/.test(c.library)).slice(0, 12);
+    const [all, learn] = await Promise.all([look('starter_list'), this.lessons.cards()]), mine = cellsKnown.filter((c) => c.type !== 'symbol' && !/^(analogLib|sg13g2|sky130)$/.test(c.library)).slice(0, 12);
     $('start').replaceChildren(el('div', { class: 'welcome' }, el('h1', {}, 'OpenVLSI Studio'), el('p', {}, 'Draw, simulate and lay out a circuit. The engine is the desktop app\'s own, running in this browser; your designs stay on this computer.'),
       el('div', { class: 'cols' },
         el('section', {}, el('h2', {}, 'Start'), el('button', { class: 'link', onclick: () => this.newLibrary() }, 'New library'), el('button', { class: 'link', onclick: () => this.newRtl() }, 'New digital design'), el('button', { class: 'link', onclick: () => this.importProject() }, 'Open a project file'), el('button', { class: 'link', onclick: () => this.palette() }, 'Find a command'),
           mine.length ? el('h2', {}, 'In this project') : null, mine.map((c) => el('button', { class: 'link', onclick: () => this.open(c, c.type) }, `${c.cell} ${c.view}`, el('small', {}, c.library)))),
-        el('section', {}, el('h2', {}, 'Examples, made and simulated here'), all.map((s) => el('button', { class: 'example', onclick: () => this.starter(s.id) }, el('b', {}, s.title), el('span', {}, s.summary)))))));
+        el('section', {}, el('h2', {}, 'Learn by doing: the app looks at your drawing and ticks each step'), learn, el('h2', {}, 'Examples, made and simulated here'), all.map((s) => el('button', { class: 'example', onclick: () => this.starter(s.id) }, el('b', {}, s.title), el('span', {}, s.summary)))))));
   }
 }
 
@@ -196,11 +203,12 @@ async function learnCells() {
   cellsKnown = out;
 }
 function keys() {
-  const rows = [['Anywhere', '⌘K', 'Find a command'], ['Drawing', 'F', 'Fit'], ['', '[ ]', 'Zoom out, in; or the wheel'], ['', 'Arrows, middle button', 'Move the view'], ['', 'U, Shift+U', 'Undo, redo'], ['', 'Del', 'Delete'], ['Schematic', 'I', 'Place a part'], ['', 'W', 'Wire'], ['', 'L', 'Name a wire'], ['', 'P', 'Pin'], ['', 'R, Shift+R', 'Rotate, flip'], ['', 'M', 'Move'], ['', 'Q', 'Properties'], ['', 'X', 'Check'], ['', 'Shift+E', 'Open what a part places'], ['', 'V', 'Plot a wire\'s voltage'], ['', 'S', 'Simulate'], ['Layout', 'R', 'Rectangle'], ['', 'K', 'Ruler'], ['', 'G', 'Start from the schematic'], ['', 'W', 'Route every net'], ['', 'N', 'Show what is not joined']];
+  const rows = [['Anywhere', '⌘K', 'Find a command'], ['Drawing', 'F', 'Fit'], ['', '[ ]', 'Zoom out, in; or the wheel'], ['', 'Arrows, middle button', 'Move the view'], ['', 'U, Shift+U', 'Undo, redo'], ['', 'Del', 'Delete'], ['Schematic', 'I', 'Place a part'], ['', 'W', 'Wire'], ['', 'L', 'Name a wire'], ['', 'P', 'Pin'], ['', 'R, Shift+R, T', 'Rotate, flip, turn upside down'], ['', 'Shift+M', 'Match two parts'], ['', 'G', 'Lay it out'], ['', 'M', 'Move'], ['', 'Q', 'Properties'], ['', 'X', 'Check'], ['', 'Shift+E', 'Open what a part places'], ['', 'V', 'Plot a wire\'s voltage'], ['', 'S', 'Simulate'], ['Layout', 'R', 'Rectangle'], ['', 'K', 'Ruler'], ['', 'G', 'Start from the schematic'], ['', 'W', 'Route every net'], ['', 'N', 'Show what is not joined']];
   dialog({ title: 'Keyboard shortcuts', body: el('table', { class: 'keys' }, el('tbody', {}, rows.map((r) => el('tr', {}, el('th', {}, r[0]), el('td', {}, el('kbd', {}, r[1])), el('td', {}, r[2]))))) });
 }
 
 const shell = new Shell();
+shell.lessons = new Lessons(shell, $('learn'));
 window.studio = { shell, call, look, ask };  // for tests, and for whoever likes a console
 
 $('rail').append(...[['design', 'design', 'Design'], ['rtl', 'rtl', 'Digital'], ['files', 'files', 'Files']].map(([s, i, t]) => el('button', { 'data-stage': s, title: t, 'aria-label': t, onclick: () => { shell.stage = s; $('filter').hidden = s !== 'design'; shell.navigator(); } }, icon(i), el('span', {}, t))),
@@ -253,5 +261,6 @@ try {
   await shell.navigator();
   await shell.recent();
   shell.drawTabs();
+  shell.lessons.resume();
   shell.say({ kept: cellsKnown.length ? 'Your project, as you left it' : '', 'other-tab': 'Open in another tab too: what you do here is not kept', none: 'This browser keeps no files here (a private window?): export the project to keep it' }[storage]);
 } catch (e) { $('loading')?.replaceChildren(el('p', {}, `The engine did not start: ${e.message}`)); }

@@ -22,6 +22,7 @@ Needs Qt for WebAssembly, multi-threaded, with the Emscripten it was built with 
 sh web/core/build.sh            # builds the module, checks it in node, puts it in web/engine
 node web/serve.mjs              # the site as Vercel serves it, http://localhost:4173/studio
 node web/studio/check.mjs       # the whole page in a real Chrome, by keys and clicks
+node web/studio/check-lessons.mjs   # the lessons, each step of them
 ```
 
 The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`): browsers give threads to isolated pages only.
@@ -29,6 +30,10 @@ The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `
 ## One net in every view
 
 **Side by side** puts two views next to each other. A click on a wire, a name or a pin in a schematic lights that net in the cell's layout, a click on metal lights it in the schematic, and a curve's name in a plot does both; a part lights the cells drawn for it. **V** on a wire plots its voltage in the cell's last simulation. The layout side asks the engine (`layout_net` with a net's name), so it knows every piece of a net, joined yet or not.
+
+## Lessons
+
+The first page offers the app's lessons ([how they are written](lessons.md)) that need only what the page has: the inverter, its layout, the amplifier, and three more. The engine reads the same files, looks at the drawing and ticks each step, whichever way it was done; **Do it for me** runs the step's commands. Where the page does a thing by another name than the desktop's menus, `HERE` in `web/studio/lessons.js` has the words, and the check fails when one is missing. How far a lesson has gone is kept with the project.
 
 ## Verilog on an FPGA
 

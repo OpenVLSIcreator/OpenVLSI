@@ -63,12 +63,12 @@ export class SchematicView {
       ...(sch ? [b('Instance', 'I', () => this.askInstance()), b('Wire', 'W', () => this.use('wire')), b('Name', 'L', () => this.askNames('label')), b('Pin', 'P', () => this.askNames('pin')), el('i')]
         : [b('Line', 'L', () => this.use('line')), b('Rectangle', 'R', () => this.use('rect')), b('Pin', 'P', () => this.askNames('pin')), el('i')]),
       b('Rotate', sch ? 'R' : 'Shift+O', () => this.turn('R90')), b('Flip', sch ? 'Shift+R' : 'Y', () => this.turn('MY')), b('Delete', 'Del', () => this.remove()), b('Undo', 'U', () => this.undo()), b('Redo', 'Shift+U', () => this.undo('edit_redo')), el('i'),
-      b('Fit', 'F', () => this.fit()), ...(sch ? [b('Check', 'X', () => this.check()), b('Symbol', 'Y', () => this.symbol()), b('Simulate', 'S', () => this.shell.simulate(this.where))] : []));
+      b('Fit', 'F', () => this.fit()), ...(sch ? [b('Check', 'X', () => this.check()), b('Symbol', 'Y', () => this.symbol()), b('Simulate', 'S', () => this.shell.simulate(this.where)), b('Layout', 'G', () => this.shell.layOut(this.where))] : []));
   }
 
   use(tool) {
     this.tool = tool; this.points = [];
-    this.say({ select: '', wire: 'Wire: point at where it starts', line: 'Line: point at its start; a double click ends it', rect: 'Rectangle: point at a corner', instance: `${this.master?.cell}: point at where to place it (R turns it, Esc ends)`, label: `Name a wire "${this.names[0]}": click on it`, pin: `Pin "${this.names[0]}": click at its place`, move: 'Move: point at where from, then where to' }[tool] ?? '');
+    this.say({ select: '', wire: 'Wire: point at where it starts', line: 'Line: point at its start; a double click ends it', rect: 'Rectangle: point at a corner', instance: `${this.master?.cell}: point at where to place it (R turns it, Shift+R and T flip it, Esc ends)`, label: `Name a wire "${this.names[0]}": click on it`, pin: `Pin "${this.names[0]}": click at its place`, move: 'Move: point at where from, then where to' }[tool] ?? '');
     this.surface.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
     this.surface.redraw();
   }
@@ -126,6 +126,11 @@ export class SchematicView {
       this.use(tool);
     } });
   }
+  instances() { return this.objects().filter((o) => o.kind === 'instance').map((o) => o.key); }
+  async match(type) {
+    const all = await this.do('constraint_add', { type, instances: this.instances() });
+    if (all) { const made = all.at(-1); this.say(made?.problem ? `Kept, but it cannot be drawn yet: ${made.problem}` : `Drawn as one in the layout: ${this.instances().join(' and ')}`); this.panel(); }
+  }
   async check() {
     const r = await this.do('schematic_check', {});
     if (!r) return;
@@ -175,8 +180,8 @@ export class SchematicView {
     c.addEventListener('dblclick', () => { if (this.tool === 'wire' || this.tool === 'line') this.finish(); else if (this.tool === 'select' && this.chosen.size === 1 && [...this.chosen][0].startsWith('instance:')) this.shell.panelFocus(); });
     c.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      const some = this.chosen.size > 0, inst = this.objects().find((o) => o.kind === 'instance');
-      menu(e.clientX, e.clientY, [{ text: 'Rotate', key: 'R', off: !some, run: () => this.turn('R90') }, { text: 'Flip', key: 'Shift+R', off: !some, run: () => this.turn('MY') }, { text: 'Delete', key: 'Del', off: !some, run: () => this.remove() },
+      const some = this.chosen.size > 0, inst = this.objects().find((o) => o.kind === 'instance'), two = this.instances().length;
+      menu(e.clientX, e.clientY, [{ text: 'Rotate', key: 'R', off: !some, run: () => this.turn('R90') }, { text: 'Flip', key: 'Shift+R', off: !some, run: () => this.turn('MY') }, { text: 'Upside down', key: 'T', off: !some, run: () => this.turn('MX') }, { text: 'Match pair', key: 'Shift+M', off: two < 2, run: () => this.match('matched_pair') }, { text: 'Match mirror', off: two < 2, run: () => this.match('current_mirror') }, { text: 'Delete', key: 'Del', off: !some, run: () => this.remove() },
         { text: 'Open what it places', key: 'Shift+E', off: !inst, run: () => this.descend() }, { text: 'Plot its voltage', key: 'V', off: !this.lit?.net, run: () => this.plot() }, '-', { text: 'Place a part…', key: 'I', run: () => this.askInstance() }, { text: 'Wire', key: 'W', run: () => this.use('wire') }, { text: 'Fit', key: 'F', run: () => this.fit() }]);
     });
     c.addEventListener('keydown', (e) => {
@@ -187,7 +192,7 @@ export class SchematicView {
       }
       const sch = this.is('schematic'), k = (e.shiftKey ? 'Shift+' : '') + (e.key.length === 1 ? e.key.toUpperCase() : e.key);
       const run = { Escape: () => { if (this.points.length > 1) this.finish(); this.use('select'); }, Delete: () => this.remove(), Backspace: () => this.remove(), U: () => this.undo(), 'Shift+U': () => this.undo('edit_redo'), F: () => this.fit(), Q: () => this.shell.panelFocus(), M: () => this.chosen.size && this.use('move'), P: () => this.askNames('pin'), 'Shift+E': () => this.descend(), ']': () => this.surface.zoom(1.5), '[': () => this.surface.zoom(1 / 1.5), Enter: () => this.finish(),
-        ...(sch ? { I: () => this.askInstance(), W: () => this.use('wire'), L: () => this.askNames('label'), R: () => this.turn('R90'), 'Shift+R': () => this.turn('MY'), X: () => this.check(), Y: () => this.symbol(), S: () => this.shell.simulate(this.where), V: () => this.plot() } : { L: () => this.use('line'), R: () => this.use('rect'), 'Shift+O': () => this.turn('R90'), Y: () => this.turn('MY') }) }[k];
+        ...(sch ? { I: () => this.askInstance(), W: () => this.use('wire'), L: () => this.askNames('label'), R: () => this.turn('R90'), 'Shift+R': () => this.turn('MY'), T: () => this.turn('MX'), G: () => this.shell.layOut(this.where), 'Shift+M': () => this.match('matched_pair'), X: () => this.check(), Y: () => this.symbol(), S: () => this.shell.simulate(this.where), V: () => this.plot() } : { L: () => this.use('line'), R: () => this.use('rect'), 'Shift+O': () => this.turn('R90'), Y: () => this.turn('MY') }) }[k];
       const pan = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
       if (pan) { this.surface.fitTo = null; this.surface.x += pan[0] * 60 / this.surface.scale; this.surface.y += pan[1] * 60 / this.surface.scale; this.surface.redraw(); e.preventDefault(); } else if (run) { e.preventDefault(); run(); }
     });
@@ -238,16 +243,31 @@ export class SchematicView {
   async panel() {
     if (this.shell.active !== this) return;
     const all = this.objects(), one = all.length === 1 ? all[0] : null;
+    if (!one && this.instances().length > 1) return this.several(this.instances());
     if (!one) return this.shell.panel(all.length ? `${all.length} selected` : null);
     if (one.kind !== 'instance') return this.shell.panel(`${one.kind} ${one.key}`);
-    const f = await look('device_form', { ...this.where, instance: one.key }).catch(() => null);
+    const [f, held] = await Promise.all([look('device_form', { ...this.where, instance: one.key }).catch(() => null), this.is('schematic') ? look('constraint_list', this.where).catch(() => []) : []]);
+    const with_ = held.filter((x) => x.instances.includes(one.key)).map((x) => `${{ matched_pair: 'Matched with', current_mirror: 'A mirror with', symmetry: 'Symmetric with' }[x.type] ?? x.type} ${x.instances.filter((i) => i !== one.key).join(', ')}`);
     if (!f || this.objects()[0]?.key !== one.key) return;
     this.shell.panel(f.title, el('div', { class: 'fields' }, el('div', { class: 'field' }, el('label', {}, 'Name'), el('input', { value: one.key, onchange: async (e) => { const to = e.target.value; if (await this.do('instance_rename', { instance: one.key, name: to })) { this.chosen = new Set([`instance:${to}`]); this.panel(); } } })),
+      with_.map((t) => el('p', { class: 'about' }, t)),
       f.fields.map((p) => {
         const set = (v) => this.do('instance_set_params', { instance: one.key, params: { [p.name]: v } });
         const input = p.choices?.length ? el('select', { onchange: (e) => set(e.target.value) }, p.choices.map((c) => el('option', { selected: String(c) === p.value }, String(c)))) : el('input', { value: p.value ?? '', readOnly: !!p.fixed, spellcheck: false, onchange: (e) => set(e.target.value) });
         return el('div', { class: `field${p.standard ? ' standard' : ''}`, title: p.about ?? '' }, el('label', {}, p.title ?? p.name, p.unit && el('small', {}, ` ${p.unit}`)), input);
       })));
+  }
+
+  // Several parts: the values all of them have. One typed goes to each, as one step
+  async several(names) {
+    const forms = await Promise.all(names.map((instance) => look('device_form', { ...this.where, instance }).catch(() => null)));
+    if (this.instances().join() !== names.join()) return;
+    const same = forms.every(Boolean) ? forms[0].fields.filter((p) => !p.fixed && forms.every((f) => f.fields.some((q) => q.name === p.name && !q.fixed))) : [];
+    this.shell.panel(`${names.length} parts`, el('div', { class: 'fields' }, same.map((p) => {
+      const values = new Set(forms.map((f) => f.fields.find((q) => q.name === p.name).value)), one = values.size === 1;
+      const set = async (e) => { if (e.target.value.trim() && await this.do('instances_set_params', { changes: names.map((instance) => ({ instance, params: { [p.name]: e.target.value } })) })) this.panel(); };
+      return el('div', { class: `field${p.standard && one ? ' standard' : ''}`, title: p.about ?? '' }, el('label', {}, p.title ?? p.name, p.unit && el('small', {}, ` ${p.unit}`)), el('input', { value: one ? p.value ?? '' : '', placeholder: one ? '' : 'several values', spellcheck: false, 'aria-label': p.title ?? p.name, onchange: set }));
+    })));
   }
 
   // ---- Drawing
