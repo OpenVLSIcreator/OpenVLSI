@@ -135,6 +135,25 @@ try {
   await js(`window.long = studio.call('verify_drc', { library: 'ihp', cell: 'huge', view: 'layout' }).then((v) => 'ended ' + v.violations, (e) => e.message); true`);
   await until(`/Verify drc/.test(document.getElementById('doing').textContent) && !document.getElementById('busy').hidden`, 'word of the check'); from = Date.now(); await on(`document.getElementById('halt')`);
   const gone = await js(`window.long`); check(gone === 'Stopped' && (await js(`studio.look('library_views', { library: 'ihp' })`)).big?.length === 1 && await js(`document.getElementById('busy').hidden`), `a check that does not answer goes with the engine, back in ${Date.now() - from} ms with the project whole: ${gone}`);
+  // The inverter as laid out beside its schematic, on a bench: its wires slow it
+  await js(`(async () => {
+    const c = studio.call, tb = { library: 'ihp', cell: 'tb', view: 'schematic' };
+    await c('symbol_generate', { library: 'ihp', cell: 'inv' });
+    const pins = async (lib, cell) => (await c('view_get', { library: lib, cell, view: 'symbol' })).pins, put = async (name, lib, cell, x, y, nets, params) => { await c('instance_add', { ...tb, master_library: lib, master_cell: cell, x, y, name, ...(params && { params }) }); for (const p of await pins(lib, cell)) if (nets[p.name]) await c('label_add', { ...tb, x: x + p.at[0], y: y + p.at[1], name: nets[p.name] }); };
+    await put('X0', 'ihp', 'inv', 0, 0, { A: 'in', Y: 'out', VDD: 'vdd', VSS: 'gnd!' });
+    await put('V0', 'analogLib', 'vdc', 1200, 0, { PLUS: 'vdd', MINUS: 'gnd!' }, { vdc: '1.2' });
+    await put('V1', 'analogLib', 'vpulse', 1800, 0, { PLUS: 'in', MINUS: 'gnd!' }, { v1: '0', v2: '1.2', td: '50p', tr: '10p', tf: '10p', pw: '200p', per: '1n' });
+    await c('view_create', { library: 'ihp', cell: 'tb', type: 'maestro' });
+    await c('ade_setup_set', { library: 'ihp', cell: 'tb', view: 'maestro', setup: { tests: [{ name: 'speed', design: 'ihp/tb/schematic', analyses: [{ type: 'tran', step: '0.2p', stop: '400p' }] }], outputs: [{ name: 'fall', test: 'speed', expression: 'cross(VT(out), 0.6, 1, "falling")' }], variables: {}, corners: [], nominal: true } });
+    await c('ade_run', { library: 'ihp', cell: 'tb', view: 'maestro' });
+    studio.shell.open({ library: 'ihp', cell: 'inv', view: 'layout' }, 'layout');
+  })()`);
+  await until(`studio.shell.active?.where?.cell === 'inv' && studio.shell.active?.data?.shapes > 20`, 'the inverter again'); await sleep(300);
+  await js(`studio.shell.active.surface.canvas.focus(); true`); await key('v'); await until(`!!${button('Simulate it as laid out')}`, 'the match', 60); await on(button('Simulate it as laid out'));
+  await until(`studio.shell.active?.traces?.length === 2 || /✗/.test(studio.shell.active?.status?.textContent)`, 'both', 60);
+  const two = await js(`(() => { const v = studio.shell.active, at = (t) => { const k = t.y.findIndex((y, i) => i && t.x[i] > 40e-12 && y < 0.6); return t.x[k] * 1e12; }; return v.traces?.length === 2 ? [v.traces.map((t) => t.name).join(), ...v.traces.map(at), [...document.querySelectorAll('#panel tbody td')].map((x) => x.textContent).join(' ')] : [v.status.textContent]; })()`);
+  check(two[0] === 'schematic,layout' && two[2] > two[1] + 0.05 && two[2] < two[1] + 20 && /^fall \S+ \S+ \+\d/.test(two[3]), `the inverter falls at ${two[1]?.toFixed?.(2)} ps by its schematic and ${two[2]?.toFixed?.(2)} ps with its own wires: ${two.at(-1)}`);
+
   // Verilog to an FPGA's bitstream: the starter counter on a board, by the dialog (needs the network: Yosys and nextpnr come from it)
   if (!process.env.OFFLINE) {
     await js(`(async () => { const d = await studio.call('rtl_design_new', { design: 'blinky' }); studio.shell.source(d.verilog[0], d.top); await studio.shell.active.ready; })()`);

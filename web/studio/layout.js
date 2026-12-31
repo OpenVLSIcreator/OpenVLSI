@@ -2,7 +2,8 @@
 // so a chip of a million shapes pans as a cell does. Edits are the desktop's layout commands.
 import { ask, call, look, on } from './core.js';
 import { Surface, color } from './canvas.js';
-import { commandDialog, dialog, el, menu, save } from './ui.js';
+import { commandDialog, dialog, el, menu, save, si } from './ui.js';
+import { WaveView } from './waves.js';
 
 const VERT = `#version 300 es
 in vec2 p; uniform vec2 at, zoom; void main() { gl_Position = vec4((p - at) * zoom, 0., 1.); }`;
@@ -210,8 +211,28 @@ export class LayoutView {
       this.surface.redraw();
     };
     show(found.rules.flatMap((r) => r.markers));
-    this.shell.panel(drc ? 'Design rules' : 'Layout and schematic', el('div', { class: 'finds' }, el('p', {}, this.status.textContent),
+    this.shell.panel(drc ? 'Design rules' : 'Layout and schematic', el('div', { class: 'finds' }, el('p', {}, this.status.textContent), !drc && good && el('button', { class: 'primary', onclick: () => this.asLaidOut(run.run) }, 'Simulate it as laid out'),
       ...found.rules.map((r) => { let at = -1; const n = el('small', {}, String(r.count)); return el('button', { title: 'Shows each place in turn', onclick: () => { at = (at + 1) % Math.max(1, r.markers.length); const m = r.markers[at]; if (!m) return; n.textContent = `${at + 1} of ${r.count}`; show([m], true); if ((m.cell || cell) !== cell) this.say(`It is inside the cell ${m.cell}`); else if (m.label) this.say(m.label); } }, el('b', {}, r.rule), n, el('span', {}, r.description ?? '')); })));
+  }
+  // The matched layout's wires read back, resistance and capacitance, and the cell's own test bench run on them beside the schematic
+  async asLaidOut(run) {
+    const { library, cell } = this.where;
+    try {
+      this.say('Reading the wires back…');
+      const wires = await call('verify_extract', { run, resistance: true, coupling: true });
+      this.say('Simulating the two…');
+      const r = await call('ade_layout_compare', { library, cell }), [lib, tb, view] = r.bench.split('/'), at = { library: lib, cell: tb, view };
+      const { points } = await look('ade_history_get', { ...at, history: r.history }), of = (test) => points.find((p) => p.test === test), a = of(r.test), b = of(r.copy);
+      const wrong = [a, b].find((p) => p?.status !== 'done');
+      if (wrong || !a || !b) throw new Error(wrong?.error ?? 'the bench gave no results');
+      this.say(`${wires.nets.length} nets read back; both simulated on ${tb}`);
+      const end = r.copy.slice(r.test.length), names = Object.keys(a.outputs ?? {}), num = (o) => (typeof o?.value === 'number' ? o.value : null);
+      if (names.length) this.shell.panel('Schematic and layout', el('table', { class: 'keys' }, el('thead', {}, el('tr', {}, ['', 'Schematic', 'Layout', ''].map((h) => el('th', {}, h)))), el('tbody', {}, names.map((n) => { const x = num(a.outputs[n]), y = num(b.outputs[n + end] ?? b.outputs[n]); return el('tr', {}, el('td', {}, n), el('td', {}, x === null ? '' : si(x, 4)), el('td', {}, y === null ? '' : si(y, 4)), el('td', {}, x && y !== null ? `${y >= x ? '+' : ''}${(100 * (y - x) / Math.abs(x)).toFixed(1)} %` : '')); }))));
+      const first = await look('results_get', { run: a.dir, plot: 0 }), nets = Object.keys(first.vectors).filter((v) => /^v\(/.test(v)).map((v) => v.slice(2, -1)), best = ['out', 'vout', 'y'].find((n) => nets.includes(n)) ?? nets[0];
+      const net = (n) => (first.complex ? `dB20(VF(${n}))` : /^DC/i.test(first.name) ? `VDC(${n})` : `VT(${n})`), side = this.shell.split;
+      this.shell.show(new WaveView({ run: a.dir, title: cell, expressions: best ? [net(best)] : [], of: net, shell: this.shell, where: { library: lib, cell: tb, view: 'schematic' }, beside: { run: b.dir, name: 'layout', own: 'schematic' } }), 'wave', `${cell} as laid out`);
+      if (!side && !names.length) this.shell.panel(null);
+    } catch (e) { this.say(`✗ ${e.message}`); }
   }
   generate() { return this.do('layout_generate', { view: this.where.view }, (v) => `${v.devices} devices placed; Route joins them`).then(() => this.fit()); }
   async export() {

@@ -61,7 +61,7 @@ BSIM3 and EKV are left out: their Verilog-A sources do not say that they may be 
 
 ## Design rules, LVS and parasitics
 
-**DRC** and **LVS** in a layout's toolbar run the foundry's own decks, unchanged, in KLayout itself. It is a program of its own (GPL version 3) that the worker fetches with the first check (4.6 MB) and lends to the engine, which starts it as the desktop app does. A run is a fresh instance that reads and writes the project's files, and is gone after it. What was found is listed by rule, and a click shows each place. `verify_extract` reads a matched layout's resistance and capacitance back for a simulation.
+**DRC** and **LVS** in a layout's toolbar run the foundry's own decks, unchanged, in KLayout itself. It is a program of its own (GPL version 3) that the worker fetches with the first check (4.6 MB) and lends to the engine, which starts it as the desktop app does. A run is a fresh instance that reads and writes the project's files, and is gone after it. What was found is listed by rule, and a click shows each place. When LVS matches, **Simulate it as laid out** reads the wires' resistance and capacitance back, runs the cell's own test bench on them beside the schematic (`verify_extract`, `ade_layout_compare`), and shows both curves and what each result became.
 
 ```bash
 KLAYOUT_DIR=... RUBY_SOURCE=... sh web/klayout/build.sh             # ten minutes, once

@@ -7,8 +7,9 @@ const HUES = ['#4f9cf0', '#e0a03c', '#5bb98b', '#d472c4', '#e5636a', '#48b8c8', 
 const ticks = (a, b, n) => { const s = 10 ** Math.floor(Math.log10((b - a) / n)), d = [1, 2, 5, 10].map((k) => k * s).find((v) => (b - a) / v <= n) || s, out = []; for (let t = Math.ceil(a / d) * d; t <= b + d * 1e-6; t += d) out.push(Math.abs(t) < d * 1e-6 ? 0 : t); return out; };
 
 export class WaveView {
-  constructor({ run, title, expressions = [], marks = [], where = null, of = (net) => `VT(${net})`, shell = null }) {
+  constructor({ run, title, expressions = [], marks = [], where = null, of = (net) => `VT(${net})`, shell = null, beside = null }) {
     this.where = where; this.of = of; this.shell = shell; this.net = null;  // of: a net's voltage in this run, as an expression
+    this.beside = beside;  // {run, name, own}: a second run of the same, each curve of it dashed beside the first's, and what the first is called
     this.run = run; this.title = title; this.traces = []; this.cursors = []; this.marks = marks;
     this.canvas = el('canvas', { tabIndex: 0 });
     this.legend = el('div', { class: 'legend' });
@@ -27,19 +28,25 @@ export class WaveView {
   isLit(t) { return !!this.net && this.netOf(t)?.toLowerCase() === this.net; }
   shown() { this.redraw(); }
   async add(expression) {
+    await this.addOf(expression, this.run, this.beside?.own);
+    if (this.beside) await this.addOf(expression, this.beside.run, this.beside.name, true);
+  }
+  async addOf(expression, run, name = '', dashed = false) {
     try {
-      const v = await look('wave_eval', { run: this.run, expression });
+      const v = await look('wave_eval', { run, expression });
       if (v && Array.isArray(v.x)) {
         const y = v.y ?? v.re.map((re, k) => Math.hypot(re, v.im[k]));
-        this.traces = this.traces.filter((t) => t.expression !== expression).concat({ expression, x: v.x, y, hue: HUES[this.traces.length % HUES.length] });
+        const same = this.traces.find((t) => t.expression === expression && t.run !== run);  // (one hue for the two)
+        this.traces = this.traces.filter((t) => t.expression !== expression || t.run !== run);
+        this.traces.push({ expression, run, name, dashed, x: v.x, y, hue: same?.hue ?? HUES[new Set(this.traces.map((t) => t.expression)).size % HUES.length] });
         this.view = null; this.said.textContent = '';
-      } else this.said.textContent = `${expression} = ${typeof v === 'object' && v ? `${si(v.re)} ${v.im < 0 ? '-' : '+'} ${si(Math.abs(v.im))}j` : si(v, 6)}`;
+      } else this.said.textContent = `${dashed ? `${this.said.textContent}; ` : ''}${name ? `${name}: ` : ''}${expression} = ${typeof v === 'object' && v ? `${si(v.re)} ${v.im < 0 ? '-' : '+'} ${si(Math.abs(v.im))}j` : si(v, 6)}`;
     } catch (e) { this.said.textContent = `✗ ${e.message}`; }
     this.legends(); this.redraw();
   }
   legends() {
     const at = (t, x) => { let k = t.x.findIndex((v) => v >= x); if (k <= 0) k = 1; const f = (x - t.x[k - 1]) / (t.x[k] - t.x[k - 1] || 1); return t.y[k - 1] + f * (t.y[k] - t.y[k - 1]); };
-    this.legend.replaceChildren(...this.traces.map((t) => el('span', {}, el('i', { style: `background:${t.hue}` }), this.where && this.netOf(t) ? el('button', { class: 'net', title: 'Shows this net in the schematic and the layout', onclick: () => { const what = { library: this.where.library, cell: this.where.cell, net: this.netOf(t) }; this.light(what); this.shell?.probe(what, this); } }, t.expression) : t.expression, this.cursors.map((x, k) => el('b', {}, `${'AB'[k]} ${si(at(t, x))}`)), this.cursors.length === 2 && el('b', {}, `Δ ${si(at(t, this.cursors[1]) - at(t, this.cursors[0]))}`),
+    this.legend.replaceChildren(...this.traces.map((t) => el('span', {}, el('i', { style: `background:${t.hue}` }), this.where && this.netOf(t) ? el('button', { class: 'net', title: 'Shows this net in the schematic and the layout', onclick: () => { const what = { library: this.where.library, cell: this.where.cell, net: this.netOf(t) }; this.light(what); this.shell?.probe(what, this); } }, t.expression) : t.expression, t.name && el('small', {}, t.name), this.cursors.map((x, k) => el('b', {}, `${'AB'[k]} ${si(at(t, x))}`)), this.cursors.length === 2 && el('b', {}, `Δ ${si(at(t, this.cursors[1]) - at(t, this.cursors[0]))}`),
       el('button', { 'aria-label': `Remove ${t.expression}`, onclick: () => { this.traces = this.traces.filter((u) => u !== t); this.view = null; this.legends(); this.redraw(); } }, '×'))),
       ...(this.cursors.length ? [el('span', {}, this.cursors.map((x, k) => el('b', {}, `${'AB'[k]} at ${si(x, 5)}`)), this.cursors.length === 2 && el('b', {}, `Δ ${si(this.cursors[1] - this.cursors[0], 5)}`))] : []));
   }
@@ -76,7 +83,7 @@ export class WaveView {
       const some = this.traces.some((t) => this.isLit(t));
       for (const t of this.traces) {
         g.globalAlpha = some && !this.isLit(t) ? 0.3 : 1;
-        g.strokeStyle = t.hue; g.lineWidth = some && this.isLit(t) ? 3 : 1.75; g.lineJoin = 'round'; g.beginPath();
+        g.strokeStyle = t.hue; g.lineWidth = some && this.isLit(t) ? 3 : 1.75; g.setLineDash(t.dashed ? [7, 5] : []); g.lineJoin = 'round'; g.beginPath();
         // at most one low and one high a pixel: a million points draw as fast as a thousand
         let col = -1, lo = 0, hi = 0;
         const flush = () => { if (col >= 0) { g.lineTo(col, lo); if (hi !== lo) g.lineTo(col, hi); } };
@@ -90,7 +97,7 @@ export class WaveView {
         if (many) flush();
         g.stroke();
       }
-      g.globalAlpha = 1;
+      g.globalAlpha = 1; g.setLineDash([]);
       this.cursors.forEach((x, k) => { const p = s.px(x); g.strokeStyle = g.fillStyle = color('via'); g.lineWidth = 1; g.setLineDash(k ? [5, 3] : []); g.beginPath(); g.moveTo(p, s.t); g.lineTo(p, s.b); g.stroke(); g.setLineDash([]); g.textAlign = 'left'; g.fillText('AB'[k], p + 4, s.t + 8); });
       for (const m of this.marks) { const p = s.px(m); g.strokeStyle = color('warn'); g.setLineDash([2, 3]); g.beginPath(); g.moveTo(p, s.t); g.lineTo(p, s.b); g.stroke(); g.setLineDash([]); }
       g.restore();
