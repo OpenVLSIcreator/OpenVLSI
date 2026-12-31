@@ -27,4 +27,8 @@ Ruby 3.4.8, in KLayout, whose rule decks are written in it
 Yosys, as built by YoWASP, fetched from cdn.jsdelivr.net when Verilog is first synthesized
     Copyright Claire Xenia Wolf and contributors. ISC license. https://github.com/YosysHQ/yosys/blob/main/COPYING
 
+nextpnr, Project IceStorm and Project Trellis, as built by YoWASP, fetched from cdn.jsdelivr.net when a design is first built for an FPGA
+    Copyright their contributors. ISC license. https://github.com/YosysHQ/nextpnr , https://github.com/YosysHQ/icestorm ,
+    https://github.com/YosysHQ/prjtrellis
+
 The processes' models and the transistor models compiled into the engine: /engine/models-notices.txt

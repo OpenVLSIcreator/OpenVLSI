@@ -61,7 +61,7 @@ try {
   check(true, 'and the number opens the curve it was read from');
 
   await until(`/Saved/.test(document.getElementById('kept').textContent)`, 'the save');
-  await send('Page.reload'); await until(`!!document.querySelector('.welcome') && [...document.querySelectorAll('.cell')].some((c) => /filter/.test(c.textContent))`, 'the project after a reload', 60);
+  await js(`window.before = true`); await send('Page.reload'); await until(`!window.before && !!document.querySelector('.welcome') && [...document.querySelectorAll('.cell')].some((c) => /filter/.test(c.textContent))`, 'the project after a reload', 60);
   check((await js(`studio.look('ade_history_list', { library: 'mychip', cell: 'filter', view: 'maestro' })`)).length === 1, 'a reload finds the project again, and what it simulated');
 
   await js(`studio.shell.starter('analog_pex_crossprobe')`); await until(`studio.shell.active?.scene?.items?.length > 20`, 'the op-amp');
@@ -135,6 +135,14 @@ try {
   await js(`window.long = studio.call('verify_drc', { library: 'ihp', cell: 'huge', view: 'layout' }).then((v) => 'ended ' + v.violations, (e) => e.message); true`);
   await until(`/Verify drc/.test(document.getElementById('doing').textContent) && !document.getElementById('busy').hidden`, 'word of the check'); from = Date.now(); await on(`document.getElementById('halt')`);
   const gone = await js(`window.long`); check(gone === 'Stopped' && (await js(`studio.look('library_views', { library: 'ihp' })`)).big?.length === 1 && await js(`document.getElementById('busy').hidden`), `a check that does not answer goes with the engine, back in ${Date.now() - from} ms with the project whole: ${gone}`);
+  // Verilog to an FPGA's bitstream: the starter counter on a board, by the dialog (needs the network: Yosys and nextpnr come from it)
+  if (!process.env.OFFLINE) {
+    await js(`(async () => { const d = await studio.call('rtl_design_new', { design: 'blinky' }); studio.shell.source(d.verilog[0], d.top); await studio.shell.active.ready; })()`);
+    await on(button('Build for an FPGA')); await until(`document.querySelectorAll('dialog[open] .pins input').length === 11`, 'its pins'); from = Date.now();
+    await on(`document.querySelector('dialog[open] .primary')`); await until(`/^Slowest path/.test([...document.querySelectorAll('.fpga h3')].at(-1)?.textContent) || /✗/.test(studio.shell.active.said?.textContent)`, 'the bitstream', 90);
+    const chip = await js(`(() => { const v = studio.shell.active; return v.r ? [Object.values(v.r.report.fmax)[0].achieved, v.r.cells.length, v.r.bits.length, v.r.bits[0], [...document.querySelectorAll('.fpga td')][0].textContent] : [v.said.textContent]; })()`);
+    check(chip[0] > 12 && chip[1] > 8 && chip[2] > 1e5 && chip[4] === 'clk', `the starter counter on an iCEBreaker: reaches ${Math.round(chip[0])} MHz, ${chip[1]} cells placed, a bitstream of ${chip[2]} bytes (${Math.round((Date.now() - from) / 1000)} s with the tools' download)`);
+  }
   const round = await js(`(async () => { const { zip, unzip } = await import('/studio/zip.js'), out = {}; for (const f of await studio.ask('list')) out[f.path.slice(6)] = await studio.ask('read', { path: f.path });
     const packed = await zip(out).arrayBuffer(); await studio.ask('replace', { entries: {} }); const empty = (await studio.look('workspace_libraries')).length; await studio.ask('replace', { entries: await unzip(packed) }); return [empty, packed.byteLength, Object.keys(await studio.look('library_views', { library: 'mychip' }))]; })()`);
   check(round[0] === 0 && round[2].includes('filter'), `a project goes out as a .zip of ${Math.round(round[1] / 1000)} kB and comes back whole`);

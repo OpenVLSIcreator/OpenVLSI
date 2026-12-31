@@ -66,7 +66,7 @@ class Shell {
   drawTabs() {
     $('tabs').replaceChildren(el('button', { role: 'tab', 'aria-selected': String(!this.active), onclick: () => this.pick(null) }, 'Start'),
       ...this.tabs.map((t) => el('div', { class: 'tab', 'aria-selected': String(t.view === this.active) }, el('button', { role: 'tab', 'aria-selected': String(t.view === this.active), onclick: () => this.pick(t) }, icon(TYPES[t.type]), t.title), el('button', { class: 'quiet', 'aria-label': `Close ${t.title}`, onclick: () => this.shut(t) }, '×'))),
-      this.tabs.length > 1 && this.active && el('button', { class: 'beside', 'aria-pressed': String(this.split), title: 'Two views at once; click in one to work there', onclick: () => this.beside() }, 'Side by side'));
+      this.tabs.length < 2 || !this.active ? '' : el('button', { class: 'beside', 'aria-pressed': String(this.split), title: 'Two views at once; click in one to work there', onclick: () => this.beside() }, 'Side by side'));
   }
 
   // ---- Properties, on the right

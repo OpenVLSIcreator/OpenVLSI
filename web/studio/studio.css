@@ -169,6 +169,8 @@ dialog input, dialog select, dialog textarea { width: 100%; }
 .choices [aria-selected=true] { background: var(--via); color: var(--via-ink); } .choices [aria-selected=true] small { color: inherit; opacity: .85; }
 .palette { width: min(620px, 94vw); margin-top: 12vh; padding: 10px; }
 .palette .choices { max-height: 46vh; }
+.pins { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: 4px 10px; align-items: center; max-height: 32vh; overflow: auto; }
+.sheet.fpga { flex: 0 0 400px; } .fpga td:last-child { white-space: nowrap; } .fpga td.long { overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
 .finds { display: grid; gap: 4px; } .finds p { margin: 0 0 6px; } .finds button { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; text-align: start; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 4px; }
 .finds button span { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } .finds button:hover { border-color: currentColor; }
 .found { margin: 0; padding-inline-start: 18px; } .keys th { padding-inline-end: 18px; }

@@ -3,7 +3,7 @@ let yosysMod = null;
 
 async function ensureYosys() {
   if (!yosysMod) {
-    yosysMod = await import('https://cdn.jsdelivr.net/npm/@yowasp/yosys/gen/bundle.js');
+    yosysMod = await import('https://cdn.jsdelivr.net/npm/@yowasp/yosys@0.72.1309/gen/bundle.js');
   }
   return yosysMod;
 }

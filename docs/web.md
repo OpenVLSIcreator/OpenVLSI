@@ -30,6 +30,10 @@ The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `
 
 **Side by side** puts two views next to each other. A click on a wire, a name or a pin in a schematic lights that net in the cell's layout, a click on metal lights it in the schematic, and a curve's name in a plot does both; a part lights the cells drawn for it. **V** on a wire plots its voltage in the cell's last simulation. The layout side asks the engine (`layout_net` with a net's name), so it knows every piece of a net, joined yet or not.
 
+## Verilog on an FPGA
+
+**Build for an FPGA** beside a design's source asks for a board and its pins, already filled in where a port's name says what it is, and gives the clock it reaches, what it uses, where every cell lies with the slowest path through them, and the bitstream to load. Boards: iCEBreaker, iCEstick, the iCE40-HX8K breakout, TinyFPGA BX and ULX3S; another is a line in `web/studio/fpga.js`. The tools are Yosys, nextpnr and the chips' packers as [YoWASP](https://yowasp.org) builds them, fetched from a CDN the first time, at named versions.
+
 ## Stopping
 
 What has run for a second says so at the top, with **Stop**. The engine's thread is busy then and hears no messages, so Stop writes to a byte of its memory that TreeSPICE looks at before each linear solve: a simulation ends in about 0.1 s. What has not ended after three seconds (KLayout has no such byte) goes with the whole engine, which starts again on the project as it was before that command. Its undo history is then gone.
