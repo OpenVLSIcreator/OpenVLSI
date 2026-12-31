@@ -147,6 +147,7 @@ dialog::backdrop { background: rgb(10 14 20 / .4); }
 dialog form { display: grid; gap: 14px; padding: 18px 20px; }
 dialog h2 { font-size: 15px; }
 dialog p { margin: 0; }
+dialog .notices { margin: 0; max-height: 58vh; overflow: auto; white-space: pre-wrap; font: 11.5px/1.5 var(--mono, ui-monospace, monospace); }
 .why { color: var(--fail); min-height: 0; } .why:empty { display: none; }
 .row.end { justify-content: end; padding: 0; gap: 8px; }
 .row.end:hover { background: none; }

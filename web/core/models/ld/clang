@@ -1,0 +1,5 @@
+#!/bin/sh
+# openvaf's linker for the browser: one relocatable object of its objects
+out= objs=
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; -*) ;; *) objs="$objs $1";; esac; shift; done
+exec wasm-ld -r -o "$out" $objs

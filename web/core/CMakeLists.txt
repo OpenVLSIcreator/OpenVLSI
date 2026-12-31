@@ -6,6 +6,17 @@ target_link_libraries(treespice_call PUBLIC acutesim_engine)
 set(CMAKE_AUTOMOC ON)
 add_executable(openvlsi_core bridge.cpp qt_calls.cpp ${CMAKE_SOURCE_DIR}/app/session.cpp ${CMAKE_SOURCE_DIR}/app/session.h ${CMAKE_SOURCE_DIR}/app/scene.cpp)
 target_link_libraries(openvlsi_core PRIVATE openvlsi_cmd treespice_call)
+# The processes' transistor models, compiled from Verilog-A for this module (web/core/models/build.sh). Without them ideal parts simulate, and a kit's do not
+set(OPENVLSI_WEB_MODELS "${CMAKE_BINARY_DIR}/models" CACHE PATH "what web/core/models/build.sh made")
+if(EXISTS "${OPENVLSI_WEB_MODELS}/models.cpp")
+    file(GLOB model_objects CONFIGURE_DEPENDS "${OPENVLSI_WEB_MODELS}/*.o")
+    set_source_files_properties(${model_objects} PROPERTIES EXTERNAL_OBJECT ON)
+    target_sources(openvlsi_core PRIVATE "${OPENVLSI_WEB_MODELS}/models.cpp" ${model_objects})
+    target_compile_definitions(openvlsi_core PRIVATE OPENVLSI_WEB_MODELS)
+    target_compile_definitions(acutesim_engine_objects PRIVATE dlopen=ov_dlopen dlsym=ov_dlsym dlclose=ov_dlclose dlerror=ov_dlerror)  # TreeSPICE's loader finds them there
+else()
+    message(WARNING "no compiled transistor models (web/core/models/build.sh)")
+endif()
 target_link_options(openvlsi_core PRIVATE
     -lembind -sMODULARIZE=1 -sEXPORT_NAME=createOpenVLSI -sENVIRONMENT=web,worker,node -sFORCE_FILESYSTEM=1
     -sEXPORTED_RUNTIME_METHODS=FS,ccall,UTF8ToString,HEAPF32 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=8MB

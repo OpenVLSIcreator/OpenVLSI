@@ -1,0 +1,46 @@
+* SG13G2's 1.2 V transistors, poly resistors and MIM capacitor at their corners, from the files IHP publishes (github.com/IHP-GmbH/IHP-Open-PDK).
+* $MODELS is the PDK's folder ihp-sg13g2, $OSDI that of the compiled PSP103 and r3_cmc: kit_install fills them in.
+* Sections: tt, ss, ff, sf, fs, the transistors' (n first, then p) with the others typical, as SkyWater's kit has them; lo and hi: typical
+* transistors, the resistors and the capacitor at their least and their most.
+
+.lib tt
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
+.endl
+
+.lib ss
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_ss
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
+.endl
+
+.lib ff
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_ff
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
+.endl
+
+.lib sf
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_sf
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
+.endl
+
+.lib fs
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_fs
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
+.endl
+
+.lib lo
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_bcs
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_bcs
+.endl
+
+.lib hi
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_wcs
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_wcs
+.endl

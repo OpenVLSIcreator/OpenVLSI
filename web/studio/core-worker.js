@@ -60,6 +60,27 @@ function save() {
   });
 }
 
+// ---- The processes' own model files (web/core/models/build.sh), fetched when a project first simulates in that process
+const PACKS = ['sky130hd', 'ihp-sg13g2'], packs = new Map();
+let ready = Promise.resolve();  // what a command that writes or simulates waits for; reading and drawing go on
+const reads = new Set();
+function pack(kit) {
+  if (!PACKS.includes(kit)) return null;
+  if (!packs.has(kit)) {
+    packs.set(kit, (async () => {
+      postMessage({ event: 'fetching', kit });
+      const r = await fetch(`/engine/packs/${kit}.zip`), { unzip } = await import('/studio/zip.js');
+      if (!r.ok) throw new Error(`the models of ${kit} did not load (${r.status})`);
+      for (const [f, bytes] of Object.entries(await unzip(await r.arrayBuffer()))) put(`/packs/${kit}/${f}`, bytes);
+      postMessage({ event: 'fetched', kit });
+    })());
+    packs.get(kit).catch(() => packs.delete(kit));  // the next one that needs them tries again
+  }
+  return packs.get(kit);
+}
+// Without them its devices can still be drawn: a simulation says what it lacks
+const fetchFor = (kits) => { ready = ready.then(() => Promise.all([...new Set(kits)].map(pack))).catch((e) => postMessage({ event: 'log', line: String(e.message ?? e) })); return ready; };
+
 // ---- What the page asks
 const asks = {
   async start() {
@@ -91,9 +112,14 @@ const asks = {
     const r = text('ov_open', FILE);
     if (!r.ok) throw new Error(r.error);
     navigator.storage.persist?.().catch(() => {});
-    return { storage, commands: text('ov_commands').value };
+    fetchFor(Object.values(r.value));
+    const commands = text('ov_commands').value;
+    for (const c of commands) if (c.readOnly) reads.add(c.name);
+    return { storage, commands };
   },
-  call({ name, args }) {
+  async call({ name, args }) {
+    if (name === 'kit_install' && args?.kit) fetchFor([args.kit]);
+    if (!reads.has(name)) await ready;
     const r = text('ov_call', name, JSON.stringify(args ?? {}));
     if (!r.ok) throw new Error(r.error);
     return r.value;
@@ -133,6 +159,9 @@ const asks = {
     }
     const r = text('ov_open', FILE);
     if (!r.ok) throw new Error(r.error);
+    // its kits' models are where the desktop had them: here they are the page's
+    await fetchFor(Object.values(r.value));
+    for (const [library, kit] of Object.entries(r.value)) { const again = text('ov_call', 'kit_install', JSON.stringify({ kit, library })); if (!again.ok) postMessage({ event: 'log', line: again.error }); }
     save();
     return true;
   },

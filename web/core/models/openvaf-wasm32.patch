@@ -1,0 +1,132 @@
+diff --git a/openvaf/osdi/src/lib.rs b/openvaf/osdi/src/lib.rs
+index 520877d..3e0c8bc 100644
+--- a/openvaf/osdi/src/lib.rs
++++ b/openvaf/osdi/src/lib.rs
+@@ -53,18 +53,19 @@ const OSDI_VERSION: (u32, u32) = (0, 4);
+ 
+ use std::sync::Once;
+ 
+-use llvm_sys::target::{LLVM_InitializeNativeAsmPrinter, LLVM_InitializeNativeTarget};
++use llvm_sys::target::{
++    LLVM_InitializeAllAsmPrinters, LLVM_InitializeAllTargetInfos, LLVM_InitializeAllTargetMCs, LLVM_InitializeAllTargets,
++};
+ 
+ static LLVM_INIT: Once = Once::new();
+ 
+ fn initialize_llvm() {
++    // every target this LLVM has, for --target
+     LLVM_INIT.call_once(|| unsafe {
+-        if LLVM_InitializeNativeTarget() != 0 {
+-            panic!("Failed to initialize native target");
+-        }
+-        if LLVM_InitializeNativeAsmPrinter() != 0 {
+-            panic!("Failed to initialize native ASM printer");
+-        }
++        LLVM_InitializeAllTargetInfos();
++        LLVM_InitializeAllTargets();
++        LLVM_InitializeAllTargetMCs();
++        LLVM_InitializeAllAsmPrinters();
+     });
+ }
+ 
+diff --git a/openvaf/osdi/src/metadata.rs b/openvaf/osdi/src/metadata.rs
+index 9905212..1187ca0 100644
+--- a/openvaf/osdi/src/metadata.rs
++++ b/openvaf/osdi/src/metadata.rs
+@@ -13,7 +13,7 @@ use llvm_sys::core::{
+ use llvm_sys::prelude::LLVMValueRef;
+ use llvm_sys::target::{
+     LLVMABISizeOfType, LLVMByteOrder, LLVMByteOrdering, LLVMCreateTargetData, LLVMOffsetOfElement,
+-    LLVMTargetDataRef,
++    LLVMPointerSize, LLVMTargetDataRef,
+ };
+ use llvm_sys::LLVMValue;
+ use mir::{ValueDef, F_ZERO};
+@@ -96,7 +96,13 @@ impl osdi_0_4::OsdiAttributeValue {
+                     let llval = ctx.const_str_uninterned(s);
+                     let valref = llval as *const LLVMValue as LLVMValueRef;
+                     // Cast to array entry type
+-                    let ptr_as_int = LLVMConstPtrToInt(valref, elem_ty);
++                    // ponytail: a 32-bit pointer has no relocation in the union's i64, so a text attribute
++                    // of a wasm32 library is null; give the union a pointer-sized element if one is read
++                    let ptr_as_int = if ctx.target.pointer_width == 32 {
++                        LLVMConstInt(elem_ty, 0, 0)
++                    } else {
++                        LLVMConstPtrToInt(valref, elem_ty)
++                    };
+                     // Fill initializer array
+                     elems[0] = ptr_as_int;
+                 }
+@@ -271,6 +277,7 @@ impl<'ll> OsdiCompilationUnit<'_, '_, 'll> {
+                 JACOBIAN_PTR_REACT,
+             )
+         } as u32;
++        let ptr_size = unsafe { LLVMPointerSize(*target_data) };
+ 
+         module
+             .dae_system
+@@ -295,7 +302,7 @@ impl<'ll> OsdiCompilationUnit<'_, '_, 'll> {
+                 if entry.react != F_ZERO {
+                     flags |= JACOBIAN_ENTRY_REACT;
+                     react_ptr_off = jacobian_ptr_react_offset;
+-                    jacobian_ptr_react_offset += 8;
++                    jacobian_ptr_react_offset += ptr_size;
+                 }
+                 OsdiJacobianEntry {
+                     nodes: OsdiNodePair { node_1: entry.row.into(), node_2: entry.col.into() },
+diff --git a/openvaf/osdi/src/metadata/osdi_0_4.rs b/openvaf/osdi/src/metadata/osdi_0_4.rs
+index 8b2d5b5..95089b6 100644
+--- a/openvaf/osdi/src/metadata/osdi_0_4.rs
++++ b/openvaf/osdi/src/metadata/osdi_0_4.rs
+@@ -18,6 +18,8 @@ const STDLIB_BITCODE_X86_64_PC_WINDOWS_GNU: &[u8] =
+     include_bytes!(concat!(env!("OUT_DIR"), "/stdlib_0_4_x86_64-pc-windows-gnu.bc"));
+ const STDLIB_BITCODE_RISCV64_UNKNOWN_LINUX_GNU: &[u8] =
+     include_bytes!(concat!(env!("OUT_DIR"), "/stdlib_0_4_riscv64-unknown-linux-gnu.bc"));
++const STDLIB_BITCODE_WASM32_UNKNOWN_EMSCRIPTEN: &[u8] =
++    include_bytes!(concat!(env!("OUT_DIR"), "/stdlib_0_4_wasm32-unknown-emscripten.bc"));
+ pub fn stdlib_bitcode(target: &target::spec::Target) -> &'static [u8] {
+     match &*target.llvm_target {
+         "x86_64-unknown-linux-gnu" => STDLIB_BITCODE_X86_64_UNKNOWN_LINUX_GNU,
+@@ -28,6 +30,7 @@ pub fn stdlib_bitcode(target: &target::spec::Target) -> &'static [u8] {
+         "arm64-apple-macosx11.0.0" => STDLIB_BITCODE_ARM64_APPLE_MACOSX11_0_0,
+         "x86_64-pc-windows-gnu" => STDLIB_BITCODE_X86_64_PC_WINDOWS_GNU,
+         "riscv64-unknown-linux-gnu" => STDLIB_BITCODE_RISCV64_UNKNOWN_LINUX_GNU,
++        "wasm32-unknown-emscripten" => STDLIB_BITCODE_WASM32_UNKNOWN_EMSCRIPTEN,
+         triple => unreachable!("unknown target triple {triple}"),
+     }
+ }
+diff --git a/openvaf/target/src/spec.rs b/openvaf/target/src/spec.rs
+index 720342a..c8d87ee 100644
+--- a/openvaf/target/src/spec.rs
++++ b/openvaf/target/src/spec.rs
+@@ -159,6 +159,7 @@ supported_targets!(
+     ("aarch64-apple-darwin", aarch64_apple_darwin),
+     ("x86_64-pc-windows-gnu", x86_64_pc_windows_gnu),
+     ("riscv64-unknown-linux", riscv64_unknown_linux),
++    ("wasm32-unknown-emscripten", wasm32_unknown_emscripten),
+ );
+ 
+ impl Target {
+diff --git a/openvaf/target/src/spec/wasm32_unknown_emscripten.rs b/openvaf/target/src/spec/wasm32_unknown_emscripten.rs
+new file mode 100644
+index 0000000..ea535b0
+--- /dev/null
++++ b/openvaf/target/src/spec/wasm32_unknown_emscripten.rs
+@@ -0,0 +1,17 @@
++use crate::spec::{Target, TargetOptions};
++
++// 32-bit pointers in the descriptors, and the features a threaded module's objects must share.
++// Link with wasm-ld -r (or a script that does): there is no shared library to make.
++pub fn target() -> Target {
++    let options = TargetOptions {
++        features: "+atomics,+bulk-memory,+mutable-globals,+sign-ext".to_string(),
++        ..TargetOptions::default()
++    };
++    Target {
++        llvm_target: "wasm32-unknown-emscripten".to_string(),
++        pointer_width: 32,
++        data_layout: "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-f128:64-n32:64-S128-ni:1:10:20".to_string(),
++        arch: "wasm32".to_string(),
++        options,
++    }
++}

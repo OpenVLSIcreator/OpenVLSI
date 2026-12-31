@@ -1506,7 +1506,7 @@ void addPdkCommands(Registry& r) {
     r.add({"kit_install", "Brings a process kit's devices into the workspace as cells to place in a schematic: each with a symbol by what it is, its parameters and its line in a netlist (docs/kits.md). Again after "
                           "the kit changed, it brings them up to date and adds what is new; a symbol you changed stays. analogLib (ideal sources and passives, part_parameters) comes with the first.",
            object({{"kit", QJsonObject{{"type", "string"}, {"x-choices", true}, {"description", "the kit's name (kit_list)"}}}}, {{"library", param("string", "the library to make (default: the process's name)")},
-                   {"models", param("string", "for a kit whose models others publish (kit_check says so): the folder they are in. Kept with the library, for the next time")},
+                   {"models", param("string", "for a kit whose models others publish (kit_check says so): the folder they are in (default: the kit's own in the folder OPENVLSI_KIT_MODELS names). Kept with the library, for the next time")},
                    {"osdi", param("string", "for a kit that needs compiled models it does not have: the folder of the .osdi files (default: TREESPICE_OSDI_PATH's). Kept too")}}),
            [](Context& c, const QJsonObject& a) {
                const std::string name = a["kit"].toString().toStdString();
@@ -1536,6 +1536,10 @@ void addPdkCommands(Registry& r) {
                        folder = QJsonDocument::fromJson("[" + QByteArray::fromStdString(c.workspace.library(library).libraryProp(std::string("kit_") + key).value_or("\"\"")) + "]").array().at(0).toString().toStdString();
                    }
                }
+               for (auto& [key, folder] : given)  // kept from another computer, or gone
+                   if (!fs::is_directory(folder)) folder.clear();
+               // the folders of the kits' published models, each by the kit's name, where this computer has them all in one place
+               if (const char* env = std::getenv("OPENVLSI_KIT_MODELS"); env && given["models"].empty() && fs::is_directory(fs::path(env) / name)) given["models"] = (fs::path(env) / name).string();
                if (const char* env = std::getenv("TREESPICE_OSDI_PATH"); env && given["osdi"].empty()) given["osdi"] = std::string(env).substr(0, std::string(env).find(':'));
                // none of the folders it asks for: its devices can still be drawn and compared
                const bool bare = given["models"].empty() && std::any_of(t.models.begin(), t.models.end(), [&](const auto& m) { return m.first.rfind("$MODELS", 0) == 0 || kit::text(*k, m.first).find("$MODELS") != std::string::npos; });

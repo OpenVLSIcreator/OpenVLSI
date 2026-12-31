@@ -1,0 +1,22 @@
+What OpenVLSI Studio is made of, and on what terms
+
+OpenVLSI and TreeSPICE
+    Apache License 2.0. https://github.com/OpenVLSIcreator/OpenVLSI and https://github.com/OpenVLSIcreator/TreeSPICE
+
+Qt 6.9.3, its Core module, in the engine (openvlsi_core.wasm)
+    Copyright The Qt Company Ltd. and other contributors. GNU Lesser General Public License, version 3: https://www.gnu.org/licenses/lgpl-3.0.html
+    Its source: https://download.qt.io/archive/qt/6.9/6.9.3/ . To run the engine on a Qt of your own, give web/core/build.sh in OpenVLSI's source its
+    folder (QT_WASM) and put the files it makes in place of /engine.
+    Parts of it by others, as Qt lists them: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+Emscripten 3.1.70 and its C and C++ libraries, in the engine
+    Copyright the Emscripten Authors: MIT and University of Illinois/NCSA licenses. musl: MIT. libc++, libc++abi, libunwind and compiler-rt: Apache License
+    2.0 with LLVM exceptions. https://github.com/emscripten-core/emscripten/blob/3.1.70/LICENSE
+
+SQLite, in the engine
+    In the public domain. https://sqlite.org/copyright.html
+
+Yosys, as built by YoWASP, fetched from cdn.jsdelivr.net when Verilog is first synthesized
+    Copyright Claire Xenia Wolf and contributors. ISC license. https://github.com/YosysHQ/yosys/blob/main/COPYING
+
+The processes' models and the transistor models compiled into the engine: /engine/models-notices.txt

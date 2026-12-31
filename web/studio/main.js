@@ -137,7 +137,7 @@ class Shell {
   // ---- Any command
   palette() {
     const find = el('input', { placeholder: 'Find a command or a cell', 'aria-label': 'Find a command or a cell', autocomplete: 'off' }), list = el('div', { class: 'choices', role: 'listbox' });
-    const all = [{ name: 'New library', run: () => this.newLibrary() }, { name: 'New digital design', run: () => this.newRtl() }, { name: 'Export the project', run: () => this.exportProject() }, { name: 'Open a project file', run: () => this.importProject() }, { name: 'Keyboard shortcuts', run: keys },
+    const all = [{ name: 'New library', run: () => this.newLibrary() }, { name: 'New digital design', run: () => this.newRtl() }, { name: 'Export the project', run: () => this.exportProject() }, { name: 'Open a project file', run: () => this.importProject() }, { name: 'Keyboard shortcuts', run: keys }, { name: 'What it is made of (licenses)', run: notices },
       ...cellsKnown.map((c) => ({ name: `${c.cell} ${c.view}`, about: c.library, run: () => this.open(c, c.type) })), ...[...commands.values()].map((c) => ({ name: c.name, about: c.description, run: () => this.command(c.name) }))];
     let shown = [], k = 0;
     const show = () => {
@@ -187,7 +187,11 @@ $('rail').append(...[['design', 'design', 'Design'], ['rtl', 'rtl', 'Digital'], 
   el('button', { title: 'Commands', 'aria-label': 'Commands', class: 'low', onclick: () => { $('below').hidden = !$('below').hidden; } }, icon('console'), el('span', {}, 'Commands')));
 $('filter').addEventListener('input', () => shell.navigator());
 $('find').addEventListener('click', () => shell.palette());
-$('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'Keyboard shortcuts', run: keys }]); });
+async function notices() {
+  const [own, models] = await Promise.all(['/studio/notices.txt', '/engine/models-notices.txt'].map(async (u) => { const r = await fetch(u); return r.ok ? r.text() : ''; }));
+  dialog({ title: 'What OpenVLSI Studio is made of', wide: true, body: el('pre', { class: 'notices', tabindex: '0' }, `${own}\n${models}`) });
+}
+$('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'What it is made of', run: notices }, '-', { text: 'Keyboard shortcuts', run: keys }]); });
 addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) shell.palette(); } });
 // The drawing in front has the keys again once a dialog is done
 on('closed', () => setTimeout(() => { if (!document.querySelector('dialog[open]')) shell.active?.surface?.canvas.focus(); }));
@@ -200,6 +204,8 @@ on('log', ({ line }) => log(line, 'gave'));
 on('saving', () => shell.say('Saving…'));
 on('saved', () => shell.say('Saved in this browser'));
 on('not-saved', ({ why }) => shell.say(`Not saved: ${why}. Export the project to keep it`));
+on('fetching', ({ kit }) => shell.say(`Fetching the transistor models of ${kit}…`));
+on('fetched', ({ kit }) => shell.say(`The transistor models of ${kit} are here`));
 on('broken', ({ why }) => { $('loading').replaceChildren(el('p', {}, `The engine did not start: ${why}`)); });
 $('run').addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter' || !e.target.value.trim()) return;

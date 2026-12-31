@@ -103,7 +103,8 @@ same way (`{"file": "models/cntfet.va"}`): `kit_install` compiles it by OpenVAF,
 **Models someone else publishes** need not be copied into a kit. A model's `file` may start with `$MODELS/`, the folder of the foundry's files, or `$OSDI/`, that of compiled models, and a file of the kit's may
 name both in its `.include` and `.lib` lines. `kit_install` asks for the two folders (`models`, `osdi`), says which file is missing from them, and remembers them. `models_from` says who publishes them; without
 them a kit's devices can still be drawn and compared. SkyWater's kit is the example: `kits/sky130hd/models/sky130.lib` has the corners `tt`, `ff`, `ss`, `sf`, `fs`, and `ll` and `hh` for the capacitor's least
-and most, which a corner of an ADE setup picks by the file `kit_install` returns. Get its models from github.com/google/skywater-pdk-libs-sky130_fd_pr.
+and most, which a corner of an ADE setup picks by the file `kit_install` returns. Get its models from github.com/google/skywater-pdk-libs-sky130_fd_pr. IHP's is another, its folder
+`ihp-sg13g2` of github.com/IHP-GmbH/IHP-Open-PDK. Where a computer has the files of several processes in one folder, each under its kit's name, the variable `OPENVLSI_KIT_MODELS` names it and `models` need not be given.
 
 **A device of your own shape.** Name a script, and it can be a nanotube transistor, a ring resonator or a coil:
 

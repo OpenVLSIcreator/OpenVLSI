@@ -11,12 +11,18 @@
 #include <emscripten/emscripten.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
+
+#ifdef OPENVLSI_WEB_MODELS
+extern "C" const char* ov_model_files();
+#endif
 
 namespace {
 std::unique_ptr<app::Session> session;
@@ -77,8 +83,22 @@ EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
         fs::create_directories(at.parent_path());
         // where the session looks for the simulator; flow/subprocess_web.cpp runs the one in the module
         std::ofstream(QCoreApplication::applicationDirPath().toStdString() + "/treespice") << "in the module\n";
+#ifdef OPENVLSI_WEB_MODELS
+        // The compiled transistor models are in the module; a file for each is what a path to one finds
+        fs::create_directories("/osdi");
+        std::istringstream models(ov_model_files());
+        for (std::string f; models >> f;) std::ofstream("/osdi/" + f) << "in the module\n";
+        setenv("TREESPICE_OSDI_PATH", "/osdi", 1);
+#endif
+        setenv("OPENVLSI_KIT_MODELS", "/packs", 1);  // the processes' own model files, which the page puts there
         session = std::make_unique<app::Session>(QString::fromStdString(at.string()));
-        return reply({{"ok", true}, {"value", true}});
+        QJsonObject kits;  // the libraries that are a process kit's, and whose: their models are the page's to fetch
+        for (const auto& name : session->workspace().libraries()) {
+            try {
+                if (const auto kit = session->workspace().library(name).libraryProp("kit")) kits[QString::fromStdString(name)] = QJsonDocument::fromJson("[" + QByteArray::fromStdString(*kit) + "]").array().at(0);
+            } catch (const std::exception&) {}  // a library that does not open says so when it is asked for
+        }
+        return reply({{"ok", true}, {"value", kits}});
     } catch (const std::exception& e) {
         return failed(QString::fromStdString(e.what()));
     }

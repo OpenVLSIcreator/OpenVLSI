@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/../.."
 . "${EMSDK_ENV:-$HOME/Qt/emsdk/emsdk_env.sh}" >/dev/null 2>&1
 "${QT_WASM:-$HOME/Qt/6.9.3/wasm_multithread}/bin/qt-cmake" -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH="${QT_HOST:-$HOME/Qt/6.9.3/macos}" >/dev/null
-cmake --build build-web -j"${JOBS:-8}"
+cmake --build build-web --target openvlsi_core -j"${JOBS:-8}"
 node web/core/check.mjs build-web/web/core
 mkdir -p web/engine
 cp build-web/web/core/openvlsi_core.js build-web/web/core/openvlsi_core.wasm web/engine/
