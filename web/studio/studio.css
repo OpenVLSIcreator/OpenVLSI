@@ -110,6 +110,7 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .layer button { display: flex; align-items: center; gap: 7px; flex: 1; padding: 3px 8px; }
 .layer i { width: 12px; height: 12px; border-radius: 2px; }
 .layer small { margin-inline-start: auto; font: 11px var(--mono); }
+.log button { display: block; } .log button:hover { text-decoration: underline; } .signals { width: 220px; } .signals span { flex: 1; margin-inline-start: 8px; overflow: hidden; text-overflow: ellipsis; font: 12px/1.9 var(--mono); } .signals small { margin-inline-end: 8px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--rule); min-height: 32px; font: 12px var(--mono); }
 .legend span { display: flex; align-items: center; gap: 7px; }
 .legend i { width: 12px; height: 3px; }

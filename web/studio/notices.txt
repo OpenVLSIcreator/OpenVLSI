@@ -24,6 +24,11 @@ Ruby 3.4.8, in KLayout, whose rule decks are written in it
     Copyright Yukihiro Matsumoto and contributors. Ruby's license or the 2-clause BSD license: https://www.ruby-lang.org/en/about/license.txt
     Its source, unchanged: https://cache.ruby-lang.org/pub/ruby/3.4/ruby-3.4.8.tar.gz
 
+Icarus Verilog 12.0, programs of its own beside the engine (engine/icarus), fetched when a testbench is first run
+    Copyright Stephen Williams and contributors. GNU General Public License, version 2 or later: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+    Its source: https://github.com/steveicarus/iverilog/tree/v12_0 . One line is added to its scheduler, so that a page can stop it; that, and what it is built
+    with: web/icarus in OpenVLSI's source.
+
 Yosys, as built by YoWASP, fetched from cdn.jsdelivr.net when Verilog is first synthesized
     Copyright Claire Xenia Wolf and contributors. ISC license. https://github.com/YosysHQ/yosys/blob/main/COPYING
 

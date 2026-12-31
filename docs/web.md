@@ -7,8 +7,9 @@
 | Part | What it is |
 |---|---|
 | `web/core/` | The module, `openvlsi_core.wasm`: `bridge.cpp` takes a command's name and JSON, as `openvlsi-mcp` does, and gives what the editors draw, from `app/scene` and `layout/flatten` |
-| `flow/subprocess_web.cpp` | A page starts no programs. TreeSPICE runs inside the module, KLayout as a module beside it; anything else is refused with what to do instead |
+| `flow/subprocess_web.cpp` | A page starts no programs. TreeSPICE runs inside the module, KLayout and Icarus Verilog as modules beside it; anything else is refused with what to do instead |
 | `web/klayout/` | `klayout.wasm`: KLayout without its window, and the Ruby its rule decks are written in |
+| `web/icarus/` | Icarus Verilog's four programs, and what starts one from another |
 | `web/studio/core-worker.js` | Owns the module, in a worker. The project is the folder `/work` in its memory; every change is written through to the browser's private storage (OPFS) |
 | `web/studio/` | The interface, plain modules with no build step: `main` (window, navigator, command palette), `schematic`, `layout` (WebGL 2), `simulate`, `waves`, `rtl` |
 
@@ -23,6 +24,7 @@ sh web/core/build.sh            # builds the module, checks it in node, puts it 
 node web/serve.mjs              # the site as Vercel serves it, http://localhost:4173/studio
 node web/studio/check.mjs       # the whole page in a real Chrome, by keys and clicks
 node web/studio/check-lessons.mjs   # the lessons, each step of them
+node web/studio/check-digital.mjs   # a testbench, its waveforms, an FPGA's bitstream; the three can run at once
 ```
 
 The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`): browsers give threads to isolated pages only.
@@ -34,6 +36,17 @@ The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `
 ## Lessons
 
 The first page offers the app's lessons ([how they are written](lessons.md)) that need only what the page has: the inverter, its layout, the amplifier, and three more. The engine reads the same files, looks at the drawing and ticks each step, whichever way it was done; **Do it for me** runs the step's commands. Where the page does a thing by another name than the desktop's menus, `HERE` in `web/studio/lessons.js` has the words, and the check fails when one is missing. How far a lesson has gone is kept with the project.
+
+## Testbenches
+
+**Run the testbench** beside a design's source runs it in Icarus Verilog 12, says whether it passed, and shows each signal it recorded; a click reads them all at that time. **Check** names mistakes, and a click on one goes to its line. Icarus is four small programs that start one another (GPL version 2 or later, 1 MB to fetch, with the first test); `web/icarus/icarus.js` does for them what a shell does on a desktop.
+
+```bash
+ICARUS_DIR=... sh web/icarus/build.sh                    # a minute, once
+node web/icarus/check.mjs $ICARUS_DIR/ivtest/ivltests    # its own tests, some 3,050, here and in the desktop's Icarus
+```
+
+Every one of those says the same in both, word for word, but for the size of a computer word (32 bits here), which one of them prints. The routed netlist with its layout's delays, Verilator and coverage stay with the desktop app.
 
 ## Verilog on an FPGA
 

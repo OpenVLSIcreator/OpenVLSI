@@ -120,17 +120,6 @@ await run(async () => {
   const two = await js(`(() => { const v = studio.shell.active, at = (t) => { const k = t.y.findIndex((y, i) => i && t.x[i] > 40e-12 && y < 0.6); return t.x[k] * 1e12; }; return v.traces?.length === 2 ? [v.traces.map((t) => t.name).join(), ...v.traces.map(at), [...document.querySelectorAll('#panel tbody td')].map((x) => x.textContent).join(' ')] : [v.status.textContent]; })()`);
   check(two[0] === 'schematic,layout' && two[2] > two[1] + 0.05 && two[2] < two[1] + 20 && /^fall \S+ \S+ \+\d/.test(two[3]), `the inverter falls at ${two[1]?.toFixed?.(2)} ps by its schematic and ${two[2]?.toFixed?.(2)} ps with its own wires: ${two.at(-1)}`);
 
-  // Verilog to an FPGA's bitstream: the starter counter on a board, by the dialog (needs the network: Yosys and nextpnr come from it)
-  if (!process.env.OFFLINE) {
-    await js(`(async () => { const d = await studio.call('rtl_design_new', { design: 'blinky' }); studio.shell.source(d.verilog[0], d.top); await studio.shell.active.ready; })()`);
-    await on(button('Build for an FPGA')); await until(`document.querySelectorAll('dialog[open] .pins input').length === 11`, 'its pins');
-    await on(`document.querySelector('dialog[open] .primary')`); await until(`document.getElementById('busy').offsetParent && /Building for iCEBreaker/.test(document.getElementById('doing').textContent)`, 'the build to say so'); await on(`document.getElementById('halt')`);
-    await until(`/Stopped/.test(studio.shell.active.said.textContent) && document.getElementById('busy').hidden`, 'the build to stop', 5); check(true, 'Stop ends an FPGA build too');
-    await on(button('Build for an FPGA')); await until(`document.querySelectorAll('dialog[open] .pins input').length === 11`, 'its pins'); from = Date.now();
-    await on(`document.querySelector('dialog[open] .primary')`); await until(`/^Slowest path/.test([...document.querySelectorAll('.fpga h3')].at(-1)?.textContent) || /✗/.test(studio.shell.active.said?.textContent)`, 'the bitstream', 90);
-    const chip = await js(`(() => { const v = studio.shell.active; return v.r ? [Object.values(v.r.report.fmax)[0].achieved, v.r.cells.length, v.r.bits.length, v.r.bits[0], [...document.querySelectorAll('.fpga td')][0].textContent] : [v.said.textContent]; })()`);
-    check(chip[0] > 12 && chip[1] > 8 && chip[2] > 1e5 && chip[4] === 'clk', `the starter counter on an iCEBreaker: reaches ${Math.round(chip[0])} MHz, ${chip[1]} cells placed, a bitstream of ${chip[2]} bytes (${Math.round((Date.now() - from) / 1000)} s with the tools' download)`);
-  }
   const round = await js(`(async () => { const { zip, unzip } = await import('/studio/zip.js'), out = {}; for (const f of await studio.ask('list')) out[f.path.slice(6)] = await studio.ask('read', { path: f.path });
     const packed = await zip(out).arrayBuffer(); await studio.ask('replace', { entries: {} }); const empty = (await studio.look('workspace_libraries')).length; await studio.ask('replace', { entries: await unzip(packed) }); return [empty, packed.byteLength, Object.keys(await studio.look('library_views', { library: 'mychip' }))]; })()`);
   check(round[0] === 0 && round[2].includes('filter'), `a project goes out as a .zip of ${Math.round(round[1] / 1000)} kB and comes back whole`);

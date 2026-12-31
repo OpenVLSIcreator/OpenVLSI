@@ -1,6 +1,6 @@
 // Owns the engine (openvlsi_core.wasm) and the project. The project is the folder /work in the module's memory; each change is written through to the
 // browser's private storage (OPFS), so nothing leaves this computer and a reload finds it again.
-/* global importScripts, createOpenVLSI, createKLayout */
+/* global importScripts, createOpenVLSI, createKLayout, icarusOn */
 const WORK = '/work', FILE = `${WORK}/openvlsi.libs`, KEPT = 'openvlsi-project';
 let m = null, folder = null, kept = new Map(), saving = null, again = false;
 
@@ -100,7 +100,22 @@ function fetchKlayout() {
     postMessage({ event: 'fetched', what: 'KLayout' });
   })().catch((e) => { klayout = null; throw new Error(`KLayout did not load: ${e.message ?? e}`); });
 }
-// A run is an instance of its own, started and gone within this call: -rd name=value sets what the script -r reads as $name
+// ---- Icarus Verilog, which runs testbenches (web/icarus): four small programs, fetched with the first test, that start one another as on a desktop
+const ICARUS = new Set(['rtl_lint', 'test_run']);
+let icarus = null;
+function fetchIcarus() {
+  return icarus ??= (async () => {
+    postMessage({ event: 'fetching', what: 'Icarus Verilog' });
+    const names = ['iverilog', 'ivlpp', 'ivl', 'vvp'], get = async (f) => { const r = await fetch(`/engine/icarus/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; };
+    importScripts('/engine/icarus/icarus.js', ...names.map((n) => `/engine/icarus/${n}.js`));
+    const programs = Object.fromEntries(await Promise.all(names.map(async (n) => [n, { create: self[`create_${n}`], module: await WebAssembly.compileStreaming(get(`${n}.wasm`)) }])));
+    const includes = Object.fromEntries(await Promise.all(['constants.vams', 'disciplines.vams'].map(async (f) => [f, await (await get(f)).text()])));
+    const stop = m.ccall('ov_stop', 'number'), run = icarusOn(m.FS, programs, includes, () => Atomics.load(new Uint8Array(m.HEAPF32.buffer), stop) === 1);
+    for (const n of ['iverilog', 'vvp']) { (m.tools ??= {})[n] = (args, dir) => run(n, args, dir); m.FS.writeFile(`/tools/${n}`, 'in the page\n'); m.FS.chmod(`/tools/${n}`, 0o755); }
+    postMessage({ event: 'fetched', what: 'Icarus Verilog' });
+  })().catch((e) => { icarus = null; throw new Error(`Icarus Verilog did not load: ${e.message ?? e}`); });
+}
+// A run of KLayout is an instance of its own, started and gone within this call: -rd name=value sets what the script -r reads as $name
 function runKlayout(program, args, dir) {
   const words = ['/run.rb'];
   let script = '', said = '';
@@ -155,7 +170,8 @@ const asks = {
     if (name === 'kit_install' && args?.kit) fetchFor([args.kit]);
     if (checks || (name === 'lesson_start' && lessonChecks)) await Promise.all([ready, fetchKlayout()]);
     else if (!reads.has(name)) await ready;
-    if (!reads.has(name) || checks) while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
+    if (ICARUS.has(name)) await fetchIcarus();
+    if (!reads.has(name) || checks || name === 'test_run') while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
     const r = text('ov_call', name, JSON.stringify(args ?? {}));
     if (!r.ok) throw new Error(r.error);
     return r.value;

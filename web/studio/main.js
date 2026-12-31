@@ -130,7 +130,7 @@ class Shell {
   }
   async offerParts() { await call('analog_lib_install'); this.active?.askInstance?.(); }
   async newRtl() { const f = el('input', { spellcheck: false, placeholder: 'counter' }); dialog({ title: 'New digital design', ok: 'Create', body: el('div', { class: 'fields' }, el('div', { class: 'field' }, el('label', {}, 'Name'), f, el('small', {}, 'It starts as a small working counter with a testbench.'))), act: async () => { const d = await call('rtl_design_new', { design: f.value.trim() }); this.source(d.verilog[0], d.top); } }); }
-  source(file, top) { const had = this.tabs.find((t) => t.key === JSON.stringify({ file })); had ? this.pick(had) : this.show(new RtlView(file, top, this), 'rtl', file.split('/').pop(), { file }); }
+  source(file, top) { const had = this.tabs.find((t) => t.key === JSON.stringify({ file })); if (had) { this.pick(had); return had.view; } return this.show(new RtlView(file, top, this), 'rtl', file.split('/').pop(), { file }); }
   async simulate({ library, cell }) {
     const views = (await look('library_views', { library }))[cell] ?? [];
     let v = views.find((x) => x.type === 'maestro')?.view;

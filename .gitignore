@@ -242,4 +242,5 @@ web/.vercel/
 build-web/
 build-ruby/
 build-klayout/
+build-icarus/
 web/engine/

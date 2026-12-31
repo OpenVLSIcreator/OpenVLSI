@@ -1,5 +1,5 @@
-// A browser starts no processes. TreeSPICE is linked into the module and runs here as a call; KLayout is a module of its own, which the page's worker
-// lends (Module.tools, web/studio/core-worker.js); any other tool is refused with what to do instead.
+// A browser starts no processes. TreeSPICE is linked into the module and runs here as a call; KLayout and Icarus are modules of their own, which the page's
+// worker lends (Module.tools, web/studio/core-worker.js); any other tool is refused with what to do instead.
 #include "subprocess.h"
 
 #include "acutesim_engine/engine_api/engine_callbacks.h"
@@ -76,8 +76,8 @@ void flushAll() {
 SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCallback stderrCb) {
     SubprocessResult r;
     const std::string tool = fs::path(command_).filename().string();
-    if (tool == "klayout") {
-        const std::string said = "/tmp/.klayout.out";
+    if (tool != "treespice") {
+        const std::string said = "/tmp/.tool.out";
         std::error_code none;
         fs::create_directories("/tmp", none);
         if (const int code = lent(tool, args_, workDir_, said); code >= 0) {
@@ -87,8 +87,6 @@ SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCal
             if (stdoutCb && !r.stdout_output.empty()) stdoutCb(r.stdout_output);
             return r;
         }
-    }
-    if (tool != "treespice") {
         r.exit_code = 127;
         r.stderr_output = tool + " does not run in the browser: use the desktop app for this step\n";
         if (stderrCb) stderrCb(r.stderr_output);

@@ -96,7 +96,9 @@ EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
 #endif
         setenv("OPENVLSI_KIT_MODELS", "/packs", 1);  // the processes' own model files, which the page puts there
         setenv("ORFS_FLOW_HOME", "/flow", 1);        // and their rule decks, in platforms/<kit>
-        setenv("KLAYOUT_CMD", "/tools/klayout", 1);  // there once the page has it (flow/subprocess_web.cpp)
+        setenv("KLAYOUT_CMD", "/tools/klayout", 1);  // these are there once the page has them (flow/subprocess_web.cpp)
+        setenv("IVERILOG_EXE", "/tools/iverilog", 1);
+        setenv("VVP_EXE", "/tools/vvp", 1);
         // how far each lesson has gone is a file of the project's
         QCoreApplication::setOrganizationName("OpenVLSI");
         QSettings::setDefaultFormat(QSettings::IniFormat);

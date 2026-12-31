@@ -1,11 +1,11 @@
-// A real Chrome on the Studio page, driven by keys and clicks: for check.mjs and check-lessons.mjs, which can run side by side. Without an address it serves this
+// A real Chrome on the Studio page, driven by keys and clicks: for check.mjs, check-lessons.mjs and check-digital.mjs, which can run side by side. Without an address it serves this
 // folder itself. CHROME names the browser.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const here = path.dirname(new URL(import.meta.url).pathname), port = process.argv[1].includes('lessons') ? 4180 : 4179;
+const here = path.dirname(new URL(import.meta.url).pathname), port = 4179 + ['check.mjs', 'check-lessons.mjs', 'check-digital.mjs'].indexOf(path.basename(process.argv[1]));
 export const at = process.argv[2] ?? `http://localhost:${port}`;
 const chrome = process.env.CHROME ?? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
 if (!chrome) { console.log('SKIP: no Chrome (set CHROME)'); process.exit(0); }
@@ -42,7 +42,9 @@ export async function run(body) {
   await send('Runtime.enable'); await send('Page.enable');
   await body();
 } catch (e) { check(false, e.message); console.log(await js(`document.body.innerText.slice(0, 600)`).catch(() => ''), troubles.slice(0, 5)); } finally {
-  ws?.close(); browser.kill(); server?.kill(); await sleep(400);
+  ws?.close(); server?.kill();
+  const gone = new Promise((f) => { browser.once('exit', f); }); browser.kill();
+  await Promise.race([gone, sleep(3000).then(() => browser.kill('SIGKILL'))]); await sleep(200);  // one that stays would answer the next check
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
 }
   console.log(bad ? `FAILED: ${bad}` : 'PASSED');
