@@ -1,4 +1,5 @@
 // openroad script.tcl [-log file] [-metrics file]: OpenROAD for a page, which runs a script and ends
+#include "exec.h"
 #include "ord/OpenRoad.hh"
 #include "ord/InitOpenRoad.hh"
 #include "ord/Design.h"
@@ -8,29 +9,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <iterator>
-#include <string>
-
-#include <emscripten/em_asm.h>
-
-namespace {
-// Tcl's exec: the page does what the flow's scripts ask of the system (flow.js)
-int exec(ClientData, Tcl_Interp* tcl, int count, Tcl_Obj* const words[]) {
-    std::string line;
-    for (int k = 1; k < count; ++k) line += std::string(Tcl_GetString(words[k])) + '\n';
-    const int code = MAIN_THREAD_EM_ASM_INT({
-        const r = Module.exec(UTF8ToString($0).split("\n").slice(0, -1));
-        FS.writeFile("/tmp/.said", r.said);
-        return r.code;
-    }, line.c_str());
-    std::ifstream in("/tmp/.said");
-    std::string said((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (!said.empty() && said.back() == '\n') said.pop_back();
-    Tcl_SetObjResult(tcl, Tcl_NewStringObj(said.data(), (int)said.size()));
-    return code ? TCL_ERROR : TCL_OK;
-}
-}  // namespace
 
 int main(int argc, char** argv) {
     const char *script = nullptr, *log = nullptr, *metrics = nullptr;
@@ -44,7 +22,7 @@ int main(int argc, char** argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp* tcl = Tcl_CreateInterp();
     if (Tcl_Init(tcl) != TCL_OK) return std::fprintf(stderr, "Tcl: %s\n", Tcl_GetStringResult(tcl)), 1;
-    Tcl_CreateObjCommand(tcl, "exec", exec, nullptr, nullptr);
+    Tcl_CreateObjCommand(tcl, "exec", askThePage, nullptr, nullptr);
     // the application, which the commands find by what they ask Tcl for
     Tcl_SetAssocData(tcl, "design", nullptr, new ord::Design(new ord::Tech(tcl)));
     ord::initOpenRoad(tcl, log, metrics, true);
