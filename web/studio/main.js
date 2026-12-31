@@ -204,8 +204,8 @@ on('log', ({ line }) => log(line, 'gave'));
 on('saving', () => shell.say('Saving…'));
 on('saved', () => shell.say('Saved in this browser'));
 on('not-saved', ({ why }) => shell.say(`Not saved: ${why}. Export the project to keep it`));
-on('fetching', ({ kit }) => shell.say(`Fetching the transistor models of ${kit}…`));
-on('fetched', ({ kit }) => shell.say(`The transistor models of ${kit} are here`));
+on('fetching', ({ what }) => shell.say(`Fetching ${what}…`));
+on('fetched', ({ what }) => shell.say(`${what} loaded`));
 on('broken', ({ why }) => { $('loading').replaceChildren(el('p', {}, `The engine did not start: ${why}`)); });
 $('run').addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter' || !e.target.value.trim()) return;

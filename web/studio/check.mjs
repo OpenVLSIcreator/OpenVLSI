@@ -76,6 +76,31 @@ try {
   for (const p of [[0, -100], [100, 0], [400, -100]]) { await key('l'); await type('gnd!'); await key('Enter'); await sleep(150); await click(...await world(...p)); await sleep(150); await key('Escape'); }
   const sky = await js(`(async () => { const at = studio.shell.active.where, v = await studio.look('view_get', at); await studio.call('instance_set_params', { ...at, instance: v.instances.find((i) => /vdc/.test(i.master)).name, params: { vdc: '1.8' } }); const r = await studio.call('simulate', { ...at, cards: ['.op'] }); return [v.instances.map((i) => i.master), await studio.look('wave_eval', { run: r.dir ?? r.run, expression: 'IOP(V0)' })]; })()`);
   check(/nfet_01v8/.test(sky[0].join()) && sky[1] < -1e-5 && sky[1] > -1e-2, `a SkyWater transistor, by its foundry's models, as a diode on 1.8 V: ${(-1e6 * sky[1]).toFixed(1)} uA`);
+  // The foundry's own rule decks, by the layout's keys: a routed inverter passes both; a sliver of metal is found; and its parasitics are read back
+  await js(`(async () => {
+    const c = studio.call, at = { library: 'ihp', cell: 'inv', view: 'schematic' };
+    await c('kit_install', { kit: 'ihp-sg13g2' }); await c('library_create', { library: 'ihp', process: 'sg13g2' }); await c('cell_create', { library: 'ihp', cell: 'inv' }); await c('view_create', { library: 'ihp', cell: 'inv', type: 'schematic' });
+    for (const [name, cell, y, s] of [['MN', 'sg13_lv_nmos', 0, 'VSS'], ['MP', 'sg13_lv_pmos', 400, 'VDD']]) {
+      await c('instance_add', { ...at, master_library: 'sg13g2', master_cell: cell, x: 0, y, name });
+      for (const p of (await c('view_get', { library: 'sg13g2', cell, view: 'symbol' })).pins) await c('label_add', { ...at, x: p.at[0], y: p.at[1] + y, name: { D: 'Y', G: 'A', S: s, B: s }[p.name] });
+    }
+    for (const [n, name] of ['A', 'Y', 'VDD', 'VSS'].entries()) await c('pin_add', { ...at, name, direction: 'inputOutput', x: -600, y: 200 * n });
+    await c('layout_generate', { library: 'ihp', cell: 'inv' }); await c('layout_route', { library: 'ihp', cell: 'inv' });
+    studio.shell.open({ library: 'ihp', cell: 'inv', view: 'layout' }, 'layout');
+  })()`);
+  const said = `studio.shell.active?.status?.textContent ?? ''`;
+  await until(`studio.shell.active?.where?.cell === 'inv' && studio.shell.active?.data?.shapes > 20`, 'the inverter', 60); await sleep(300);
+  let from = Date.now(); await key('d'); await until(`/No design rule|places break|✗/.test(${said})`, 'the design rules', 90);
+  check(/No design rule/.test(await js(said)), `IHP's own DRC deck, by KLayout in the page: ${await js(said)} (${Date.now() - from} ms with its download)`);
+  if (/✗/.test(await js(said))) console.log((await js(`studio.look('verify_status', { run: 'ihp_inv/drc.1' })`)).log_tail);
+  await key('v'); await until(`/match:|differ|✗/.test(${said})`, 'the comparison', 60); check(/match: 2 devices, 4 nets/.test(await js(said)), `and its LVS deck: ${await js(said)}`);
+  const wires = await js(`studio.call('verify_extract', { run: 'ihp_inv/lvs.1', resistance: true, coupling: true }).then((e) => [e.nets.length, e.total_ff ?? e.capacitance_ff ?? e.coupling_ff, e.devices])`);
+  check(wires[0] === 4 && wires[1] > 0.1 && wires[2] === 2, `its wires' resistance and capacitance are extracted: ${wires}`);
+  await js(`(async () => { const b = studio.shell.active.data.box; await studio.call('layout_shape_add', { library: 'ihp', cell: 'inv', view: 'layout', layer: 'Metal1', kind: 'rect', points: [[b[2] + 2000, b[1]], [b[2] + 2050, b[1] + 3000]] }); })()`); await sleep(400);
+  from = Date.now(); await key('d'); await until(`/places break|No design/.test(${said})`, 'the broken rule', 60);
+  const finds = await js(`[...document.querySelectorAll('.finds button b')].map((b) => b.textContent)`);
+  check(finds.some((f) => /^M1/.test(f)), `a 50 nm sliver of metal breaks ${finds} (${Date.now() - from} ms)`);
+  await on(`document.querySelector('.finds button')`); check(await js(`studio.shell.active.lines.length >= 4 && studio.shell.active.surface.scale > 0`), 'and a click shows where');
   const round = await js(`(async () => { const { zip, unzip } = await import('/studio/zip.js'), out = {}; for (const f of await studio.ask('list')) out[f.path.slice(6)] = await studio.ask('read', { path: f.path });
     const packed = await zip(out).arrayBuffer(); await studio.ask('replace', { entries: {} }); const empty = (await studio.look('workspace_libraries')).length; await studio.ask('replace', { entries: await unzip(packed) }); return [empty, packed.byteLength, Object.keys(await studio.look('library_views', { library: 'mychip' }))]; })()`);
   check(round[0] === 0 && round[2].includes('filter'), `a project goes out as a .zip of ${Math.round(round[1] / 1000)} kB and comes back whole`);

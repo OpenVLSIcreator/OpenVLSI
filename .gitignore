@@ -240,4 +240,6 @@ datasets/
 !web/*.html
 web/.vercel/
 build-web/
+build-ruby/
+build-klayout/
 web/engine/

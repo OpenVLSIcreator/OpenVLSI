@@ -1,4 +1,5 @@
-// A browser starts no processes. TreeSPICE is linked into the module and runs here as a call; any other tool is refused with what to do instead.
+// A browser starts no processes. TreeSPICE is linked into the module and runs here as a call; KLayout is a module of its own, which the page's worker
+// lends (Module.tools, web/studio/core-worker.js); any other tool is refused with what to do instead.
 #include "subprocess.h"
 
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <iterator>
 #include <mutex>
 
+#include <emscripten/em_asm.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -50,6 +52,19 @@ private:
     int was_;
 };
 
+// A tool of the worker's: its exit code, with what it said in the file `said`; -1 where it has none of that name. On the module's own thread, as its files are
+int lent(const std::string& tool, const std::vector<std::string>& args, const std::string& dir, const std::string& said) {
+    std::string words;
+    for (const auto& a : args) words += a + '\n';
+    return MAIN_THREAD_EM_ASM_INT({
+        const run = Module.tools && Module.tools[UTF8ToString($0)];
+        if (!run) return -1;
+        const r = run(UTF8ToString($1).split("\n").slice(0, -1), UTF8ToString($2));
+        FS.writeFile(UTF8ToString($3), r.said);
+        return r.code;
+    }, tool.c_str(), words.c_str(), dir.c_str(), said.c_str());
+}
+
 void flushAll() {
     std::cout.flush(), std::cerr.flush(), std::clog.flush();
     std::fflush(nullptr);
@@ -59,6 +74,18 @@ void flushAll() {
 SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCallback stderrCb) {
     SubprocessResult r;
     const std::string tool = fs::path(command_).filename().string();
+    if (tool == "klayout") {
+        const std::string said = "/tmp/.klayout.out";
+        std::error_code none;
+        fs::create_directories("/tmp", none);
+        if (const int code = lent(tool, args_, workDir_, said); code >= 0) {
+            std::ifstream in(said, std::ios::binary);
+            r.exit_code = code;
+            r.stdout_output.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (stdoutCb && !r.stdout_output.empty()) stdoutCb(r.stdout_output);
+            return r;
+        }
+    }
     if (tool != "treespice") {
         r.exit_code = 127;
         r.stderr_output = tool + " does not run in the browser: use the desktop app for this step\n";

@@ -16,6 +16,14 @@ Emscripten 3.1.70 and its C and C++ libraries, in the engine
 SQLite, in the engine
     In the public domain. https://sqlite.org/copyright.html
 
+KLayout 0.30.12, a program of its own beside the engine (klayout.wasm), fetched when a layout is first checked
+    Copyright Matthias Koefferlein and contributors. GNU General Public License, version 3: https://www.gnu.org/licenses/gpl-3.0.html
+    Its source, unchanged: https://github.com/KLayout/klayout/tree/v0.30.12 . What it is built with: web/klayout in OpenVLSI's source.
+
+Ruby 3.4.8, in KLayout, whose rule decks are written in it
+    Copyright Yukihiro Matsumoto and contributors. Ruby's license or the 2-clause BSD license: https://www.ruby-lang.org/en/about/license.txt
+    Its source, unchanged: https://cache.ruby-lang.org/pub/ruby/3.4/ruby-3.4.8.tar.gz
+
 Yosys, as built by YoWASP, fetched from cdn.jsdelivr.net when Verilog is first synthesized
     Copyright Claire Xenia Wolf and contributors. ISC license. https://github.com/YosysHQ/yosys/blob/main/COPYING
 

@@ -7,7 +7,8 @@
 | Part | What it is |
 |---|---|
 | `web/core/` | The module, `openvlsi_core.wasm`: `bridge.cpp` takes a command's name and JSON, as `openvlsi-mcp` does, and gives what the editors draw, from `app/scene` and `layout/flatten` |
-| `flow/subprocess_web.cpp` | A page starts no programs. TreeSPICE runs inside the module; anything else is refused with what to do instead |
+| `flow/subprocess_web.cpp` | A page starts no programs. TreeSPICE runs inside the module, KLayout as a module beside it; anything else is refused with what to do instead |
+| `web/klayout/` | `klayout.wasm`: KLayout without its window, and the Ruby its rule decks are written in |
 | `web/studio/core-worker.js` | Owns the module, in a worker. The project is the folder `/work` in its memory; every change is written through to the browser's private storage (OPFS) |
 | `web/studio/` | The interface, plain modules with no build step: `main` (window, navigator, command palette), `schematic`, `layout` (WebGL 2), `simulate`, `waves`, `rtl` |
 
@@ -32,19 +33,36 @@ SkyWater 130 and IHP SG13G2 simulate with their foundries' own models. A desktop
 | Step | What it does |
 |---|---|
 | `web/core/models/openvaf-wasm32.patch` | Teaches OpenVAF-reloaded to compile Verilog-A for WebAssembly |
-| `web/core/models/build.sh` | Compiles the models, packs the model files the kits read into `web/engine/packs`, and gathers the authors' notices |
+| `web/core/models/build.sh` | Compiles the models, packs the model files and rule decks the kits read into `web/engine/packs`, and gathers the authors' notices |
 | `web/core/models/embed.py` | Gives each model's functions names of their own, and TreeSPICE a loader that finds them |
 
-Run it once, before `web/core/build.sh`; without it the page has ideal parts only. A process's files are fetched when a project first uses it (2.7 MB for SkyWater, 74 kB for IHP).
+Run it once, before `web/core/build.sh`; without it the page has ideal parts only. A process's files are fetched when a project first uses it (2.7 MB for SkyWater, 170 kB for IHP).
 
 ```bash
-OPENVAF_DIR=... SKY130_MODELS=... IHP_PDK=... sh web/core/models/build.sh
+OPENVAF_DIR=... SKY130_MODELS=... IHP_PDK=... ORFS=... sh web/core/models/build.sh
 KIT_MODELS=... KIT_OSDI=... node web/core/models/check.mjs build-web/web/core build/openvlsi-mcp
 ```
 
 The second puts 13 devices of the two processes on a voltage sweep, in the module and in the desktop's engine, and compares the currents: they agree to 15 digits. `KIT_MODELS` is a folder with each kit's model files under the kit's name, `KIT_OSDI` one with the desktop's compiled models.
 
 BSIM3 and EKV are left out: their Verilog-A sources do not say that they may be passed on.
+
+## Design rules, LVS and parasitics
+
+**DRC** and **LVS** in a layout's toolbar run the foundry's own decks, unchanged, in KLayout itself. It is a program of its own (GPL version 3) that the worker fetches with the first check (3.7 MB) and lends to the engine, which starts it as the desktop app does. A run is a fresh instance that reads and writes the project's files, and is gone after it. What was found is listed by rule, and a click shows each place. `verify_extract` reads a matched layout's resistance and capacitance back for a simulation.
+
+```bash
+KLAYOUT_DIR=... RUBY_SOURCE=... sh web/klayout/build.sh             # ten minutes, once
+node web/klayout/check.mjs <desktop's klayout> <OpenROAD-flow-scripts>/flow/platforms
+```
+
+The second runs both foundries' DRC decks over layouts of random shapes, here and in the desktop's KLayout: 11,214 markers of 253 rules, the same ones.
+
+| Limit | Why |
+|---|---|
+| One thread | A deck that asks for more is run on one. The two decks take 0.7 s and 1.4 s here, 0.5 s and 0.9 s on a desktop |
+| Ruby decks only | There is no Python in the module. OpenVLSI's own scripts are Ruby for that reason |
+| 4 GB of memory | Ruby's collector is off, as it cannot see values WebAssembly holds outside its memory. Enough for cells and blocks; check a whole chip on the desktop |
 
 ## Projects
 
@@ -54,6 +72,5 @@ A project open in a second tab is worked on in that tab's memory alone, and the 
 
 ## What is not here yet
 
-- **Design rules and LVS** by a process's own deck: they run in KLayout, a separate program. A layout's connections are checked here (`layout_connectivity`).
 - **Place and route** (OpenROAD). Verilog is synthesized by Yosys in the page.
 - A simulation cannot be stopped once it runs, and they run one at a time.

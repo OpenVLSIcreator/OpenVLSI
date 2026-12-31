@@ -91,6 +91,8 @@ EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
         setenv("TREESPICE_OSDI_PATH", "/osdi", 1);
 #endif
         setenv("OPENVLSI_KIT_MODELS", "/packs", 1);  // the processes' own model files, which the page puts there
+        setenv("ORFS_FLOW_HOME", "/flow", 1);        // and their rule decks, in platforms/<kit>
+        setenv("KLAYOUT_CMD", "/tools/klayout", 1);  // there once the page has it (flow/subprocess_web.cpp)
         session = std::make_unique<app::Session>(QString::fromStdString(at.string()));
         QJsonObject kits;  // the libraries that are a process kit's, and whose: their models are the page's to fetch
         for (const auto& name : session->workspace().libraries()) {

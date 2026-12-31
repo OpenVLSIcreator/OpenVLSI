@@ -19,7 +19,7 @@ export class LayoutView {
     this.status = el('span', { class: 'said', role: 'status' });
     const b = (text, key, run) => el('button', { title: `${text} (${key})`, onclick: () => { run(); this.surface.canvas.focus(); } }, text, el('kbd', {}, key));
     this.bar = el('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Layout tools' }, b('Rectangle', 'R', () => this.use('rect')), b('Ruler', 'K', () => this.use('ruler')), b('Delete', 'Del', () => this.remove()), b('Undo', 'U', () => this.undo()), b('Redo', 'Shift+U', () => this.undo('edit_redo')), el('i'),
-      b('From schematic', 'G', () => this.generate()), b('Route', 'W', () => this.do('layout_route', {}, (v) => `Routed ${v.routed?.length ?? 0} nets${v.failed?.length ? `, ${v.failed.length} not` : ''}`)), b('Unrouted', 'N', () => this.connect()), el('i'), b('Fit', 'F', () => this.fit()), b('Export GDS', 'E', () => this.export()));
+      b('From schematic', 'G', () => this.generate()), b('Route', 'W', () => this.do('layout_route', {}, (v) => `Routed ${v.routed?.length ?? 0} nets${v.failed?.length ? `, ${v.failed.length} not` : ''}`)), b('Unrouted', 'N', () => this.connect()), el('i'), b('DRC', 'D', () => this.verify('verify_drc')), b('LVS', 'V', () => this.verify('verify_lvs')), el('i'), b('Fit', 'F', () => this.fit()), b('Export GDS', 'E', () => this.export()));
     this.palette = el('div', { class: 'layers', 'aria-label': 'Layers' });
     this.element = el('div', { class: 'editor' }, this.bar, el('div', { class: 'split' }, this.surface.box, this.palette), el('div', { class: 'foot' }, this.status, this.coords = el('span', { class: 'coords' })));
     this.stop = on('changed', (e) => { if (!e.args?.library || e.args.library === this.where.library || true) this.load(); });
@@ -153,6 +153,25 @@ export class LayoutView {
     this.lines = (v?.nets ?? []).flatMap((n) => n.flightLines.map(([x0, y0, x1, y1]) => [[x0, y0], [x1, y1]]));
     this.surface.redraw();
   }
+  // The process's own rule decks, run by KLayout: what they find, by rule, and each place marked in the layout
+  async verify(check) {
+    const drc = check === 'verify_drc', { library, cell, view } = this.where;
+    this.say(drc ? 'Checking the design rules…' : 'Comparing with the schematic…');
+    let run, found;
+    try { run = await call(check, { library, cell, view }); if (run.error) throw new Error(run.error); found = await look('verify_markers', { run: run.run }); } catch (e) { return this.say(`✗ ${e.message}`); }
+    const good = drc ? run.clean : run.matched, total = found.total;
+    this.say(drc ? (good ? 'No design rule is broken' : `${total} places break ${found.rules.length} design rules`) : (good ? `Layout and schematic match: ${run.devices_layout} devices, ${run.nets_layout} nets` : 'Layout and schematic differ'));
+    const boxOf = (points) => { const k = 1e-6 / (this.data?.unit_m || 1e-9), xs = points.map((p) => p[0] * k), ys = points.map((p) => p[1] * k); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    const show = (markers, zoom) => {
+      const here = markers.filter((m) => m.points.length && (m.cell || cell) === cell).map((m) => boxOf(m.points));
+      this.lines = here.flatMap(([x0, y0, x1, y1]) => [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]]);
+      if (zoom && here.length) { const b = [Math.min(...here.map((h) => h[0])), Math.min(...here.map((h) => h[1])), Math.max(...here.map((h) => h[2])), Math.max(...here.map((h) => h[3]))], pad = Math.max(b[2] - b[0], b[3] - b[1], 400); this.surface.fit([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]); this.surface.fitTo = null; }
+      this.surface.redraw();
+    };
+    show(found.rules.flatMap((r) => r.markers));
+    this.shell.panel(drc ? 'Design rules' : 'Layout and schematic', el('div', { class: 'finds' }, el('p', {}, this.status.textContent),
+      ...found.rules.map((r) => { let at = -1; const n = el('small', {}, String(r.count)); return el('button', { title: 'Shows each place in turn', onclick: () => { at = (at + 1) % Math.max(1, r.markers.length); const m = r.markers[at]; if (!m) return; n.textContent = `${at + 1} of ${r.count}`; show([m], true); if ((m.cell || cell) !== cell) this.say(`It is inside the cell ${m.cell}`); else if (m.label) this.say(m.label); } }, el('b', {}, r.rule), n, el('span', {}, r.description ?? '')); })));
+  }
   generate() { return this.do('layout_generate', { view: this.where.view }, (v) => `${v.devices} devices placed; Route joins them`).then(() => this.fit()); }
   async export() {
     const file = `/work/${this.where.cell}.gds`;
@@ -181,7 +200,7 @@ export class LayoutView {
     c.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(e.shiftKey ? 'edit_redo' : 'edit_undo'); } return; }
       const k = (e.shiftKey ? 'Shift+' : '') + (e.key.length === 1 ? e.key.toUpperCase() : e.key), pan = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-      const run = { Escape: () => { this.use('select'); this.lines = []; }, Delete: () => this.remove(), Backspace: () => this.remove(), U: () => this.undo(), 'Shift+U': () => this.undo('edit_redo'), F: () => this.fit(), R: () => this.use('rect'), K: () => this.use('ruler'), G: () => this.generate(), W: () => this.do('layout_route', {}, (v) => `Routed ${v.routed?.length ?? 0} nets`), N: () => this.connect(), E: () => this.export(), ']': () => this.surface.zoom(1.5), '[': () => this.surface.zoom(1 / 1.5) }[k];
+      const run = { Escape: () => { this.use('select'); this.lines = []; }, Delete: () => this.remove(), Backspace: () => this.remove(), U: () => this.undo(), 'Shift+U': () => this.undo('edit_redo'), F: () => this.fit(), R: () => this.use('rect'), K: () => this.use('ruler'), G: () => this.generate(), W: () => this.do('layout_route', {}, (v) => `Routed ${v.routed?.length ?? 0} nets`), N: () => this.connect(), D: () => this.verify('verify_drc'), V: () => this.verify('verify_lvs'), E: () => this.export(), ']': () => this.surface.zoom(1.5), '[': () => this.surface.zoom(1 / 1.5) }[k];
       if (pan) { e.preventDefault(); this.surface.fitTo = null; this.surface.x += pan[0] * 60 / this.surface.scale; this.surface.y += pan[1] * 60 / this.surface.scale; this.surface.redraw(); } else if (run) { e.preventDefault(); run(); }
     });
   }

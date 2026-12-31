@@ -1,6 +1,6 @@
 // Owns the engine (openvlsi_core.wasm) and the project. The project is the folder /work in the module's memory; each change is written through to the
 // browser's private storage (OPFS), so nothing leaves this computer and a reload finds it again.
-/* global importScripts, createOpenVLSI */
+/* global importScripts, createOpenVLSI, createKLayout */
 const WORK = '/work', FILE = `${WORK}/openvlsi.libs`, KEPT = 'openvlsi-project';
 let m = null, folder = null, kept = new Map(), saving = null, again = false;
 
@@ -68,11 +68,12 @@ function pack(kit) {
   if (!PACKS.includes(kit)) return null;
   if (!packs.has(kit)) {
     packs.set(kit, (async () => {
-      postMessage({ event: 'fetching', kit });
+      postMessage({ event: 'fetching', what: `the models and rules of ${kit}` });
       const r = await fetch(`/engine/packs/${kit}.zip`), { unzip } = await import('/studio/zip.js');
       if (!r.ok) throw new Error(`the models of ${kit} did not load (${r.status})`);
-      for (const [f, bytes] of Object.entries(await unzip(await r.arrayBuffer()))) put(`/packs/${kit}/${f}`, bytes);
-      postMessage({ event: 'fetched', kit });
+      for (const [f, bytes] of Object.entries(await unzip(await r.arrayBuffer()))) put(f.startsWith('flow/') ? `/flow/platforms/${kit}/${f.slice(5)}` : `/packs/${kit}/${f}`, bytes);
+      put('/flow/Makefile', new Uint8Array());  // where the engine looks for rule decks
+      postMessage({ event: 'fetched', what: `The models and rules of ${kit}` });
     })());
     packs.get(kit).catch(() => packs.delete(kit));  // the next one that needs them tries again
   }
@@ -80,6 +81,33 @@ function pack(kit) {
 }
 // Without them its devices can still be drawn: a simulation says what it lacks
 const fetchFor = (kits) => { ready = ready.then(() => Promise.all([...new Set(kits)].map(pack))).catch((e) => postMessage({ event: 'log', line: String(e.message ?? e) })); return ready; };
+
+// ---- KLayout, which runs a process's own rule decks (web/klayout): a program beside the engine, fetched with the first check. The engine starts it as the
+// desktop app does (flow/subprocess_web.cpp), and it reads and writes the engine's files.
+const KLAYOUT = new Set(['verify_drc', 'verify_lvs', 'verify_lvs_report', 'verify_erc', 'verify_extract', 'verify_markers', 'layout_fill']);
+let klayout = null;
+function fetchKlayout() {
+  return klayout ??= (async () => {
+    postMessage({ event: 'fetching', what: 'KLayout, which checks layouts' });
+    importScripts('/engine/klayout.js');
+    const program = await WebAssembly.compileStreaming(fetch('/engine/klayout.wasm'));
+    (m.tools ??= {}).klayout = (args, dir) => runKlayout(program, args, dir);
+    m.FS.mkdirTree('/tools'); m.FS.writeFile('/tools/klayout', 'in the page\n'); m.FS.chmod('/tools/klayout', 0o755);
+    postMessage({ event: 'fetched', what: 'KLayout' });
+  })().catch((e) => { klayout = null; throw new Error(`KLayout did not load: ${e.message ?? e}`); });
+}
+// A run is an instance of its own, started and gone within this call: -rd name=value sets what the script -r reads as $name
+function runKlayout(program, args, dir) {
+  const words = ['/run.rb'];
+  let script = '', said = '';
+  for (let k = 0; k < args.length; ++k) if (args[k] === '-rd') words.push('-v', args[++k]); else if (args[k] === '-r') script = args[++k];
+  if (script.endsWith('.py')) return { code: 1, said: 'KLayout runs Ruby here, and this script is Python\n' };
+  const print = (l) => { said += `${l}\n`; }, k = { print, printErr: print, instantiateWasm(imports, done) { const i = new WebAssembly.Instance(program, imports); done(i, program); return i.exports; } };
+  createKLayout(k);
+  for (const at of ['/work', '/flow']) if (m.FS.analyzePath(at).exists) { k.FS.mkdirTree(at); k.FS.mount(k.PROXYFS, { root: at, fs: m.FS }, at); }
+  if (dir) k.FS.chdir(dir);
+  try { return { code: k.callMain([...words, '-v', `deck=${script}`]) ?? 0, said }; } catch (e) { return { code: 1, said: `${said}${e?.stack ?? e}\n` }; }
+}
 
 // ---- What the page asks
 const asks = {
@@ -119,7 +147,8 @@ const asks = {
   },
   async call({ name, args }) {
     if (name === 'kit_install' && args?.kit) fetchFor([args.kit]);
-    if (!reads.has(name)) await ready;
+    if (KLAYOUT.has(name)) await Promise.all([ready, fetchKlayout()]);
+    else if (!reads.has(name)) await ready;
     const r = text('ov_call', name, JSON.stringify(args ?? {}));
     if (!r.ok) throw new Error(r.error);
     return r.value;

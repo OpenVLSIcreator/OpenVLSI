@@ -403,80 +403,69 @@ const flow::Platform& platformOf(const oadb::Library& l) {
 
 // LVS's cross-reference, read by KLayout's own API from its database: every circuit, net, device, pin and subcircuit paired
 // layout to schematic with its status, a net's connections on each side, and where each item that differs lies in the layout.
-const char* kXrefScript = R"PY(
-import json, pya
-lvs = pya.LayoutVsSchematic()
-lvs.read(lvsdb)
-x, ly = lvs.xref(), lvs.internal_layout()
+const char* kXrefScript = R"RB(
+require 'json'
+lvs = RBA::LayoutVsSchematic::new
+lvs.read($lvsdb)
+x, ly = lvs.xref, lvs.internal_layout
 dbu = ly.dbu
-status = {x.Match: "match", x.MatchWithWarning: "warning", x.Mismatch: "mismatch", x.NoMatch: "nomatch", x.Skipped: "skipped", x.None_: "none"}
-top = lvs.internal_top_cell().name
-def name(o): return o.expanded_name() if o else None
-def um(b): return [round(b.left * dbu, 4), round(b.bottom * dbu, 4), round(b.right * dbu, 4), round(b.top * dbu, 4)]
-def term(t): return "%s.%s" % (t.device().expanded_name(), t.terminal_def().name) if t else None
-def scpin(t): return "%s.%s" % (t.subcircuit().expanded_name(), t.pin().name()) if t else None
-circuits = []
-for cp in x.each_circuit_pair():
-    a, b = cp.first(), cp.second()
-    items, counts = [], {}
-    def add(kind, pair, extra):
-        st = status[pair.status()]
-        counts.setdefault(kind, {}).setdefault(st, 0)
-        counts[kind][st] += 1
-        it = {"kind": kind, "layout": name(pair.first()), "schematic": name(pair.second()), "status": st}
-        if st != "match":
-            it.update(extra(pair))
-        items.append(it)
-    def net(n):
-        out = {"connections": [[term(t.first()), term(t.second())] for t in x.each_net_terminal_pair(n)] +
-                              [[scpin(t.first()), scpin(t.second())] for t in x.each_net_subcircuit_pin_pair(n)],
-               "pins": [[p.first() and p.first().pin().name(), p.second() and p.second().pin().name()] for p in x.each_net_pin_pair(n)]}
-        if n.first():
-            box, shapes = pya.Box(), []
-            for i in lvs.layer_indexes():  # merged layer by layer: across them, a well would swallow the wires in it
-                region = lvs.shapes_of_net(n.first(), lvs.layer_by_index(i), True).merged()
-                box += region.bbox()
-                shapes += [um(p.bbox()) for p in region.each()]
-            if not box.empty():
-                out["box"] = um(box)
-                out["shapes"] = shapes[:200]  # ponytail: a chip-wide net is cut at 200 boxes; its box is still whole
-        return out
-    def device(d):
-        out = {}
-        f, g = d.first(), d.second()
-        if f:
-            out["class"] = f.device_class().name
-            if f.device_abstract:
-                bb = ly.cell(f.device_abstract.cell_index()).dbbox().transformed(f.trans)
-                out["box"] = [round(bb.left, 4), round(bb.bottom, 4), round(bb.right, 4), round(bb.top, 4)]
-        elif g:
-            out["class"] = g.device_class().name
-        params = {}
-        for side, dev in ((0, f), (1, g)):
-            if dev:
-                for p in dev.device_class().parameter_definitions():
-                    params.setdefault(p.name, [None, None])[side] = dev.parameter(p.name)
-        out["parameters"] = params
-        return out
-    def subcircuit(sc):
-        out = {}
-        f = sc.first()
-        ci = f and f.circuit_ref() and f.circuit_ref().cell_index
-        ci = ci() if callable(ci) else ci
-        if ci is not None and ci is not False:
-            bb = ly.cell(ci).dbbox().transformed(f.trans)
-            out["box"] = [round(bb.left, 4), round(bb.bottom, 4), round(bb.right, 4), round(bb.top, 4)]
-            out["cell"] = f.circuit_ref().name
-        return out
-    if a and b:
-        for n in x.each_net_pair(cp): add("net", n, net)
-        for d in x.each_device_pair(cp): add("device", d, device)
-        for p in x.each_pin_pair(cp): add("pin", p, lambda p: {})
-        for sc in x.each_subcircuit_pair(cp): add("subcircuit", sc, subcircuit)
-    circuits.append({"layout": a.name if a else None, "schematic": b.name if b else None, "status": status[cp.status()],
-                     "top": bool(a and a.name == top), "counts": counts, "items": items})
-json.dump({"top": top, "circuits": circuits}, open(out, "w"))
-)PY";
+Ref = RBA::NetlistCrossReference
+status = { Ref::Match => "match", Ref::MatchWithWarning => "warning", Ref::Mismatch => "mismatch", Ref::NoMatch => "nomatch", Ref::Skipped => "skipped", Ref::None => "none" }.to_h { |k, v| [k.to_i, v] }
+top = lvs.internal_top_cell.name
+name = ->(o) { o && o.expanded_name }
+um = ->(b) { [b.left, b.bottom, b.right, b.top].map { |v| (v * dbu).round(4) } }
+placed = ->(cell, trans) { b = ly.cell(cell).dbbox.transformed(trans); [b.left, b.bottom, b.right, b.top].map { |v| v.round(4) } }
+term = ->(t) { t && "#{t.device.expanded_name}.#{t.terminal_def.name}" }
+scpin = ->(t) { t && "#{t.subcircuit.expanded_name}.#{t.pin.name}" }
+pin = ->(p) { p && p.pin.name }
+all = ->(of, each, *args) { out = []; of.send(each, *args) { |i| out << i }; out }
+
+net = lambda do |n|
+  out = { connections: all.(x, :each_net_terminal_pair, n).map { |t| [term.(t.first), term.(t.second)] } + all.(x, :each_net_subcircuit_pin_pair, n).map { |t| [scpin.(t.first), scpin.(t.second)] },
+          pins: all.(x, :each_net_pin_pair, n).map { |p| [pin.(p.first), pin.(p.second)] } }
+  if n.first
+    box, shapes = RBA::Box::new, []
+    lvs.layer_indexes.each do |i|  # merged layer by layer: across them, a well would swallow the wires in it
+      region = lvs.shapes_of_net(n.first, lvs.layer_by_index(i), true).merged
+      box += region.bbox
+      region.each { |p| shapes << um.(p.bbox) }
+    end
+    out.update(box: um.(box), shapes: shapes.first(200)) unless box.empty?  # ponytail: a chip-wide net is cut at 200 boxes; its box is still whole
+  end
+  out
+end
+device = lambda do |d|
+  out, params = {}, {}
+  f, g = d.first, d.second
+  out[:class] = (f || g).device_class.name if f || g
+  out[:box] = placed.(f.device_abstract.cell_index, f.trans) if f && f.device_abstract
+  [f, g].each_with_index { |dev, side| dev && dev.device_class.parameter_definitions.each { |p| (params[p.name] ||= [nil, nil])[side] = dev.parameter(p.name) } }
+  out.merge(parameters: params)
+end
+subcircuit = lambda do |sc|
+  f = sc.first
+  f && f.circuit_ref ? { box: placed.(f.circuit_ref.cell_index, f.trans), cell: f.circuit_ref.name } : {}
+end
+
+circuits = all.(x, :each_circuit_pair).map do |cp|
+  a, b = cp.first, cp.second
+  items, counts = [], {}
+  add = lambda do |kind, pair, extra|
+    st = status[pair.status.to_i]
+    (counts[kind] ||= Hash.new(0))[st] += 1
+    it = { kind: kind, layout: name.(pair.first), schematic: name.(pair.second), status: st }
+    items << (st == "match" ? it : it.merge(extra.(pair)))
+  end
+  if a && b
+    all.(x, :each_net_pair, cp).each { |n| add.("net", n, net) }
+    all.(x, :each_device_pair, cp).each { |d| add.("device", d, device) }
+    all.(x, :each_pin_pair, cp).each { |p| add.("pin", p, ->(_) { {} }) }
+    all.(x, :each_subcircuit_pair, cp).each { |sc| add.("subcircuit", sc, subcircuit) }
+  end
+  { layout: a && a.name, schematic: b && b.name, status: status[cp.status.to_i], top: !!(a && a.name == top), counts: counts, items: items }
+end
+File.write($out, JSON.generate({ top: top, circuits: circuits }))
+)RB";
 
 // A script of ours run by KLayout: it reads what defs name and writes JSON to `out`
 QJsonObject klayoutJson(const char* text, const fs::path& script, const fs::path& out, const std::vector<std::string>& defs) {
@@ -509,7 +498,7 @@ bool fresh(const fs::path& cache, const fs::path& source, const fs::path& script
 // Cached beside the database
 QJsonObject lvsCrossReference(const fs::path& lvsdb) {
     if (!fs::exists(lvsdb)) throw std::invalid_argument("no LVS report: " + lvsdb.string());
-    const fs::path cache = lvsdb.string() + ".xref.json", script = lvsdb.string() + ".xref.py";
+    const fs::path cache = lvsdb.string() + ".xref.json", script = lvsdb.string() + ".xref.rb";
     if (fresh(cache, lvsdb, script, kXrefScript)) return readJson(cache);
     return klayoutJson(kXrefScript, script, cache, {"lvsdb=" + lvsdb.string()});
 }
@@ -517,146 +506,136 @@ QJsonObject lvsCrossReference(const fs::path& lvsdb) {
 // The electrical rule check: what no comparison of two netlists can see, because both may have it. Run over each netlist
 // of an LVS report, flat (or over a schematic's CDL alone): device terminals by role (a path through the device, a gate, a bulk,
 // a plate), supplies by name.
-const char* kErcScript = R"PY(
-import json, re, pya
-sides, ly, pins = [], None, {"layout": set(), "schematic": set()}
-if lvsdb:
-    lvs = pya.LayoutVsSchematic()
-    lvs.read(lvsdb)
-    ly = lvs.internal_layout()
-    sides = [("layout", lvs.netlist()), ("schematic", lvs.reference)]
-    x, top = lvs.xref(), lvs.internal_top_cell().name
-    for cp in x.each_circuit_pair():  # a top-level net that is a pin on one side is one on the other: LVS paired them
-        if cp.first() and cp.second() and cp.first().name == top:
-            for n in x.each_net_pair(cp):
-                if n.first() and n.second() and (n.first().pin_count() or n.second().pin_count()):
-                    pins["layout"].add(n.first().expanded_name())
-                    pins["schematic"].add(n.second().expanded_name())
-else:
-    import os, tempfile
-    nl = pya.Netlist()
-    raw = open(cdl).read()
-    fixed = []
-    for line in raw.splitlines():
-        m = re.match(r"^([RCL]\S+)\s+(\S+)\s+(\S+)\s+([A-Za-z_]\S*)(.*)$", line.strip())
-        if m:
-            kind = m.group(1)[0].upper()
-            val = "1k" if kind == "R" else ("1p" if kind == "C" else "1n")
-            fixed.append("%s %s %s %s%s" % (m.group(1), m.group(2), m.group(3), val, m.group(5)))
-        else:
-            fixed.append(line)
-    tf = tempfile.NamedTemporaryFile("w", suffix=".cdl", delete=False)
-    tf.write("\n".join(fixed) + "\n")
-    tf.close()
-    try:
-        nl.read(tf.name, pya.NetlistSpiceReader())
-    finally:
-        os.unlink(tf.name)
-    sides = [("schematic", nl)]
-given = {"power": [n.lower() for n in power.split(",") if n], "ground": [n.lower() for n in ground.split(",") if n]}
-usual = {"power": re.compile(r"^(a|d|io)?(vdd|vcc|vpwr)", re.I), "ground": re.compile(r"^((a|d|io)?(vss|gnd|vgnd)|0$)", re.I)}
-def supply(kind, name):  # a net joined from several labels is named "a,b" (SkyWater's VNB,VSS): a supply if any of them is
-    return any(n.lower() in given[kind] if given[kind] else bool(usual[kind].match(n)) for n in name.split(","))
-def roles(dc):
-    names = {t.name for t in dc.terminal_definitions()}
-    if {"S", "G", "D"} <= names: return {"S": "path", "D": "path", "G": "gate", "B": "bulk"}
-    if {"C", "B", "E"} <= names: return {"C": "path", "E": "path", "B": "gate", "S": "bulk"}
-    if isinstance(dc, (pya.DeviceClassCapacitor, pya.DeviceClassDiode)): return {"A": "plate", "B": "plate", "C": "plate", "W": "bulk"}
-    if {"mim_top", "mim_btm"} <= names: return {"mim_top": "plate", "mim_btm": "plate", "mim_sub": "bulk"}
-    if isinstance(dc, (pya.DeviceClassResistor, pya.DeviceClassInductor)): return {"A": "path", "B": "path", "W": "bulk"}
-    return {n: "path" for n in names}  # a class this does not know: nothing is claimed about it
-def polarity(dc):  # ponytail: by the class's name; a PDK whose names say neither gets no bulk-supply check
-    n = dc.name.lower()
-    return "p" if re.search(r"pmos|pfet|pch", n) else "n" if re.search(r"nmos|nfet|nch", n) else None
-result = {"sides": {}, "violations": []}
-for side, netlist in sides:
-    nl = netlist.dup()
-    # Flat but for black boxes (LVS's blanked macros and pads: pins, no devices), whose pins are what drives and loads their nets
-    # ponytail: the whole chip flat in memory; past some millions of transistors, check cell by cell instead
-    black = {c.name for c in nl.each_circuit() if c.pin_count() and not any(True for _ in c.each_device()) and not any(True for _ in c.each_subcircuit()) and c.has_refs()}
-    for c in list(nl.each_circuit_top_down()):
-        if c.has_refs() and c.name not in black:
-            nl.flatten_circuit(c)
-    counts = {"devices": 0, "nets": 0, "power": [], "ground": []}
-    def box(d):
-        if side != "layout" or not d.device_abstract: return None
-        b = ly.cell(d.device_abstract.cell_index()).dbbox().transformed(d.trans)
-        return [round(b.left, 4), round(b.bottom, 4), round(b.right, 4), round(b.top, 4)]
-    def add(rule, net, devices, detail):
-        boxes = [b for b in (box(d) for d in devices[:50]) if b]  # ponytail: a net's first 50 devices are marked
-        result["violations"].append({"rule": rule, "side": side, "net": net and net.expanded_name(), "devices": [d.expanded_name() for d in devices[:50]],
-                                  "device_count": len(devices), "detail": detail, "boxes": boxes})
-    for c in nl.each_circuit():
-        nets = list(c.each_net())
-        counts["devices"] += len(list(c.each_device()))
-        counts["nets"] += len(nets)
-        key = lambda n: (n.expanded_name(), n.cluster_id)  # two pieces of an open net may share a name
-        is_pin = lambda n: n.pin_count() > 0 or n.subcircuit_pin_count() > 0 or n.expanded_name() in pins[side]
-        kinds = {key(n): ("power" if supply("power", n.expanded_name()) else "ground" if supply("ground", n.expanded_name()) else None) for n in nets}
-        for k in ("power", "ground"): counts[k] += sorted({n[0] for n, v in kinds.items() if v == k})
-        has_mos = False
-        parent = {}
-        def find(a):
-            while parent.setdefault(a, a) != a:
-                parent[a] = parent[parent[a]]
-                a = parent[a]
-            return a
-        reaches = {}  # a net's root -> what its paths reach: a supply, a pin
-        by_role = {}
-        for n in nets:
-            r = {}
-            for t in n.each_terminal():
-                role = roles(t.device().device_class()).get(t.terminal_def().name, "path")
-                r.setdefault(role, []).append(t.device())
-            by_role[key(n)] = r
-        for d in c.each_device():
-            dc = d.device_class()
-            rl = roles(dc)
-            ends = [d.net_for_terminal(t.id()) for t in dc.terminal_definitions() if rl.get(t.name, "path") == "path"]  # a terminal this does not know conducts
-            ends = [key(n) for n in ends if n]
-            for a in ends:
-                for b in ends:
-                    if kinds[a] is None and kinds[b] is None: parent[find(a)] = find(b)
-            pol = polarity(dc) if "G" in rl else None
-            has_mos = has_mos or "G" in rl
-            bulk = d.net_for_terminal("B") if pol else None
-            if bulk and kinds[key(bulk)] == ("power" if pol == "n" else "ground"):
-                add("bulk_supply", bulk, [d], "the bulk of %s %s is on %s %s: its junctions conduct" % (dc.name, d.expanded_name(), "power" if pol == "n" else "ground", bulk.expanded_name()))
-        for d in c.each_device():
-            dc = d.device_class()
-            rl = roles(dc)
-            ends = [d.net_for_terminal(t.id()) for t in dc.terminal_definitions() if rl.get(t.name, "path") == "path"]  # a terminal this does not know conducts
-            ends = [key(n) for n in ends if n]
-            for a in ends:
-                if kinds[a] is None:
-                    reaches.setdefault(find(a), set()).update("supply" for b in ends if kinds[b])
-        for n in nets:
-            if kinds[key(n)] is None and is_pin(n) and key(n) in parent: reaches.setdefault(find(key(n)), set()).add("pin")
-        if has_mos:
-            for k in ("power", "ground"):
-                if not any(v == k for v in kinds.values()): add("supply_missing", None, [], "no net is named as %s" % k)
-        islands = {}
-        for n in nets:
-            name, r = key(n), by_role[key(n)]
-            if kinds[name] or is_pin(n): continue
-            total = sum(len(v) for v in r.values()) + n.subcircuit_pin_count()
-            if "gate" in r and "path" not in r:
-                add("floating_gate", n, r["gate"], "it joins only the gates of " + ", ".join(d.expanded_name() for d in r["gate"][:8]))
-            elif "bulk" in r and len(r) == 1:
-                add("floating_bulk", n, r["bulk"], "it joins only the bulks of " + ", ".join(d.expanded_name() for d in r["bulk"][:8]))
-            elif total == 1:
-                d = (r.get("path") or r.get("plate"))[0]
-                add("dangling", n, [d], "it joins one terminal only, of " + d.expanded_name())
-            elif "path" in r and not reaches.get(find(name)):
-                islands.setdefault(find(name), []).append(n)
-        for root, members in islands.items():
-            devices = []
-            for n in members: devices += by_role[key(n)]["path"]
-            devices = list({d.expanded_name(): d for d in devices}.values())
-            add("no_supply_path", members[0], devices, "no channel or resistor leads from %s to a supply or a pin" % ", ".join(n.expanded_name() for n in members[:8]))
-    result["sides"][side] = counts
-json.dump(result, open(out, "w"))
-)PY";
+const char* kErcScript = R"RB(
+require 'json'
+all = ->(of, each, *args) { out = []; of.send(each, *args) { |i| out << i }; out }
+ly, pins = nil, { "layout" => {}, "schematic" => {} }
+if !$lvsdb.empty?
+  lvs = RBA::LayoutVsSchematic::new
+  lvs.read($lvsdb)
+  ly = lvs.internal_layout
+  sides = [["layout", lvs.netlist], ["schematic", lvs.reference]]
+  x, top = lvs.xref, lvs.internal_top_cell.name
+  all.(x, :each_circuit_pair).each do |cp|  # a top-level net that is a pin on one side is one on the other: LVS paired them
+    next unless cp.first && cp.second && cp.first.name == top
+    all.(x, :each_net_pair, cp).each do |n|
+      next unless n.first && n.second && (n.first.pin_count > 0 || n.second.pin_count > 0)
+      pins["layout"][n.first.expanded_name] = pins["schematic"][n.second.expanded_name] = true
+    end
+  end
+else
+  fixed = File.read($cdl).lines(chomp: true).map do |line|
+    m = line.strip.match(/\A([RCL]\S+)\s+(\S+)\s+(\S+)\s+([A-Za-z_]\S*)(.*)\z/)
+    m ? "#{m[1]} #{m[2]} #{m[3]} #{{ "R" => "1k", "C" => "1p" }.fetch(m[1][0].upcase, "1n")}#{m[5]}" : line
+  end
+  file = $out + ".cdl"
+  File.write(file, fixed.join("\n") + "\n")
+  nl = RBA::Netlist::new
+  begin
+    nl.read(file, RBA::NetlistSpiceReader::new)
+  ensure
+    File.delete(file)
+  end
+  sides = [["schematic", nl]]
+end
+given = { power: $power, ground: $ground }.transform_values { |v| v.split(",").reject(&:empty?).map(&:downcase) }
+usual = { power: /\A(a|d|io)?(vdd|vcc|vpwr)/i, ground: /\A((a|d|io)?(vss|gnd|vgnd)|0\z)/i }
+# a net joined from several labels is named "a,b" (SkyWater's VNB,VSS): a supply if any of them is
+supply = ->(kind, name) { name.split(",", -1).any? { |n| given[kind].empty? ? usual[kind].match?(n) : given[kind].include?(n.downcase) } }
+roles = lambda do |dc|
+  names = dc.terminal_definitions.map(&:name)
+  if (%w[S G D] - names).empty? then { "S" => :path, "D" => :path, "G" => :gate, "B" => :bulk }
+  elsif (%w[C B E] - names).empty? then { "C" => :path, "E" => :path, "B" => :gate, "S" => :bulk }
+  elsif dc.is_a?(RBA::DeviceClassCapacitor) || dc.is_a?(RBA::DeviceClassDiode) then { "A" => :plate, "B" => :plate, "C" => :plate, "W" => :bulk }
+  elsif (%w[mim_top mim_btm] - names).empty? then { "mim_top" => :plate, "mim_btm" => :plate, "mim_sub" => :bulk }
+  elsif dc.is_a?(RBA::DeviceClassResistor) || dc.is_a?(RBA::DeviceClassInductor) then { "A" => :path, "B" => :path, "W" => :bulk }
+  else names.to_h { |n| [n, :path] }  # a class this does not know: nothing is claimed about it
+  end
+end
+# ponytail: by the class's name; a PDK whose names say neither gets no bulk-supply check
+polarity = ->(dc) { case dc.name when /pmos|pfet|pch/i then "p" when /nmos|nfet|nch/i then "n" end }
+result = { sides: {}, violations: [] }
+sides.each do |side, netlist|
+  nl = netlist.dup
+  # Flat but for black boxes (LVS's blanked macros and pads: pins, no devices), whose pins are what drives and loads their nets
+  # ponytail: the whole chip flat in memory; past some millions of transistors, check cell by cell instead
+  black = all.(nl, :each_circuit).select { |c| c.pin_count > 0 && all.(c, :each_device).empty? && all.(c, :each_subcircuit).empty? && c.has_refs? }.map(&:name)
+  all.(nl, :each_circuit_top_down).each { |c| nl.flatten_circuit(c) if c.has_refs? && !black.include?(c.name) }
+  counts = { devices: 0, nets: 0, power: [], ground: [] }
+  box = lambda do |d|
+    next unless side == "layout" && d.device_abstract
+    b = ly.cell(d.device_abstract.cell_index).dbbox.transformed(d.trans)
+    [b.left, b.bottom, b.right, b.top].map { |v| v.round(4) }
+  end
+  add = lambda do |rule, net, devices, detail|  # ponytail: a net's first 50 devices are marked
+    some = devices.first(50)
+    result[:violations] << { rule: rule, side: side, net: net && net.expanded_name, devices: some.map(&:expanded_name), device_count: devices.size, detail: detail, boxes: some.map(&box).compact }
+  end
+  all.(nl, :each_circuit).each do |c|
+    nets, devices = all.(c, :each_net), all.(c, :each_device)
+    counts[:devices] += devices.size
+    counts[:nets] += nets.size
+    key = ->(n) { [n.expanded_name, n.cluster_id] }  # two pieces of an open net may share a name
+    is_pin = ->(n) { n.pin_count > 0 || n.subcircuit_pin_count > 0 || pins[side].key?(n.expanded_name) }
+    kinds = nets.to_h { |n| [key.(n), %i[power ground].find { |k| supply.(k, n.expanded_name) }] }
+    %i[power ground].each { |k| counts[k] += kinds.select { |_, v| v == k }.keys.map(&:first).uniq.sort }
+    parent = {}
+    find = lambda do |a|
+      a = parent[a] = parent[parent[a]] while (parent[a] ||= a) != a
+      a
+    end
+    by_role = nets.to_h do |n|
+      r = {}
+      all.(n, :each_terminal).each { |t| (r[roles.(t.device.device_class).fetch(t.terminal_def.name, :path)] ||= []) << t.device }
+      [key.(n), r]
+    end
+    ends = lambda do |d, rl|  # a terminal this does not know conducts
+      d.device_class.terminal_definitions.select { |t| rl.fetch(t.name, :path) == :path }.map { |t| d.net_for_terminal(t.id) }.compact.map(&key)
+    end
+    has_mos = false
+    devices.each do |d|
+      dc = d.device_class
+      rl = roles.(dc)
+      at = ends.(d, rl)
+      at.product(at) { |a, b| parent[find.(a)] = find.(b) if kinds[a].nil? && kinds[b].nil? }
+      has_mos ||= rl.key?("G")
+      pol = rl.key?("G") ? polarity.(dc) : nil
+      bulk = pol && d.net_for_terminal("B")
+      if bulk && kinds[key.(bulk)] == (pol == "n" ? :power : :ground)
+        add.("bulk_supply", bulk, [d], "the bulk of #{dc.name} #{d.expanded_name} is on #{pol == "n" ? "power" : "ground"} #{bulk.expanded_name}: its junctions conduct")
+      end
+    end
+    reaches = {}  # a net's root -> whether its paths reach a supply or a pin
+    devices.each do |d|
+      at = ends.(d, roles.(d.device_class))
+      at.each { |a| reaches[find.(a)] = true if kinds[a].nil? && at.any? { |b| kinds[b] } }
+    end
+    nets.each { |n| reaches[find.(key.(n))] = true if kinds[key.(n)].nil? && is_pin.(n) && parent.key?(key.(n)) }
+    %i[power ground].each { |k| add.("supply_missing", nil, [], "no net is named as #{k}") unless kinds.value?(k) } if has_mos
+    islands = {}
+    nets.each do |n|
+      at, r = key.(n), by_role[key.(n)]
+      next if kinds[at] || is_pin.(n)
+      if r[:gate] && !r[:path]
+        add.("floating_gate", n, r[:gate], "it joins only the gates of " + r[:gate].first(8).map(&:expanded_name).join(", "))
+      elsif r[:bulk] && r.size == 1
+        add.("floating_bulk", n, r[:bulk], "it joins only the bulks of " + r[:bulk].first(8).map(&:expanded_name).join(", "))
+      elsif r.values.sum(&:size) + n.subcircuit_pin_count == 1
+        d = (r[:path] || r[:plate]).first
+        add.("dangling", n, [d], "it joins one terminal only, of " + d.expanded_name)
+      elsif r[:path] && !reaches[find.(at)]
+        (islands[find.(at)] ||= []) << n
+      end
+    end
+    islands.each_value do |members|
+      on = members.flat_map { |n| by_role[key.(n)][:path] }.uniq(&:expanded_name)
+      add.("no_supply_path", members[0], on, "no channel or resistor leads from #{members.first(8).map(&:expanded_name).join(", ")} to a supply or a pin")
+    end
+  end
+  result[:sides][side] = counts
+end
+File.write($out, JSON.generate(result))
+)RB";
 
 const std::map<QString, QString> kErcRules = {
     {"floating_gate", "a gate that nothing drives"},
@@ -681,7 +660,7 @@ QJsonObject ercCheck(const fs::path& lvsdb, const fs::path& cdl, const QJsonObje
     const fs::path source = lvsdb.empty() ? cdl : lvsdb;
     if (!fs::exists(source)) throw std::invalid_argument("no netlist to check: " + source.string());
     const bool usual = !a.contains("power") && !a.contains("ground");
-    const fs::path cache = source.string() + (usual ? ".erc.json" : ".erc.named.json"), script = source.string() + ".erc.py";
+    const fs::path cache = source.string() + (usual ? ".erc.json" : ".erc.named.json"), script = source.string() + ".erc.rb";
     const QJsonObject raw = usual && fresh(cache, source, script, kErcScript)
                                 ? readJson(cache)
                                 : klayoutJson(kErcScript, script, cache,
@@ -711,618 +690,549 @@ int ercViolations(const std::string& lvsdb) { return ercCheck(lvsdb, {})["total"
 // layout/field solves for (addCoupling); to ground, a wire has what its neighbours leave it.
 // ponytail: without coupling all of it goes to ground, by the tech LEF's area and edge values. A straight run of wire is one resistor with half its
 // capacitance at each end. Diffusion, gate and well have no resistance, and gates and diffusions no coupling to the wires over them.
-const char* kExtractScript = R"PY(
-import json, math, pya
-lvs = pya.LayoutVsSchematic()
-lvs.read(lvsdb)
-ly, top, x = lvs.internal_layout(), lvs.internal_top_cell(), lvs.xref()
+const char* kExtractScript = R"RB(
+require 'json'
+lvs = RBA::LayoutVsSchematic::new
+lvs.read($lvsdb)
+ly, top, x = lvs.internal_layout, lvs.internal_top_cell, lvs.xref
 dbu = ly.dbu
-src = pya.Layout()
-src.read(gds)
+src = RBA::Layout::new
+src.read($gds)
+all = ->(of, each, *args) { out = []; of.send(each, *args) { |i| out << i }; out }
+region_of = ->(it) { RBA::Region::new(it) }
 # Which of LVS's layers holds each metal's wiring: those whose shapes are the drawn metal's (its deck does not name them)
 metals, unseen = [], 0.0
-process = json.load(open(layers))
-for m in process["metals"]:
-    at = src.find_layer(m["layer"], m["datatype"])
-    drawn = pya.Region(src.top_cell().begin_shapes_rec(at)).merged() if at is not None else pya.Region()
-    if drawn.is_empty():
-        continue
-    if process["boxed"]:
-        metals.append((m, []))  # its own LVS's: the wiring is traced below
-        continue
-    within = [(pya.Region(top.begin_shapes_rec(i)).merged(), i) for i in lvs.layer_indexes()]
-    within = [(r.area(), i) for r, i in within if not r.is_empty() and (r - drawn).is_empty()]
-    found = [i for area, i in within if area >= 0.9 * drawn.area()]
-    if not found and within and max(within)[0] >= 0.3 * drawn.area():
-        # some of it is gone: devices alike in series are one to LVS, and the wire between them is no net
-        found = [max(within)[1]]
-        unseen += (drawn.area() - max(within)[0]) * dbu * dbu
-    if not found:
-        raise RuntimeError("none of LVS's layers is the drawn " + m["name"] + ": its wiring cannot be measured")
-    metals.append((m, found))
-pair = None
-for cp in x.each_circuit_pair():
-    if cp.first() and cp.second() and cp.first().name == top.name:
-        pair = cp
-if pair is None:
-    raise RuntimeError("LVS paired no top circuit")
-def drawn(*layers, cell=None):
-    out = pya.Region()
-    for one in layers:
-        at = src.find_layer(*one)
-        if at is not None:
-            out += pya.Region((cell or src.top_cell()).begin_shapes_rec(at))
-    return out.merged()
+process = JSON.parse(File.read($layers))
+boxed = process["boxed"]
+process["metals"].each do |m|
+  at = src.find_layer(m["layer"], m["datatype"])
+  drawn = at ? region_of.(src.top_cell.begin_shapes_rec(at)).merged : RBA::Region::new
+  next if drawn.is_empty?
+  next metals << [m, []] if boxed  # its own LVS's: the wiring is traced below
+  within = lvs.layer_indexes.map { |i| [region_of.(top.begin_shapes_rec(i)).merged, i] }.select { |r, _| !r.is_empty? && (r - drawn).is_empty? }.map { |r, i| [r.area, i] }
+  found = within.select { |area, _| area >= 0.9 * drawn.area }.map(&:last)
+  if found.empty? && within.any? && within.max[0] >= 0.3 * drawn.area
+    # some of it is gone: devices alike in series are one to LVS, and the wire between them is no net
+    found = [within.max[1]]
+    unseen += (drawn.area - within.max[0]) * dbu * dbu
+  end
+  raise "none of LVS's layers is the drawn #{m["name"]}: its wiring cannot be measured" if found.empty?
+  metals << [m, found]
+end
+pair = all.(x, :each_circuit_pair).select { |cp| cp.first && cp.second && cp.first.name == top.name }.last or raise "LVS paired no top circuit"
+drawn = lambda do |layers, cell = nil|
+  out = RBA::Region::new
+  layers.each { |one| at = src.find_layer(*one) and out += region_of.((cell || src.top_cell).begin_shapes_rec(at)) }
+  out.merged
+end
 boxes = process["boxes"]  # a generated device's cell, where the process has no LVS deck -> its terminals: [metal, box]
-index = {m["name"]: k for k, (m, found) in enumerate(metals)}
-def terminals_at(sc, pin):  # of a device: [(metal, polygon)]
-    at = [(index.get(process["all_metals"][int(k)]), pya.Polygon(pya.Box(*map(int, box)))) for k, *box in boxes[sc.circuit_ref().name].get(pin, [])]
-    return [(k, p.transformed(sc.trans.to_itrans(dbu))) for k, p in at if k is not None]
-if process["boxed"]:
-    # That LVS holds nothing of what is inside a device, and metal over one is wiring too: so each net's metal is followed through the drawing itself,
-    # from the terminals of the devices LVS found on it
-    traced = pya.LayoutToNetlist(top.name, dbu)
-    wires = [drawn([m["layer"], m["datatype"]]) for m, found in metals]
-    for k, r in enumerate(wires):
-        traced.register(r, "metal%d" % k)
-        traced.connect(r)
-    for j, v in enumerate(process["vias"]):
-        if v["lower"] in index and v["upper"] in index:
-            r = drawn(v["at"])
-            traced.register(r, "via%d" % j)
-            traced.connect(r)
-            traced.connect(wires[index[v["lower"]]], r)
-            traced.connect(r, wires[index[v["upper"]]])
-    traced.extract_netlist()
-    def starts(net):
-        for sp in net.each_subcircuit_pin():
-            sc = sp.subcircuit()
-            pin = sc.circuit_ref().pin_by_id(sp.pin_id()).name()
-            if sc.circuit_ref().name in boxes:
-                yield from terminals_at(sc, pin)
-            else:
-                below = sc.circuit_ref().net_for_pin(sp.pin_id())
-                yield from ((k, p.transformed(sc.trans.to_itrans(dbu))) for k, p in (starts(below) if below else []))
-    followed = {}
-    placed_cells = [(sc, [drawn([m["layer"], m["datatype"]], cell=src.cell(sc.circuit_ref().name)).transformed(sc.trans.to_itrans(dbu)) for m, found in metals])
-                    for sc in lvs.netlist().circuit_by_name(top.name).each_subcircuit() if sc.circuit_ref().name not in boxes]
+index = metals.each_with_index.to_h { |(m, _), k| [m["name"], k] }
+terminals_at = lambda do |sc, pin|  # of a device: [[metal, polygon]]
+  (boxes[sc.circuit_ref.name][pin] || []).filter_map { |k, *box| at = index[process["all_metals"][k.to_i]] and [at, RBA::Polygon::new(RBA::Box::new(*box.map(&:to_i))).transformed(sc.trans.to_itrans(dbu))] }
+end
+if boxed
+  # That LVS holds nothing of what is inside a device, and metal over one is wiring too: so each net's metal is followed through the drawing itself,
+  # from the terminals of the devices LVS found on it
+  traced = RBA::LayoutToNetlist::new(top.name, dbu)
+  wires = metals.map { |m, _| drawn.([[m["layer"], m["datatype"]]]) }
+  wires.each_with_index { |r, k| traced.register(r, "metal#{k}"); traced.connect(r) }
+  process["vias"].each_with_index do |v, j|
+    next unless index.key?(v["lower"]) && index.key?(v["upper"])
+    r = drawn.([v["at"]])
+    traced.register(r, "via#{j}")
+    traced.connect(r)
+    traced.connect(wires[index[v["lower"]]], r)
+    traced.connect(r, wires[index[v["upper"]]])
+  end
+  traced.extract_netlist
+  starts = lambda do |net|
+    all.(net, :each_subcircuit_pin).flat_map do |sp|
+      sc = sp.subcircuit
+      next terminals_at.(sc, sc.circuit_ref.pin_by_id(sp.pin_id).name) if boxes.key?(sc.circuit_ref.name)
+      below = sc.circuit_ref.net_for_pin(sp.pin_id)
+      below ? starts.(below).map { |k, p| [k, p.transformed(sc.trans.to_itrans(dbu))] } : []
+    end
+  end
+  followed = {}
+  placed_cells = all.(lvs.netlist.circuit_by_name(top.name), :each_subcircuit).reject { |sc| boxes.key?(sc.circuit_ref.name) }.map do |sc|
+    [sc, metals.map { |m, _| drawn.([[m["layer"], m["datatype"]]], src.cell(sc.circuit_ref.name)).transformed(sc.trans.to_itrans(dbu)) }]
+  end
+end
 # A net's metal, that inside the cells below too
-def metal_of(net, k):
-    if not process["boxed"]:
-        out = pya.Region()
-        for i in metals[k][1]:
-            out += lvs.shapes_of_net(net, lvs.layer_by_index(i), True)
-        return out.merged()
-    if net.cluster_id not in followed:
-        found = {}
-        for metal, p in starts(net):
-            n = traced.probe_net(wires[metal], p.bbox().center())
-            if n:
-                found[n.cluster_id] = n
-        followed[net.cluster_id] = [sum((traced.shapes_of_net(n, r, True) for n in found.values()), pya.Region()).merged() for r in wires]
-    return followed[net.cluster_id][k].dup()
+metal_of = lambda do |net, k|
+  next metals[k][1].reduce(RBA::Region::new) { |out, i| out + lvs.shapes_of_net(net, lvs.layer_by_index(i), true) }.merged unless boxed
+  followed[net.cluster_id] ||= begin
+    found = {}
+    starts.(net).each { |metal, p| n = traced.probe_net(wires[metal], p.bbox.center) and found[n.cluster_id] = n }
+    wires.map { |r| found.values.reduce(RBA::Region::new) { |out, n| out + traced.shapes_of_net(n, r, true) }.merged }
+  end
+  followed[net.cluster_id][k].dup
+end
 # A cell placed as a subcircuit is extracted on its own: here only this cell's own wiring counts, not the metal inside it
-def own(net, k):
-    region = metal_of(net, k)
-    if process["boxed"]:
-        for sc, inside in placed_cells:
-            region -= inside[k]
-        return region
-    for sp in net.each_subcircuit_pin():
-        sc = sp.subcircuit()
-        inner = sc.circuit_ref().net_for_pin(sp.pin_id())
-        if inner:
-            region -= metal_of(inner, k).transformed(sc.trans.to_itrans(dbu))
-    return region
+own = lambda do |net, k|
+  region = metal_of.(net, k)
+  next placed_cells.reduce(region) { |r, (_, inside)| r - inside[k] } if boxed
+  all.(net, :each_subcircuit_pin).each do |sp|
+    sc = sp.subcircuit
+    inner = sc.circuit_ref.net_for_pin(sp.pin_id) and region -= metal_of.(inner, k).transformed(sc.trans.to_itrans(dbu))
+  end
+  region
+end
 # A transistor's fingers: LVS joins them into one device and says where each was, but a deck that joins them by its own means (SkyWater's) names the first
 # only. Those are found in the drawing: gates of its length between its source and its drain, as wide together as it is
-if "gates" in process:
-    active = drawn(*process["gates"]["active"])
-    every_gate = (active & drawn(*process["gates"]["gate"])).merged()
-    channels = [(g, g.bbox()) for g in every_gate.each()]
-    diffusions = {}  # LVS's own, by its layer: what it takes for a source or a drain, a tie that touches one left out
-def abstracts(d):
-    return [(d.device_abstract, pya.DCplxTrans())] + [(r.device_abstract, r.trans) for r in d.each_combined_abstract()]
-def shapes_on(d, i):  # what the device's fingers, as LVS has them, have on a layer
-    out = pya.Region()
-    for a, at in abstracts(d):
-        out += pya.Region(ly.cell(a.cell_index()).begin_shapes_rec(i)).transformed((d.trans * at).to_itrans(dbu))
-    return out.merged()
+if process.key?("gates")
+  active = drawn.(process["gates"]["active"])
+  every_gate = (active & drawn.(process["gates"]["gate"])).merged
+  channels = all.(every_gate, :each).map { |g| [g, g.bbox] }
+  diffusions = {}  # LVS's own, by its layer: what it takes for a source or a drain, a tie that touches one left out
+end
+abstracts = ->(d) { [[d.device_abstract, RBA::DCplxTrans::new]] + all.(d, :each_combined_abstract).map { |r| [r.device_abstract, r.trans] } }
+shapes_on = lambda do |d, i|  # what the device's fingers, as LVS has them, have on a layer
+  abstracts.(d).reduce(RBA::Region::new) { |out, (a, at)| out + region_of.(ly.cell(a.cell_index).begin_shapes_rec(i)).transformed((d.trans * at).to_itrans(dbu)) }.merged
+end
 known = {}
-def fingers(d):  # [(gate, across: the current runs along x, [(terminal, diffusion) on either side])], [] where they do not add up to the device
-    if d.id() in known:
-        return known[d.id()]
-    known[d.id()] = []
-    ids = {t.name.upper(): t.id() for t in d.device_class().terminal_definitions()}
-    if "gates" not in process or not {"G", "S", "D"} <= set(ids) or not d.device_class().has_parameter("W"):
-        return []
-    net = {k: d.net_for_terminal(ids[k]) for k in ("G", "S", "D")}
-    if None in net.values():
-        return []
-    on_gate = {i for i in lvs.shapes_of_terminal(d.terminal_ref(ids["G"]))}
-    on_active = {i for k in ("S", "D") for i in lvs.shapes_of_terminal(d.terminal_ref(ids[k]))}
-    def is_on(layers, at, n):
-        hit = (lvs.probe_net(lvs.layer_by_index(i), at) for i in layers)
-        return any(h and h.cluster_id == n.cluster_id for h in hit)
-    seed = pya.Region()
-    for i in on_gate:
-        seed += shapes_on(d, i)
-    seen = []
-    for g, b in channels:
-        if not is_on(on_gate, b.center(), net["G"]):
-            continue
-        across = not (active & pya.Region(pya.Box(b.left - 2, b.bottom, b.left, b.top))).is_empty()
-        c = b.center()
-        ends = [pya.Point(b.left - 2, c.y), pya.Point(b.right + 2, c.y)] if across else [pya.Point(c.x, b.bottom - 2), pya.Point(c.x, b.top + 2)]
-        on = [[k for k in ("S", "D") if is_on(on_active, at, net[k])] for at in ends]
-        if all(on) and (on[0] != on[1] or len(on[0]) == 2):
-            named = (on[0][0], on[1][0]) if on[0] != on[1] else ("S", "D")
-            for i in on_active:
-                if i not in diffusions:
-                    diffusions[i] = pya.Region(top.begin_shapes_rec(i)).merged()
-            sides = [(k, next(p for i in on_active for p in diffusions[i].interacting(pya.Region(pya.Box(at.x - 1, at.y - 1, at.x + 1, at.y + 1))).each())) for k, at in zip(named, ends)]
-            seen.append((g, across, sides, not (pya.Region(g) & seed).is_empty()))
-    length = lambda f: f[0].bbox().width() if f[1] else f[0].bbox().height()
-    width = lambda f: f[0].bbox().height() if f[1] else f[0].bbox().width()
-    for some in ([f for f in seen if f[3]], [f for f in seen if any(f[3] or length(f) == length(o) for o in seen if o[3])]):
-        total = sum(width(f) for f in some) * dbu
-        if total > 0 and any(abs(d.parameter("W") / unit / total - 1) < 1e-3 for unit in (1, 1e6)):  # (a deck given plain microns takes them for metres)
-            known[d.id()] = [f[:3] for f in some]
-            break
-    return known[d.id()]
+fingers = lambda do |d|  # [[gate, across: the current runs along x, [[terminal, diffusion] on either side]]], [] where they do not add up to the device
+  next known[d.id] if known.key?(d.id)
+  known[d.id] = []
+  ids = d.device_class.terminal_definitions.to_h { |t| [t.name.upcase, t.id] }
+  next [] unless process.key?("gates") && (%w[G S D] - ids.keys).empty? && d.device_class.has_parameter?("W")
+  net = %w[G S D].to_h { |k| [k, d.net_for_terminal(ids[k])] }
+  next [] if net.value?(nil)
+  on_gate = lvs.shapes_of_terminal(d.terminal_ref(ids["G"])).keys
+  on_active = %w[S D].flat_map { |k| lvs.shapes_of_terminal(d.terminal_ref(ids[k])).keys }.uniq.sort
+  is_on = ->(layers, at, n) { layers.any? { |i| h = lvs.probe_net(lvs.layer_by_index(i), at) and h.cluster_id == n.cluster_id } }
+  seed = on_gate.reduce(RBA::Region::new) { |out, i| out + shapes_on.(d, i) }
+  seen = []
+  channels.each do |g, b|
+    c = b.center
+    next unless is_on.(on_gate, c, net["G"])
+    across = !(active & region_of.(RBA::Box::new(b.left - 2, b.bottom, b.left, b.top))).is_empty?
+    ends = across ? [RBA::Point::new(b.left - 2, c.y), RBA::Point::new(b.right + 2, c.y)] : [RBA::Point::new(c.x, b.bottom - 2), RBA::Point::new(c.x, b.top + 2)]
+    on = ends.map { |at| %w[S D].select { |k| is_on.(on_active, at, net[k]) } }
+    next unless on.none?(&:empty?) && (on[0] != on[1] || on[0].size == 2)
+    named = on[0] != on[1] ? [on[0][0], on[1][0]] : %w[S D]
+    on_active.each { |i| diffusions[i] ||= region_of.(top.begin_shapes_rec(i)).merged }
+    sides = named.zip(ends).map do |k, at|
+      spot = region_of.(RBA::Box::new(at.x - 1, at.y - 1, at.x + 1, at.y + 1))
+      [k, on_active.lazy.flat_map { |i| all.(diffusions[i].interacting(spot), :each) }.first]
+    end
+    seen << [g, across, sides, !(region_of.(g) & seed).is_empty?]
+  end
+  length = ->(f) { f[1] ? f[0].bbox.width : f[0].bbox.height }
+  width = ->(f) { f[1] ? f[0].bbox.height : f[0].bbox.width }
+  [seen.select { |f| f[3] }, seen.select { |f| f[3] || seen.any? { |o| o[3] && length.(f) == length.(o) } }].each do |some|
+    total = some.sum { |f| width.(f) } * dbu
+    next unless total > 0 && [1, 1e6].any? { |unit| (d.parameter("W") / unit / total - 1).abs < 1e-3 }  # (a deck given plain microns takes them for metres)
+    known[d.id] = some.map { |f| f.first(3) }
+    break
+  end
+  known[d.id]
+end
 names, nets, pairs = {}, [], {}
-plates = [dict(p, shapes=drawn(p["at"])) for p in process["plates"]]  # a capacitor's, each kind's
-if process["resistance"]:
-    on = process.get("under", {})
-    areas = {"poly": drawn(*on.get("poly", []))}
-    areas["diffusion"] = drawn(*on.get("diffusion", [])) - areas["poly"]
-    areas["strip"] = drawn(*on.get("strip", []))
-    if "contact" in process:
-        process["contact"]["shapes"] = drawn(process["contact"]["at"])
-    for p in plates:
-        p["cut"]["shapes"] = drawn(p["cut"]["at"])
-    stack = pya.RExtractorTech()
-    for k, (m, found) in enumerate(metals):
-        c = pya.RExtractorTechConductor()
-        c.layer, c.resistance, c.algorithm = k, m["ohm_sq"], pya.RExtractorTechConductor.SquareCounting
-        stack.add_conductor(c)
-    cuts = {}
-    for j, v in enumerate(process["cuts"]):
-        shapes = src.find_layer(*v["at"])
-        if v["lower"] in index and v["upper"] in index and shapes is not None:
-            t = pya.RExtractorTechVia()
-            t.bottom_conductor, t.cut_layer, t.top_conductor, t.resistance = index[v["lower"]], 100 + j, index[v["upper"]], v["ohm"] * v["area_um2"]
-            stack.add_via(t)
-            cuts[100 + j] = (index[v["lower"]], pya.Region(src.top_cell().begin_shapes_rec(shapes)).merged())
-    def plate_of(kind, terminal):  # a capacitor's terminal: its plate, and whether this is the metal under it
-        for p in plates:
-            if p["class"] == kind.name.upper():
-                return p, terminal == p["bottom_at"]
-        return None, False
-    # Every finger of a device: LVS joins them into one, and names the shapes of the first only
-    ends = {}  # net's cluster -> [(device, terminal, shape, whether its model has its contacts: a poly resistor's and a plate's do, plate_of)]
-    for d in lvs.netlist().circuit_by_name(top.name).each_device():
-        drawn_on = {t.id(): set(lvs.shapes_of_terminal(d.terminal_ref(t.id()))) for t in d.device_class().terminal_definitions() if d.net_for_terminal(t.id())}
-        for t in d.device_class().terminal_definitions():
-            net = d.net_for_terminal(t.id())
-            if net is None:
-                continue
-            # (of devices in series the first has one end on a net only: the other end is on the layers of the first)
-            if len(fingers(d)) > len(abstracts(d)) and t.name.upper() in ("G", "S", "D"):
-                found = [g for g, across, sides in fingers(d)] if t.name.upper() == "G" else [p for g, across, sides in fingers(d) for k, p in sides if k == t.name.upper()]
-                ends.setdefault(net.cluster_id, []).extend((d.expanded_name(), t.name, p, False, (None, False)) for p in {str(p): p for p in found}.values())
-                continue
-            for i in sorted(drawn_on[t.id()] or set().union(*drawn_on.values())):
-                for a, at in abstracts(d):
-                    part = pya.Region(ly.cell(a.cell_index()).begin_shapes_rec(i)).transformed((d.trans * at).to_itrans(dbu)).merged()
-                    for p in part.each():
-                        inside = p.decompose_convex()[0].bbox().center()
-                        on = lvs.probe_net(lvs.layer_by_index(i), inside)
-                        if on and on.cluster_id == net.cluster_id:
-                            ends.setdefault(net.cluster_id, []).append((d.expanded_name(), t.name, p, not d.device_class().has_parameter("W"), plate_of(d.device_class(), t.id())))
-    device_nodes, cell_nodes = {}, {}
-
-    def network(f, g, wiring, per):
-        """Net f as resistors and capacitors between nodes: the net's name, and the name and a number"""
-        parent = {}
-        def root(a):
-            parent.setdefault(a, a)
-            while parent[a] != a:
-                a = parent[a]
-            return a
-        def join(a, b):
-            parent[root(a)] = root(b)
-        geometry, inner = {}, {}  # by metal; the shapes of placed cells and of devices' terminals, with their nodes
-        for k in wiring:
-            geometry[k] = metal_of(f, k)
-        cells = pya.Region()
-        for sp in f.each_subcircuit_pin():
-            sc = sp.subcircuit()
-            node = ("cell", sc.expanded_name(), sc.circuit_ref().pin_by_id(sp.pin_id()).name())
-            root(node)
-            below = sc.circuit_ref().net_for_pin(sp.pin_id())
-            if sc.circuit_ref().name in boxes:  # a device: known by where its terminals are
-                for k, p in terminals_at(sc, node[2]):
-                    inner.setdefault(k, []).append((p, node))
-                continue
-            for k in geometry:
-                if process["boxed"]:
-                    r = next(inside for one, inside in placed_cells if one.id() == sc.id())[k] & geometry[k]
-                else:
-                    r = metal_of(below, k).transformed(sc.trans.to_itrans(dbu)) if below else pya.Region()
-                inner.setdefault(k, []).extend((p, node) for p in r.merged().each())
-                if k == 0:
-                    cells += r
-        resistors, contacts = [], []
-        # where contacts land
-        def area_under(shape, plate=None):
-            for kind, region in [("plate", plate["shapes"])] if plate else areas.items():
-                for p in region.interacting(pya.Region(shape)).each():
-                    if not (pya.Region(p) & pya.Region(shape)).is_empty():
-                        return (kind, p.bbox().left, p.bbox().bottom, p.bbox().right, p.bbox().top, p.area())
-            return None
-        landed = set()
-        within = {area_under(p, plate) for device, terminal, p, own, (plate, under) in ends.get(f.cluster_id, []) if own}
-        kinds = [("contact", 0, None, process["contact"])] if "contact" in process else []
-        for what, metal, plate, cut in kinds + [("plate_cut", index.get(p["top"]), p, p["cut"]) for p in plates]:
-            if metal not in geometry:
-                continue
-            for p in cut["shapes"].interacting(geometry[metal]).each():
-                if what == "contact" and not (pya.Region(p) & cells).is_empty():
-                    continue  # inside a placed cell
-                node, at = area_under(p, plate), ("contact", what, len(contacts))
-                if node is None:
-                    continue
-                landed.add(node)
-                contacts.append((metal, p, at))
-                if node in within:
-                    join(at, node)
-                else:
-                    resistors.append((at, node, cut["ohm"] * cut["area_um2"] / (p.area() * dbu * dbu)))
-        # the devices' terminals; one on an area without a contact is a well's, or a diffusion between two transistors
-        well = ("well",)
-        used = set()
-        for device, terminal, p, own, (plate, beneath) in ends.get(f.cluster_id, []):
-            node = ("terminal", device, terminal)
-            if beneath:  # it is the metal under the plate
-                k = index[plate["bottom"]]
-                r = pya.Region(p) & plate["shapes"]
-                contacts.extend((k, x, node) for x in r.each())
-                root(node)
-                continue
-            under = area_under(p, plate)
-            if under in landed:
-                used.add(under)
-                join(node, under)
-            else:
-                join(node, well)
-        for a in landed - used:
-            join(a, well)
-        # the cell's own pin, where its label is
-        pin = ("pin",)
-        labels, is_pin = {}, any(True for _ in f.each_pin())
-        for k in geometry:
-            at = src.find_layer(metals[k][0]["layer"], process["label_datatype"])
-            if at is None:
-                continue
-            for s in src.top_cell().each_shape(at):
-                if s.is_text() and s.text.string.upper() == g.expanded_name().upper():
-                    p = pya.Point(s.text.x, s.text.y)
-                    if not (pya.Region(pya.Box(p.x - 1, p.y - 1, p.x + 1, p.y + 1)) & geometry[k]).is_empty():
-                        labels.setdefault(k, []).append(p)
-        # the wires
-        points = {k: v[:1] for k, v in list(labels.items())[:1]} if is_pin else {}
-        ports, owners = {}, {}
-        for k, p, node in contacts:
-            ports.setdefault(k, []).append(p)
-            owners.setdefault(k, []).append(node)
-        for k, shapes in inner.items():
-            for p, node in shapes:
-                ports.setdefault(k, []).append(p)
-                owners.setdefault(k, []).append(node)
-        weight, broken, spots = {}, False, {}
-        if geometry:
-            geo = dict(geometry)
-            for j, (lower, region) in cuts.items():
-                if lower in geometry:
-                    geo[j] = region.interacting(geometry[lower])
-            made = pya.RNetExtractor(dbu).extract(stack, geo, points, ports)
-            def named(n):
-                if n.type() == pya.RNode.PolygonPort:
-                    return owners[n.layer()][n.port_index()]
-                return pin if n.type() == pya.RNode.VertexPort else ("wire", n.object_id())
-            for e in made.each_element():
-                a, b = named(e.a()), named(e.b())
-                root(a), root(b)
-                for n, at in ((a, e.a()), (b, e.b())):
-                    spots.setdefault(at.layer(), {})[n] = at.location().center()
-                if not math.isfinite(e.resistance()):
-                    broken = True  # shapes that meet at a point: nothing flows there
-                    continue
-                if e.resistance() < 1e-3:
-                    join(a, b)
-                    continue
-                resistors.append((a, b, e.resistance()))
-                if e.a().layer() == e.b().layer():  # what this piece of wire holds, by its length and width
-                    p, q = e.a().location().center(), e.b().location().center()
-                    m = metals[e.a().layer()][0]
-                    length = abs(p.x - q.x) + abs(p.y - q.y)
-                    held = length * (length * m["ohm_sq"] / e.resistance() * m["area_ff_um2"] + 2 * m["edge_ff_um"])
-                    for n in (a, b):
-                        weight[n] = weight.get(n, 0) + held / 2
-        for a, b, ohm in resistors:
-            root(a), root(b)
-        # one circuit? What only the well or the substrate joins is joined there
-        def pieces():
-            seen = {}
-            up = {}
-            def top_of(a):
-                up.setdefault(a, a)
-                while up[a] != a:
-                    a = up[a]
-                return a
-            for a in list(parent):
-                top_of(root(a))
-            for a, b, ohm in resistors:
-                up[top_of(root(a))] = top_of(root(b))
-            for a in list(parent):
-                seen.setdefault(top_of(root(a)), []).append(a)
-            return list(seen.values())
-        apart = pieces()
-        if len(apart) > 1:
-            if well not in parent or broken:
-                raise RuntimeError("the wires of net " + g.expanded_name() + " do not join all it connects: it cannot have a resistance")
-            for piece in apart:
-                join(piece[0], well)
-        # names: the pin, or else what a device is on, has the net's own
-        number, count = {}, 0
-        first = pin if pin in parent else next((a for a in parent if a[0] in ("terminal", "cell")), next(iter(parent), None))
-        base = g.expanded_name()
-        if first is not None:
-            number[root(first)] = base
-        def label(a):
-            nonlocal count
-            r = root(a)
-            if r not in number:
-                count += 1
-                number[r] = base + ":" + str(count)
-            return number[r]
-        for a in list(parent):
-            if a[0] == "terminal":
-                device_nodes[(a[1], a[2])] = label(a)
-            elif a[0] == "cell":
-                cell_nodes[(a[1], a[2])] = label(a)
-        kept = [(label(a), label(b), ohm) for a, b, ohm in resistors]
-        kept = [r for r in kept if r[0] != r[1]]
-        total, held = sum(x["c_ff"] for x in per.values()), {}
-        for a, w in weight.items():
-            held[label(a)] = held.get(label(a), 0) + w
-        whole = sum(held.values())
-        capacitors = [[n, total * w / whole] for n, w in held.items()] if whole > 0 else ([[base, total]] if total > 0 else [])
-        where[g.expanded_name()] = {k: [(p.x / dbu, p.y / dbu, label(a)) for a, p in v.items()] for k, v in spots.items()}
-        return {"resistors": kept, "capacitors": capacitors}
 where = {}  # net -> metal -> its nodes, with resistance
+plates = process["plates"].map { |p| p.merge("shapes" => drawn.([p["at"]])) }  # a capacitor's, each kind's
+device_nodes, cell_nodes = {}, {}
+if process["resistance"]
+  on = process["under"] || {}
+  areas = { "poly" => drawn.(on["poly"] || []) }
+  areas["diffusion"] = drawn.(on["diffusion"] || []) - areas["poly"]
+  areas["strip"] = drawn.(on["strip"] || [])
+  process["contact"]["shapes"] = drawn.([process["contact"]["at"]]) if process.key?("contact")
+  plates.each { |p| p["cut"]["shapes"] = drawn.([p["cut"]["at"]]) }
+  stack = RBA::RExtractorTech::new
+  metals.each_with_index do |(m, _), k|
+    c = RBA::RExtractorTechConductor::new
+    c.layer, c.resistance, c.algorithm = k, m["ohm_sq"], RBA::RExtractorTechConductor::SquareCounting
+    stack.add_conductor(c)
+  end
+  cuts = {}
+  process["cuts"].each_with_index do |v, j|
+    shapes = src.find_layer(*v["at"])
+    next unless index.key?(v["lower"]) && index.key?(v["upper"]) && shapes
+    t = RBA::RExtractorTechVia::new
+    t.bottom_conductor, t.cut_layer, t.top_conductor, t.resistance = index[v["lower"]], 100 + j, index[v["upper"]], v["ohm"] * v["area_um2"]
+    stack.add_via(t)
+    cuts[100 + j] = [index[v["lower"]], region_of.(src.top_cell.begin_shapes_rec(shapes)).merged]
+  end
+  # a capacitor's terminal: its plate, and whether this is the metal under it
+  plate_of = ->(kind, terminal) { p = plates.find { |q| q["class"] == kind.name.upcase }; p ? [p, terminal == p["bottom_at"]] : [nil, false] }
+  # Every finger of a device: LVS joins them into one, and names the shapes of the first only
+  ends = {}  # net's cluster -> [[device, terminal, shape, whether its model has its contacts: a poly resistor's and a plate's do, plate_of]]
+  all.(lvs.netlist.circuit_by_name(top.name), :each_device).each do |d|
+    drawn_on = d.device_class.terminal_definitions.select { |t| d.net_for_terminal(t.id) }.to_h { |t| [t.id, lvs.shapes_of_terminal(d.terminal_ref(t.id)).keys] }
+    d.device_class.terminal_definitions.each do |t|
+      net = d.net_for_terminal(t.id) or next
+      mine = ends[net.cluster_id] ||= []
+      # (of devices in series the first has one end on a net only: the other end is on the layers of the first)
+      if fingers.(d).size > abstracts.(d).size && %w[G S D].include?(t.name.upcase)
+        found = t.name.upcase == "G" ? fingers.(d).map(&:first) : fingers.(d).flat_map { |_, _, sides| sides.select { |k, _| k == t.name.upcase }.map(&:last) }
+        mine.concat(found.uniq(&:to_s).map { |p| [d.expanded_name, t.name, p, false, [nil, false]] })
+        next
+      end
+      (drawn_on[t.id].empty? ? drawn_on.values.flatten.uniq : drawn_on[t.id]).sort.each do |i|
+        abstracts.(d).each do |a, at|
+          part = region_of.(ly.cell(a.cell_index).begin_shapes_rec(i)).transformed((d.trans * at).to_itrans(dbu)).merged
+          all.(part, :each).each do |p|
+            hit = lvs.probe_net(lvs.layer_by_index(i), p.decompose_convex[0].bbox.center)
+            mine << [d.expanded_name, t.name, p, !d.device_class.has_parameter?("W"), plate_of.(d.device_class, t.id)] if hit && hit.cluster_id == net.cluster_id
+          end
+        end
+      end
+    end
+  end
+
+  # Net f as resistors and capacitors between nodes: the net's name, and the name and a number
+  network = lambda do |f, g, wiring, per|
+    parent = {}
+    root = lambda do |a|
+      parent[a] = a unless parent.key?(a)
+      a = parent[a] while parent[a] != a
+      a
+    end
+    join = ->(a, b) { to = root.(a); parent[to] = root.(b) }
+    geometry = wiring.to_h { |k| [k, metal_of.(f, k)] }  # by metal
+    inner = {}  # the shapes of placed cells and of devices' terminals, with their nodes
+    cells = RBA::Region::new
+    all.(f, :each_subcircuit_pin).each do |sp|
+      sc = sp.subcircuit
+      node = [:cell, sc.expanded_name, sc.circuit_ref.pin_by_id(sp.pin_id).name]
+      root.(node)
+      below = sc.circuit_ref.net_for_pin(sp.pin_id)
+      next terminals_at.(sc, node[2]).each { |k, p| (inner[k] ||= []) << [p, node] } if boxes.key?(sc.circuit_ref.name)  # a device: known by where its terminals are
+      geometry.each_key do |k|
+        r = if boxed then placed_cells.find { |one, _| one.id == sc.id }[1][k] & geometry[k]
+            else below ? metal_of.(below, k).transformed(sc.trans.to_itrans(dbu)) : RBA::Region::new
+            end
+        (inner[k] ||= []).concat(all.(r.merged, :each).map { |p| [p, node] })
+        cells += r if k == 0
+      end
+    end
+    resistors, contacts = [], []
+    # where contacts land
+    area_under = lambda do |shape, plate = nil|
+      found = nil
+      (plate ? { "plate" => plate["shapes"] } : areas).each do |kind, region|
+        p = all.(region.interacting(region_of.(shape)), :each).find { |q| !(region_of.(q) & region_of.(shape)).is_empty? } or next
+        found = [kind, p.bbox.left, p.bbox.bottom, p.bbox.right, p.bbox.top, p.area]
+        break
+      end
+      found
+    end
+    mine = ends[f.cluster_id] || []
+    landed = {}
+    within = mine.select { |e| e[3] }.map { |_, _, p, _, (plate, _)| area_under.(p, plate) }
+    kinds = process.key?("contact") ? [["contact", 0, nil, process["contact"]]] : []
+    (kinds + plates.map { |p| ["plate_cut", index[p["top"]], p, p["cut"]] }).each do |what, metal, plate, cut|
+      next unless geometry.key?(metal)
+      all.(cut["shapes"].interacting(geometry[metal]), :each).each do |p|
+        next if what == "contact" && !(region_of.(p) & cells).is_empty?  # inside a placed cell
+        at = [:contact, what, contacts.size]
+        node = area_under.(p, plate) or next
+        landed[node] = true
+        contacts << [metal, p, at]
+        within.include?(node) ? join.(at, node) : resistors << [at, node, cut["ohm"] * cut["area_um2"] / (p.area * dbu * dbu)]
+      end
+    end
+    # the devices' terminals; one on an area without a contact is a well's, or a diffusion between two transistors
+    well, used = [:well], {}
+    mine.each do |device, terminal, p, _, (plate, beneath)|
+      node = [:terminal, device, terminal]
+      if beneath  # it is the metal under the plate
+        all.(region_of.(p) & plate["shapes"], :each).each { |q| contacts << [index[plate["bottom"]], q, node] }
+        root.(node)
+        next
+      end
+      under = area_under.(p, plate)
+      used[under] = true if landed.key?(under)
+      join.(node, landed.key?(under) ? under : well)
+    end
+    (landed.keys - used.keys).each { |a| join.(a, well) }
+    # the cell's own pin, where its label is
+    pin, labels = [:pin], {}
+    geometry.each_key do |k|
+      at = src.find_layer(metals[k][0]["layer"], process["label_datatype"]) or next
+      all.(src.top_cell, :each_shape, at).each do |s|
+        next unless s.is_text? && s.text.string.upcase == g.expanded_name.upcase
+        p = RBA::Point::new(s.text.x, s.text.y)
+        (labels[k] ||= []) << p unless (region_of.(RBA::Box::new(p.x - 1, p.y - 1, p.x + 1, p.y + 1)) & geometry[k]).is_empty?
+      end
+    end
+    # the wires
+    points = all.(f, :each_pin).any? ? labels.first(1).to_h { |k, v| [k, v.first(1)] } : {}
+    ports, owners = {}, {}
+    (contacts + inner.flat_map { |k, shapes| shapes.map { |p, node| [k, p, node] } }).each { |k, p, node| (ports[k] ||= []) << p; (owners[k] ||= []) << node }
+    weight, broken, spots = Hash.new(0), false, {}
+    unless geometry.empty?
+      geo = geometry.dup
+      cuts.each { |j, (lower, region)| geo[j] = region.interacting(geometry[lower]) if geometry.key?(lower) }
+      made = RBA::RNetExtractor::new(dbu).extract(stack, geo, points, ports)
+      named = lambda do |n|
+        case n.type.to_i
+        when RBA::RNode::PolygonPort.to_i then owners[n.layer][n.port_index]
+        when RBA::RNode::VertexPort.to_i then pin
+        else [:wire, n.object_id]
+        end
+      end
+      all.(made, :each_element).each do |e|
+        a, b = named.(e.a), named.(e.b)
+        root.(a)
+        root.(b)
+        [[a, e.a], [b, e.b]].each { |n, at| (spots[at.layer] ||= {})[n] = at.location.center }
+        next broken = true unless e.resistance.finite?  # shapes that meet at a point: nothing flows there
+        next join.(a, b) if e.resistance < 1e-3
+        resistors << [a, b, e.resistance]
+        next unless e.a.layer == e.b.layer  # what this piece of wire holds, by its length and width
+        p, q = e.a.location.center, e.b.location.center
+        m = metals[e.a.layer][0]
+        length = (p.x - q.x).abs + (p.y - q.y).abs
+        held = length * (length * m["ohm_sq"] / e.resistance * m["area_ff_um2"] + 2 * m["edge_ff_um"])
+        [a, b].each { |n| weight[n] += held / 2 }
+      end
+    end
+    resistors.each { |a, b, _| root.(a); root.(b) }
+    # one circuit? What only the well or the substrate joins is joined there
+    up = {}
+    top_of = lambda do |a|
+      up[a] = a unless up.key?(a)
+      a = up[a] while up[a] != a
+      a
+    end
+    parent.keys.each { |a| top_of.(root.(a)) }
+    resistors.each { |a, b, _| from = top_of.(root.(a)); up[from] = top_of.(root.(b)) }
+    apart = parent.keys.group_by { |a| top_of.(root.(a)) }.values
+    if apart.size > 1
+      raise "the wires of net #{g.expanded_name} do not join all it connects: it cannot have a resistance" if !parent.key?(well) || broken
+      apart.each { |piece| join.(piece[0], well) }
+    end
+    # names: the pin, or else what a device is on, has the net's own
+    base, number, count = g.expanded_name, {}, 0
+    first = parent.key?(pin) ? pin : parent.keys.find { |a| %i[terminal cell].include?(a[0]) } || parent.keys.first
+    number[root.(first)] = base if first
+    label = ->(a) { number[root.(a)] ||= "#{base}:#{count += 1}" }
+    parent.keys.each { |a| (a[0] == :terminal ? device_nodes : cell_nodes)[a.drop(1)] = label.(a) if %i[terminal cell].include?(a[0]) }
+    kept = resistors.map { |a, b, ohm| [label.(a), label.(b), ohm] }.reject { |a, b, _| a == b }
+    total, held = per.values.sum { |v| v[:c_ff] }, Hash.new(0)
+    weight.each { |a, w| held[label.(a)] += w }
+    whole = held.values.sum
+    capacitors = whole > 0 ? held.map { |n, w| [n, total * w / whole] } : total > 0 ? [[base, total]] : []
+    where[base] = spots.transform_values { |v| v.map { |a, p| [p.x / dbu, p.y / dbu, label.(a)] } }
+    { resistors: kept, capacitors: capacitors }
+  end
+end
 regions = {}  # net -> metal -> its own wiring
-for n in x.each_net_pair(pair):
-    f, g = n.first(), n.second()
-    if not f or not g:
-        continue  # metal on no device (fill, a stray shape) has no net in the schematic, and no part in the circuit
-    names[f.cluster_id] = g.expanded_name()
-    per, total = {}, 0.0
-    for k, (m, found) in enumerate(metals):
-        region = own(f, k).merged()
-        if region.is_empty():
-            continue
-        regions.setdefault(g.expanded_name(), {})[k] = region
-        area, edge = region.area() * dbu * dbu, region.perimeter() * dbu
-        c = area * m["area_ff_um2"] + edge * m["edge_ff_um"]
-        per[m["name"]] = {"area_um2": round(area, 6), "perimeter_um": round(edge, 6), "c_ff": c}
-        total += c
-    nets.append({"name": g.expanded_name(), "layout": f.expanded_name(), "c_ff": total, "layers": per})
-    pairs[g.expanded_name()] = (f, g)
-between = []  # what lies between two nets: (net, metal, net, metal, where, fF)
-if process["coupling"]:
-    # To ground, a net now has what its cross-section says it has beside its neighbours: the LEF's edge values hold the usual neighbours already
-    for net in nets:
-        for name, held in net["layers"].items():
-            m = next(m for m, found in metals if m["name"] == name)
-            held["c_ff"] = held["area_um2"] * m["area_ff_um2"] + held["perimeter_um"] * m["edge_alone"]
-    ground = {net["name"]: net["layers"] for net in nets}
-    def table(rows, s):  # [spacing, value, value], straight between rows
-        if s <= rows[0][0]:
-            return rows[0][1:]
-        for p, r in zip(rows, rows[1:]):
-            if s <= r[0]:
-                t = (s - p[0]) / (r[0] - p[0])
-                return [u + t * (v - u) for u, v in zip(p[1:], r[1:])]
-        return None
-    everything = [pya.Region() for m in metals]
-    for per_net in regions.values():
-        for k, r in per_net.items():
-            everything[k] += r
-    # Side by side: each edge sees the nearest edge that faces it, piece by piece
-    for k, (m, found) in enumerate(metals):
-        lines = {}  # the edges by the line they are on: whose they are
-        def line(e):
-            return ("h", e.p1.y) if e.p1.y == e.p2.y else ("v", e.p1.x) if e.p1.x == e.p2.x else None
-        def span(e, on):
-            return (min(e.p1.x, e.p2.x), max(e.p1.x, e.p2.x)) if on[0] == "h" else (min(e.p1.y, e.p2.y), max(e.p1.y, e.p2.y))
-        for name, per_net in regions.items():
-            if k in per_net:
-                for e in per_net[k].edges().each():
-                    if line(e):
-                        lines.setdefault(line(e), []).append(span(e, line(e)) + (name,))
-        reach = int(m["beside"][-1][0] / dbu)
-        for name, per_net in regions.items():
-            if k not in per_net:
-                continue
-            facing = {}
-            mine = per_net[k]
-            seen_by = [(ep.first, ep.second) for ep in mine.separation_check(everything[k] - mine, reach, False, pya.Region.Projection).each()]
-            for ep in list(mine.space_check(reach, False, pya.Region.Projection).each()):  # its own other side hides what is behind it
-                seen_by += [(ep.first, ep.second), (ep.second, ep.first)]
-            for a, b in seen_by:
-                if line(a) and line(b) and line(a)[0] == line(b)[0] and line(a) != line(b):
-                    up = line(b)[1] > line(a)[1]
-                    facing.setdefault((line(a), up), []).append((abs(line(b)[1] - line(a)[1]), span(a, line(a)), line(b)))
-            for (at, up), seen in facing.items():
-                taken = []  # what nearer edges hide
-                for distance, (lo, hi), other in sorted(seen):
-                    open_ = [(lo, hi)]
-                    for p, r in taken:
-                        open_ = [(u, v) for x, y in open_ for u, v in ((x, min(y, p)), (max(x, r), y)) if u < v]
-                    taken.append((lo, hi))
-                    values = table(m["beside"], distance * dbu)
-                    for u, v in open_:
-                        length = (v - u) * dbu
-                        ground[name][m["name"]]["c_ff"] -= length * (m["edge_alone"] - values[1])
-                        for p, r, whose in lines.get(other, []):
-                            if whose != name and max(u, p) < min(v, r):
-                                a, b = max(u, p), min(v, r)
-                                for end in (a, b):  # half at each end, as a wire's own; and the same again is seen from the other side
-                                    between.append((name, k, whose, k, (end, at[1]) if at[0] == "h" else (at[1], end), (b - a) * dbu * values[0] / 4))
-    # One over the other, where no metal between hides it
-    for low, high, v in ((index[v["lower"]], index[v["upper"]], v) for v in process["over"] if v["lower"] in index and v["upper"] in index):
-        hidden = pya.Region()
-        for k in range(low + 1, high):
-            hidden += everything[k]
-        for p in plates:
-            if metals[high][0]["name"] == p["top"]:
-                hidden += p["shapes"]  # a capacitor is a device of its own
-        for under, below in regions.items():
-            if low not in below or (below[low] & everything[high]).is_empty():
-                continue
-            face = below[low] - hidden
-            for over, above in regions.items():
-                if high not in above:
-                    continue
-                shared = face & above[high]
-                if shared.is_empty():
-                    continue
-                top_edges, low_edges = above[high].edges() & face, below[low].edges() & (above[high] - hidden)
-                area = shared.area() * dbu * dbu
-                top_edge, low_edge = top_edges.length() * dbu, low_edges.length() * dbu
-                ground[over][metals[high][0]["name"]]["c_ff"] -= area * metals[high][0]["area_ff_um2"] + top_edge * metals[high][0]["edge_alone"]
-                ground[under][metals[low][0]["name"]]["c_ff"] -= low_edge * (metals[low][0]["edge_alone"] - v["low_ground"])
-                if over != under:
-                    whole = shared.merged()
-                    for p in whole.each():
-                        c = p.bbox().center()
-                        between.append((under, low, over, high, (c.x, c.y), (area * v["area"] + top_edge * v["top_edge"] + low_edge * v["low_edge"]) * p.area() / whole.area()))
-    for net in nets:
-        for held in net["layers"].values():
-            held["c_ff"] = max(0.0, held["c_ff"])  # a wire closed in on every side has nothing left for the ground
-        net["c_ff"] = sum(held["c_ff"] for held in net["layers"].values())
-if process["resistance"]:
-    for net in nets:
-        f, g = pairs[net["name"]]
-        with_metal = [k for k, (m, found) in enumerate(metals) if not metal_of(f, k).is_empty()]
-        net.update(network(f, g, with_metal, net["layers"]))
-def node(net, metal, at):
-    spots = where.get(net, {}).get(metal)
-    return min(spots, key=lambda s: abs(s[0] - at[0]) + abs(s[1] - at[1]))[2] if spots else net
-coupled, couplings = {}, {}
-for a, k, b, l, at, ff in between:
-    couplings[tuple(sorted((a, b)))] = couplings.get(tuple(sorted((a, b))), 0) + ff
-    pair_of = tuple(sorted((node(a, k, at), node(b, l, at))))
-    coupled[pair_of] = coupled.get(pair_of, 0) + ff
+all.(x, :each_net_pair, pair).each do |n|
+  f, g = n.first, n.second
+  next unless f && g  # metal on no device (fill, a stray shape) has no net in the schematic, and no part in the circuit
+  names[f.cluster_id] = g.expanded_name
+  per, total = {}, 0.0
+  metals.each_with_index do |(m, _), k|
+    region = own.(f, k).merged
+    next if region.is_empty?
+    (regions[g.expanded_name] ||= {})[k] = region
+    area, edge = region.area * dbu * dbu, region.perimeter * dbu
+    c = area * m["area_ff_um2"] + edge * m["edge_ff_um"]
+    per[m["name"]] = { area_um2: area.round(6), perimeter_um: edge.round(6), c_ff: c }
+    total += c
+  end
+  nets << { name: g.expanded_name, layout: f.expanded_name, c_ff: total, layers: per }
+  pairs[g.expanded_name] = [f, g]
+end
+between = []  # what lies between two nets: [net, metal, net, metal, where, fF]
+if process["coupling"]
+  # To ground, a net now has what its cross-section says it has beside its neighbours: the LEF's edge values hold the usual neighbours already
+  nets.each do |net|
+    net[:layers].each { |name, held| m = metals.find { |q, _| q["name"] == name }[0]; held[:c_ff] = held[:area_um2] * m["area_ff_um2"] + held[:perimeter_um] * m["edge_alone"] }
+  end
+  ground = nets.to_h { |net| [net[:name], net[:layers]] }
+  table = lambda do |rows, s|  # [spacing, value, value], straight between rows
+    next rows[0].drop(1) if s <= rows[0][0]
+    p, r = rows.each_cons(2).find { |_, q| s <= q[0] }
+    next unless p
+    t = (s - p[0]) / (r[0] - p[0])
+    p.drop(1).zip(r.drop(1)).map { |u, v| u + t * (v - u) }
+  end
+  everything = metals.map { RBA::Region::new }
+  regions.each_value { |per_net| per_net.each { |k, r| everything[k] += r } }
+  # Side by side: each edge sees the nearest edge that faces it, piece by piece
+  metals.each_with_index do |(m, _), k|
+    line = ->(e) { e.p1.y == e.p2.y ? ["h", e.p1.y] : e.p1.x == e.p2.x ? ["v", e.p1.x] : nil }
+    span = ->(e, on) { (on[0] == "h" ? [e.p1.x, e.p2.x] : [e.p1.y, e.p2.y]).minmax }
+    lines = {}  # the edges by the line they are on: whose they are
+    regions.each { |name, per_net| all.(per_net[k].edges, :each).each { |e| (lines[line.(e)] ||= []) << span.(e, line.(e)) + [name] if line.(e) } if per_net.key?(k) }
+    reach = (m["beside"][-1][0] / dbu).to_i
+    regions.each do |name, per_net|
+      mine = per_net[k] or next
+      facing = {}
+      seen_by = all.(mine.separation_check(everything[k] - mine, reach, false, RBA::Region::Projection), :each).map { |ep| [ep.first, ep.second] }
+      # its own other side hides what is behind it
+      seen_by += all.(mine.space_check(reach, false, RBA::Region::Projection), :each).flat_map { |ep| [[ep.first, ep.second], [ep.second, ep.first]] }
+      seen_by.each do |a, b|
+        at, to = line.(a), line.(b)
+        next unless at && to && at[0] == to[0] && at != to
+        (facing[[at, to[1] > at[1]]] ||= []) << [(to[1] - at[1]).abs, span.(a, at), to]
+      end
+      facing.each do |(at, _), seen|
+        taken = []  # what nearer edges hide
+        seen.sort.each do |distance, (lo, hi), other|
+          open = [[lo, hi]]
+          taken.each { |p, r| open = open.flat_map { |s, e| [[s, [e, p].min], [[s, r].max, e]] }.select { |u, v| u < v } }
+          taken << [lo, hi]
+          values = table.(m["beside"], distance * dbu)
+          open.each do |u, v|
+            ground[name][m["name"]][:c_ff] -= (v - u) * dbu * (m["edge_alone"] - values[1])
+            (lines[other] || []).each do |p, r, whose|
+              a, b = [u, p].max, [v, r].min
+              next unless whose != name && a < b
+              # half at each end, as a wire's own; and the same again is seen from the other side
+              [a, b].each { |e| between << [name, k, whose, k, at[0] == "h" ? [e, at[1]] : [at[1], e], (b - a) * dbu * values[0] / 4] }
+            end
+          end
+        end
+      end
+    end
+  end
+  # One over the other, where no metal between hides it
+  process["over"].each do |v|
+    low, high = index[v["lower"]], index[v["upper"]]
+    next unless low && high
+    hidden = ((low + 1)...high).reduce(RBA::Region::new) { |out, k| out + everything[k] }
+    plates.each { |p| hidden += p["shapes"] if metals[high][0]["name"] == p["top"] }  # a capacitor is a device of its own
+    regions.each do |under, below|
+      next if !below.key?(low) || (below[low] & everything[high]).is_empty?
+      face = below[low] - hidden
+      regions.each do |over, above|
+        next unless above.key?(high)
+        shared = face & above[high]
+        next if shared.is_empty?
+        area = shared.area * dbu * dbu
+        top_edge, low_edge = (above[high].edges & face).length * dbu, (below[low].edges & (above[high] - hidden)).length * dbu
+        ground[over][metals[high][0]["name"]][:c_ff] -= area * metals[high][0]["area_ff_um2"] + top_edge * metals[high][0]["edge_alone"]
+        ground[under][metals[low][0]["name"]][:c_ff] -= low_edge * (metals[low][0]["edge_alone"] - v["low_ground"])
+        next if over == under
+        whole = shared.merged
+        all.(whole, :each).each do |p|
+          c = p.bbox.center
+          between << [under, low, over, high, [c.x, c.y], (area * v["area"] + top_edge * v["top_edge"] + low_edge * v["low_edge"]) * p.area / whole.area]
+        end
+      end
+    end
+  end
+  nets.each do |net|
+    net[:layers].each_value { |held| held[:c_ff] = [0.0, held[:c_ff]].max }  # a wire closed in on every side has nothing left for the ground
+    net[:c_ff] = net[:layers].values.sum { |held| held[:c_ff] }
+  end
+end
+if process["resistance"]
+  nets.each do |net|
+    f, g = pairs[net[:name]]
+    net.update(network.(f, g, metals.each_index.reject { |k| metal_of.(f, k).is_empty? }, net[:layers]))
+  end
+end
+node = lambda do |net, metal, at|
+  spots = (where[net] || {})[metal]
+  spots && spots.any? ? spots.min_by { |s| (s[0] - at[0]).abs + (s[1] - at[1]).abs }[2] : net
+end
+coupled, couplings = Hash.new(0), Hash.new(0)
+between.each { |a, k, b, l, at, ff| couplings[[a, b].sort] += ff; coupled[[node.(a, k, at), node.(b, l, at)].sort] += ff }
 # How far a transistor's gates are from the ends of their active, which strains the channel: as BSIM4 and PSP take it, sa and sb from the outer fingers and sd
 # between two. Those three stand for the fingers wherever they are: the models use the mean over the fingers of 1 / (distance + length / 2), and that is kept
 # ponytail: where an active is not a rectangle beside a gate, its farthest point counts
-def stress(d):
-    at, between = [], []
-    for g, across, sides in fingers(d):
-        b, far = g.bbox(), 1 << 29
-        band = pya.Region(pya.Box(-far, b.bottom, far, b.top) if across else pya.Box(b.left, -far, b.right, far))
-        ends = next(p.bbox() for p in (active & band).merged().each() if p.bbox().contains(b.center()))
-        low, high, at0, at1 = (ends.left, ends.right, b.left, b.right) if across else (ends.bottom, ends.top, b.bottom, b.top)
-        at.append(((at0 - low) * dbu, (high - at1) * dbu, (at1 - at0) * dbu))
-        gaps = ((o.bbox().left - b.right if across else o.bbox().bottom - b.top) * dbu for o in (every_gate & pya.Region(ends) & band).merged().each())
-        between += [gap for gap in gaps if gap > 0]
-    if not at:
-        return {}
-    n, length = len(at), at[0][2]
-    sd = min(between) if between else at[0][0]
-    out = {"SD": round(sd, 4)}
-    for name, side in (("SA", 0), ("SB", 1)):
-        wanted = sum(1 / (f[side] + f[2] / 2) for f in at)
-        lo, hi = 1e-3, 1e4
-        for _ in range(60):
-            s = math.sqrt(lo * hi)
-            lo, hi = (s, hi) if sum(1 / (s + length / 2 + i * (sd + length)) for i in range(n)) > wanted else (lo, s)
-        out[name] = round(lo, 4)
-    return out
+stress = lambda do |d|
+  at, gaps = [], []
+  fingers.(d).each do |g, across, _|
+    b, far = g.bbox, 1 << 29
+    band = region_of.(across ? RBA::Box::new(-far, b.bottom, far, b.top) : RBA::Box::new(b.left, -far, b.right, far))
+    ends = all.((active & band).merged, :each).map(&:bbox).find { |q| q.contains?(b.center) }
+    low, high, at0, at1 = across ? [ends.left, ends.right, b.left, b.right] : [ends.bottom, ends.top, b.bottom, b.top]
+    at << [(at0 - low) * dbu, (high - at1) * dbu, (at1 - at0) * dbu]
+    gaps += all.((every_gate & region_of.(ends) & band).merged, :each).map { |o| (across ? o.bbox.left - b.right : o.bbox.bottom - b.top) * dbu }.select { |gap| gap > 0 }
+  end
+  next {} if at.empty?
+  n, length = at.size, at[0][2]
+  sd = gaps.min || at[0][0]
+  out = { "SD" => sd.round(4) }
+  { "SA" => 0, "SB" => 1 }.each do |name, side|
+    wanted = at.sum { |f| 1 / (f[side] + f[2] / 2) }
+    lo, hi = 1e-3, 1e4
+    60.times do
+      s = Math.sqrt(lo * hi)
+      lo, hi = (0...n).sum { |i| 1 / (s + length / 2 + i * (sd + length)) } > wanted ? [s, hi] : [lo, s]
+    end
+    out[name] = lo.round(4)
+  end
+  out
+end
 # LVS adds its fingers' areas up without looking which side of each is the source: right together, and shared out here by the net each diffusion is on. One
 # finger's are right as they are
-def shares(d, params):
-    if len(fingers(d)) < 2:
-        return {}
-    held = {"S": [0, 0], "D": [0, 0]}
-    for g, across, sides in fingers(d):
-        for k, p in sides:
-            n = max(1, every_gate.interacting(pya.Region(p)).count())
-            held[k][0] += p.area() / n
-            held[k][1] += p.perimeter() / n
-    out = {}
-    for what, (s, dr) in enumerate((("AS", "AD"), ("PS", "PD"))):
-        both = held["S"][what] + held["D"][what]
-        names = {k.upper(): k for k in params}
-        if both and s in names and dr in names:
-            total = params[names[s]] + params[names[dr]]
-            out[names[s]], out[names[dr]] = total * held["S"][what] / both, total * held["D"][what] / both
-    return out
-devices = []
-for d in x.each_device_pair(pair):
-    f, g = d.first(), d.second()
-    if not f or not g:
-        raise RuntimeError("a device has no counterpart: " + (f or g).expanded_name())
-    dc = f.device_class()
-    terminals = {}
-    for t in dc.terminal_definitions():
-        net = f.net_for_terminal(t.id())
-        if net is None or net.cluster_id not in names:
-            raise RuntimeError("terminal " + t.name + " of " + f.expanded_name() + " is on no net of the schematic")
-        terminals[t.name] = names[net.cluster_id]
-        if process["resistance"]:
-            terminals[t.name] = device_nodes[(f.expanded_name(), t.name)]
-    params = {p.name: f.parameter(p.name) for p in dc.parameter_definitions()}
-    params.update(shares(f, params))
-    devices.append({"layout": f.expanded_name(), "schematic": g.expanded_name(), "class": dc.name, "terminals": terminals, "order": [t.name for t in dc.terminal_definitions()],
-                    "params": {**params, **stress(f)}})
+shares = lambda do |d, params|
+  next {} if fingers.(d).size < 2
+  held = { "S" => [0, 0], "D" => [0, 0] }
+  fingers.(d).each do |_, _, sides|
+    sides.each do |k, p|
+      n = [1, every_gate.interacting(region_of.(p)).count].max
+      held[k][0] += p.area.fdiv(n)
+      held[k][1] += p.perimeter.fdiv(n)
+    end
+  end
+  names_of = params.keys.to_h { |k| [k.upcase, k] }
+  out = {}
+  [%w[AS AD], %w[PS PD]].each_with_index do |(s, dr), what|
+    both = held["S"][what] + held["D"][what]
+    next unless both > 0 && names_of.key?(s) && names_of.key?(dr)
+    total = params[names_of[s]] + params[names_of[dr]]
+    out[names_of[s]], out[names_of[dr]] = total * held["S"][what] / both, total * held["D"][what] / both
+  end
+  out
+end
+devices = all.(x, :each_device_pair, pair).map do |d|
+  f, g = d.first, d.second
+  raise "a device has no counterpart: #{(f || g).expanded_name}" unless f && g
+  dc = f.device_class
+  terminals = dc.terminal_definitions.to_h do |t|
+    net = f.net_for_terminal(t.id)
+    raise "terminal #{t.name} of #{f.expanded_name} is on no net of the schematic" unless net && names.key?(net.cluster_id)
+    [t.name, process["resistance"] ? device_nodes.fetch([f.expanded_name, t.name]) : names[net.cluster_id]]
+  end
+  params = dc.parameter_definitions.to_h { |p| [p.name, f.parameter(p.name)] }
+  params.update(shares.(f, params)).update(stress.(f))
+  { layout: f.expanded_name, schematic: g.expanded_name, class: dc.name, terminals: terminals, order: dc.terminal_definitions.map(&:name), params: params }
+end
 placed = {}
-if process["resistance"]:
-    for s in x.each_subcircuit_pair(pair):
-        if s.first() and s.second():
-            placed[s.second().expanded_name()] = {pin: node for (name, pin), node in cell_nodes.items() if name == s.first().expanded_name()}
-json.dump({"top": top.name, "unseen_um2": unseen, "placed": placed, "coupled": [[a, b, ff] for (a, b), ff in coupled.items()], "couplings": [[a, b, ff] for (a, b), ff in couplings.items()], "metals": [m["name"] for m, found in metals], "nets": nets, "devices": devices}, open(out, "w"))
-)PY";
+if process["resistance"]
+  all.(x, :each_subcircuit_pair, pair).each do |s|
+    placed[s.second.expanded_name] = cell_nodes.select { |(name, _), _| name == s.first.expanded_name }.to_h { |(_, pin), at| [pin, at] } if s.first && s.second
+  end
+end
+File.write($out, JSON.generate({ top: top.name, unseen_um2: unseen, placed: placed, coupled: coupled.map { |(a, b), ff| [a, b, ff] }, couplings: couplings.map { |(a, b), ff| [a, b, ff] },
+                                 metals: metals.map { |m, _| m["name"] }, nets: nets, devices: devices }))
+)RB";
 
 // Rows of shapes wherever they are far enough from what is drawn, a layer at a time
 // ponytail: one size of shape, and as many as fit: the kit's size and space set the density, no target is met window by window
-const char* kFillScript = R"PY(
-import json, pya
-how = json.load(open(how))
-ly = pya.Layout()
-ly.read(gds)
+const char* kFillScript = R"RB(
+require 'json'
+how = JSON.parse(File.read($how))
+ly = RBA::Layout::new
+ly.read($gds)
 top = ly.cell(how["top"])
-room = top.bbox().enlarged(-how["inset"], -how["inset"])
+room = top.bbox.enlarged(-how["inset"], -how["inset"])
 placed = {}
-for f in how["shapes"]:
-    taken = pya.Region()
-    for one in f["around"] + [f["layer"]]:
-        at = ly.find_layer(*one)
-        if at is not None:
-            taken += pya.Region(top.begin_shapes_rec(at))
-    cell = ly.create_cell(f["name"] + how["cells_end"])
-    size, pitch = f["size"], f["size"] + f["space"]
-    cell.shapes(ly.layer(*f["layer"])).insert(pya.Box(0, 0, size, size))
-    # a tile holds its shape and the space after it, so what lies past its edges may come that much nearer
-    free = pya.Region(room) - taken.merged().sized(f["away"])
-    top.fill_region(free, cell.cell_index(), pya.Box(0, 0, pitch, pitch), pya.Point(room.left, room.bottom))
-    placed[f["name"]] = sum(i.na * i.nb if i.is_regular_array() else 1 for i in top.each_inst() if i.cell_index == cell.cell_index())
-ly.write(filled)
-json.dump(placed, open(out, "w"))
-)PY";
+how["shapes"].each do |f|
+  taken = RBA::Region::new
+  (f["around"] + [f["layer"]]).each { |one| at = ly.find_layer(*one) and taken += RBA::Region::new(top.begin_shapes_rec(at)) }
+  cell = ly.create_cell(f["name"] + how["cells_end"])
+  size, pitch = f["size"], f["size"] + f["space"]
+  cell.shapes(ly.layer(*f["layer"])).insert(RBA::Box::new(0, 0, size, size))
+  # a tile holds its shape and the space after it, so what lies past its edges may come that much nearer
+  free = RBA::Region::new(room) - taken.merged.sized(f["away"])
+  top.fill_region(free, cell.cell_index, RBA::Box::new(0, 0, pitch, pitch), RBA::Point::new(room.left, room.bottom))
+  n = 0
+  top.each_inst { |i| n += i.is_regular_array? ? i.na * i.nb : 1 if i.cell_index == cell.cell_index }
+  placed[f["name"]] = n
+end
+ly.write($filled)
+File.write($out, JSON.generate(placed))
+)RB";
 
 // The tech LEF's layers: a metal's capacitance, fF per um2 of area and per um of edge (LEF's are pF), and its ohms per square; a cut's ohms
 struct LefLayer { double area = 0, edge = 0, ohms = 0, height = 0, thickness = 0; };  // um above the substrate, and of metal
@@ -1736,7 +1646,7 @@ void addVerifyCommands(Registry& r) {
                        shapes.append(QJsonObject{{"name", q(f.name)}, {"layer", at(f.layer)}, {"around", around}, {"size", double(f.size)}, {"space", double(f.space)}, {"away", double(f.away)}});
                    }
                    std::ofstream(dir / "fill.shapes.json") << QJsonDocument(QJsonObject{{"top", q(cell)}, {"shapes", shapes}, {"inset", double(how.inset)}, {"cells_end", q(how.cells)}}).toJson().toStdString();
-                   klayoutJson(kFillScript, dir / "fill.py", dir / "fill.json", {"gds=" + (dir / "in.gds").string(), "how=" + (dir / "fill.shapes.json").string(), "filled=" + (dir / "filled.gds").string()});
+                   klayoutJson(kFillScript, dir / "fill.rb", dir / "fill.json", {"gds=" + (dir / "in.gds").string(), "how=" + (dir / "fill.shapes.json").string(), "filled=" + (dir / "filled.gds").string()});
                } else {
                    std::vector<std::string> args{"-zz", "-r", script.string(), "-rd", "output_file=" + (dir / "filled.gds").string(), (dir / "in.gds").string()};
                    if (!how.technology.empty()) args.insert(args.begin(), {"-n", how.technology});
@@ -2076,7 +1986,7 @@ void addVerifyCommands(Registry& r) {
                    }
                }
                std::ofstream(dir / "extract.layers.json") << QJsonDocument(process).toJson().toStdString();
-               const QJsonObject found = klayoutJson(kExtractScript, dir / "extract.py", dir / "extract.json",
+               const QJsonObject found = klayoutJson(kExtractScript, dir / "extract.rb", dir / "extract.json",
                                                      {"lvsdb=" + (dir / "report.lvsdb").string(), "gds=" + (dir / "layout.gds").string(), "layers=" + (dir / "extract.layers.json").string()});
 
                // The schematic's own names for its nets and instances: LVS's reader holds them in upper case
