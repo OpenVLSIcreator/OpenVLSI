@@ -244,3 +244,4 @@ build-ruby/
 build-klayout/
 build-icarus/
 web/engine/
+build-openroad/
