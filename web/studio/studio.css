@@ -1,9 +1,9 @@
 /* The desktop app's own look (app/theme.cpp): light is bare wafer, dark is oxide; cyan marks what is selected or in focus. */
 :root {
-  --window: #e9edf1; --panel: #f4f6f8; --field: #fff; --raised: #dde2e8; --rule: #c6cdd5; --ink: #1c232b; --muted: #5d6875; --via: #0f7f93; --via-ink: #fff; --pass: #1f8a58; --warn: #a87410; --fail: #c23a42;
-  --canvas: #fbfcfd; --grid: #dfe4ea; --canvas-ink: #27303a; --device: #147342; --pin: #bd2b38; --wire: #1a54b8; --label: #80610d; --annotate: #9e570f; --marker: #b3218f; --preview: #8c7300;
+  --window: #f1efe9; --panel: #faf9f6; --field: #ffffff; --raised: #e8e4da; --rule: #d5d0c4; --ink: #14181f; --muted: #555d6a; --via: #0b7fa3; --via-ink: #ffffff; --pass: #0d8252; --warn: #a87410; --fail: #cf2f42; --stamp: #e03c2f;
+  --canvas: #ffffff; --grid: #e4e1d9; --canvas-ink: #1f2733; --device: #0f7643; --pin: #c22e39; --wire: #1452b3; --label: #7a5c0a; --annotate: #9a520e; --marker: #af1e8a; --preview: #8c7300;
   --mark0: #ffb000; --mark1: #00b8d4; --mark2: #e040b0; --mark3: #5cc73d; --mark4: #7d6bff; --mark5: #ff5c38;
-  --ui: system-ui, -apple-system, "Segoe UI", sans-serif; --mono: ui-monospace, Menlo, Consolas, monospace; color-scheme: light dark;
+  --ui: "Avenir Next", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) { :root {
   --window: #1b2027; --panel: #222831; --field: #171b21; --raised: #2c333e; --rule: #38404c; --ink: #dde3ea; --muted: #8d98a6; --via: #4fb6c8; --via-ink: #08242a; --pass: #5bb98b; --warn: #d9a441; --fail: #e5636a;
@@ -14,7 +14,8 @@
 html, body { height: 100%; margin: 0; }
 body { font: 13px/1.45 var(--ui); color: var(--ink); background: var(--window); display: grid; grid-template: "head head head head" 40px "rail nav main side" minmax(0, 1fr) "rail nav below side" auto / 60px 240px minmax(0, 1fr) auto; overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: start; transition: background 0.14s ease, color 0.14s ease, transform 0.16s cubic-bezier(0.34, 1.42, 0.64, 1); }
+button:active:not(:disabled) { transform: scale(0.975); }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--via); outline-offset: -2px; }
 .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -82,8 +83,8 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .link { display: block; color: var(--via); padding: 4px 0; }
 .link small { margin-inline-start: 8px; }
 .link:hover { text-decoration: underline; }
-.example { display: grid; gap: 2px; width: 100%; padding: 10px 12px; margin-inline-start: -12px; border-radius: 6px; }
-.example:hover { background: var(--raised); }
+.example { display: grid; gap: 2px; width: 100%; padding: 10px 12px; margin-inline-start: -12px; border-radius: 4px; border: 1px solid transparent; transition: transform 0.18s cubic-bezier(0.34, 1.42, 0.64, 1), background 0.14s ease, border-color 0.14s ease; }
+.example:hover { background: var(--raised); border-color: var(--rule); transform: translateX(3px); }
 .example span { color: var(--muted); }
 
 .editor { display: flex; flex-direction: column; background: var(--canvas); container-type: inline-size; }

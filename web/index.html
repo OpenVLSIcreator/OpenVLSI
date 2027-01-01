@@ -10,14 +10,15 @@
 <body>
   <header class="site-header">
     <a class="brand" href="#top" data-jump-tab="overview" aria-label="OpenVLSI home">
-      <svg width="26" height="26" viewBox="0 0 128 128" aria-hidden="true">
-        <rect x="8" y="8" width="112" height="112" rx="20" fill="#182032"/>
-        <rect x="28" y="28" width="72" height="72" rx="8" fill="none" stroke="#4cc9f0" stroke-width="8"/>
-        <circle cx="64" cy="64" r="14" fill="#f77f00"/>
+      <svg class="brand-mark" width="28" height="28" viewBox="0 0 128 128" aria-hidden="true">
+        <rect x="10" y="10" width="108" height="108" rx="14" fill="#14181f"/>
+        <rect x="28" y="28" width="72" height="72" rx="4" fill="none" stroke="#129bc4" stroke-width="8"/>
+        <path d="M44 10v16M64 10v16M84 10v16M44 102v16M64 102v16M84 102v16M10 44h16M10 64h16M10 84h16M102 44h16M102 64h16M102 84h16" stroke="#f8f7f3" stroke-width="5" stroke-linecap="round"/>
+        <circle class="brand-dot" cx="64" cy="64" r="15" fill="#e03c2f"/>
       </svg>
       <span>OpenVLSI</span>
     </a>
-    <span class="header-tag">Web Workbench · 100% Client-Side</span>
+    <span class="header-tag"><span class="live-dot" aria-hidden="true"></span>Client-Side · v0.1.4</span>
     <div class="header-actions">
       <a class="btn btn-ghost btn-sm" href="https://github.com/OpenVLSIcreator/OpenVLSI" target="_blank" rel="noopener">GitHub</a>
       <a class="btn btn-primary btn-sm" href="https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.4" target="_blank" rel="noopener">Download v0.1.4</a>
@@ -35,24 +36,30 @@
     <button type="button" role="tab" class="tab-btn" data-tab="si" aria-selected="false" tabindex="-1" title="Alt+8">SI / RF</button>
     <button type="button" role="tab" class="tab-btn" data-tab="academy" aria-selected="false" tabindex="-1" title="Alt+9">Academy</button>
     <button type="button" role="tab" class="tab-btn" data-tab="benchmarks" aria-selected="false" tabindex="-1" title="Alt+0">Benchmarks &amp; TT</button>
+    <span class="tab-ink" aria-hidden="true"></span>
   </nav>
 
   <main id="top">
     <div data-tab-panel="overview" class="tab-panel">
       <section class="hero">
         <div class="hero-copy">
-          <p class="eyebrow">In your browser · What you draw stays there · Apache-2.0</p>
-          <h1>Design a Chip in Your Browser</h1>
-          <p class="lead"><strong>OpenVLSI Studio</strong> draws, simulates and lays out circuits with the foundries' own models and rules, and takes Verilog to a checked chip, all in this tab. There is nothing to install, and a project stays in your browser. The tabs above are smaller sketches to try first: <strong>TreeSPICE</strong> by itself (<code>2.3 MB</code>), a transistor, a field, a link, and 14 lessons.</p>
+          <p class="eyebrow">In your browser · Apache-2.0 · Zero server uploads</p>
+          <h1>Design a Chip<br>in Your Browser.</h1>
+          <p class="lead"><strong>OpenVLSI Studio</strong> draws, simulates, and lays out circuits with foundry models and rule decks, taking Verilog straight to a checked chip in this tab. Powered by <strong>TreeSPICE</strong> (<span class="stamp">0.62 s</span> for 200k BSIM4 transistors, <span class="stamp cyan">2.3 MB</span> WASM standalone) and 14 guided lessons.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="/studio">Open OpenVLSI Studio</a>
             <button class="btn btn-secondary" type="button" data-jump-tab="schematic">Start Schematic Capture</button>
             <button class="btn btn-secondary" type="button" data-jump-tab="playground">Open TreeSPICE WASM</button>
             <a class="btn btn-ghost" href="https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.4" target="_blank" rel="noopener">Desktop v0.1.4</a>
           </div>
+          <div class="start-box" aria-label="Clone command">
+            <code><span class="prompt">$</span><span id="clone-cmd">git clone --recurse-submodules https://github.com/OpenVLSIcreator/OpenVLSI.git</span></code>
+            <button type="button" class="copy-btn" data-copy-target="clone-cmd">Copy</button>
+            <span class="copy-stamp" id="copy-stamp" aria-live="polite">Copied!</span>
+          </div>
           <dl class="stat-strip">
             <div><dt>WASM Engine</dt><dd>2.3 MB</dd></div>
-            <div><dt>Web Labs</dt><dd>8 Live Tools</dd></div>
+            <div><dt>Fast Transient</dt><dd>200k / 0.62 s</dd></div>
             <div><dt>Benchmark Pass</dt><dd>27 / 28</dd></div>
             <div><dt>TT Precheck</dt><dd>19 / 19</dd></div>
           </dl>

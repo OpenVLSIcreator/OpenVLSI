@@ -25,6 +25,18 @@ const HASH_ALIASES = {
 
 const tabs = [...document.querySelectorAll('[role="tab"][data-tab]')];
 const panels = [...document.querySelectorAll('[data-tab-panel]')];
+const tabBar = document.querySelector('.workbench-tabs');
+const tabInk = document.querySelector('.tab-ink');
+
+function moveInk() {
+  if (!tabInk || !tabBar) return;
+  const active = tabBar.querySelector('.tab-btn.active');
+  if (!active) return;
+  const x = active.offsetLeft;
+  const w = active.offsetWidth;
+  tabInk.style.width = `${w}px`;
+  tabInk.style.transform = `translateX(${x}px)`;
+}
 
 function switchTab(tabId, updateHash = true) {
   const resolved = HASH_ALIASES[tabId] || (TAB_ORDER.includes(tabId) ? tabId : 'overview');
@@ -35,8 +47,15 @@ function switchTab(tabId, updateHash = true) {
     btn.classList.toggle('active', active);
   }
   for (const p of panels) {
-    p.hidden = p.dataset.tabPanel !== resolved;
+    const isMatch = p.dataset.tabPanel === resolved;
+    p.hidden = !isMatch;
+    if (isMatch) {
+      p.classList.remove('entering');
+      void p.offsetWidth;
+      p.classList.add('entering');
+    }
   }
+  moveInk();
   if (updateHash) {
     const nextHash = resolved === 'overview' ? '' : `#${tabId}`;
     if (window.location.hash !== nextHash) {
@@ -51,6 +70,32 @@ function switchTab(tabId, updateHash = true) {
     }
   });
 }
+
+// Copy-command rubber stamp animation
+document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const target = document.getElementById(btn.getAttribute('data-copy-target'));
+    const stamp = document.getElementById('copy-stamp');
+    if (!target) return;
+    try { await navigator.clipboard.writeText(target.textContent.trim()); } catch {}
+    if (stamp) {
+      stamp.classList.remove('show');
+      void stamp.offsetWidth;
+      stamp.classList.add('show');
+    }
+  });
+});
+
+// Playful die-spin on brand logo click
+const brandMark = document.querySelector('.brand-mark');
+document.querySelector('.brand')?.addEventListener('click', () => {
+  if (!brandMark) return;
+  brandMark.classList.remove('spin');
+  void brandMark.offsetWidth;
+  brandMark.classList.add('spin');
+});
+
+window.addEventListener('resize', moveInk);
 
 window.switchOpenVlsiTab = switchTab;
 
