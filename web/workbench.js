@@ -95,7 +95,16 @@ document.querySelector('.brand')?.addEventListener('click', () => {
   brandMark.classList.add('spin');
 });
 
-window.addEventListener('resize', moveInk);
+const siteHeader = document.querySelector('.site-header');
+function syncChrome() {
+  if (siteHeader) {
+    document.documentElement.style.setProperty('--header-h', `${siteHeader.getBoundingClientRect().height}px`);
+  }
+  moveInk();
+}
+window.addEventListener('resize', syncChrome);
+window.addEventListener('load', syncChrome);
+requestAnimationFrame(syncChrome);
 
 window.switchOpenVlsiTab = switchTab;
 

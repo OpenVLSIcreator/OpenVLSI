@@ -119,7 +119,7 @@ code {
 
 /* Gliding Editorial Tab Bar */
 .workbench-tabs {
-  position: sticky; top: 55px; z-index: 25;
+  position: sticky; top: var(--header-h, 60px); z-index: 25;
   display: flex; align-items: stretch; gap: 0.12rem;
   overflow-x: auto; scrollbar-width: thin;
   padding: 0 clamp(1rem, 4vw, 3rem);
@@ -193,7 +193,8 @@ h2::before {
 }
 .lead { color: var(--muted); font-size: 1.02rem; line-height: 1.62; margin: 0 0 1.35rem; max-width: 58ch; }
 .lead strong { color: var(--ink); font-weight: 700; }
-.hero-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 1.25rem; align-items: center; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.25rem; align-items: center; }
+.hero-actions .btn { padding: 0.55rem 0.9rem; font-size: 0.84rem; white-space: nowrap; }
 
 /* Tactile Buttons */
 .btn {
@@ -283,7 +284,8 @@ h2::before {
 }
 .stat-strip dd {
   margin: 0.18rem 0 0; font-family: var(--mono); font-variant-numeric: tabular-nums;
-  font-weight: 800; font-size: 1.08rem; color: var(--ink);
+  font-weight: 800; font-size: clamp(0.88rem, 1.15vw, 1.04rem); color: var(--ink);
+  white-space: nowrap;
 }
 
 /* Media Frames */
@@ -423,6 +425,7 @@ textarea:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248,
   margin: 0; padding: 0.75rem 0.85rem; height: 120px; overflow: auto;
   background: var(--scope); color: #cbd5e1; border: 1px solid #243044;
   border-radius: var(--radius-sm); font-family: var(--mono); font-size: 0.78rem; line-height: 1.48;
+  white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .tall-log { height: 170px; }
 
