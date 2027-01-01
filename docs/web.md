@@ -137,10 +137,12 @@ The second runs both foundries' DRC decks over layouts of random shapes, here an
 
 | Limit | Why |
 |---|---|
-| One thread | A deck that asks for more is run on one. The two decks take 0.7 s and 1.4 s here, 0.5 s and 0.9 s on a desktop |
-| Ruby decks only | There is no Python in the module. OpenVLSI's own scripts are Ruby for that reason |
-| Fill by cell | IHP's fill of a chip goes through each cell once (`deep`), as the flat way takes 7 GB for the RISC-V's. It leaves out about one piece in 300 that the desktop's has |
+| One thread | A deck that asks for more is run on one (measured: IHP DRC took 268 s on 8 threads vs 245 s on 1). Splitting the DRC deck across processes was tested and dropped because shared-layer state caused a missed `CntB.a` violation (1 in 165,774 random shapes) |
+| Ruby decks only | There is no Python in the module. OpenVLSI's own scripts are Ruby for that reason (`kits/ihp-sg13g2/fill.rb` matches `filler.py` shape for shape) |
+| Fill by cell | IHP's fill of a chip goes through each cell once (`deep`), taking ~0.4 GB instead of 7.4 GB flat for the RISC-V chip. It leaves out about one piece in 300 that the desktop's has |
 | 4 GB of memory | Ruby's collector is off, as it cannot see values WebAssembly holds outside its memory. Enough for cells and blocks; check a whole chip on the desktop |
+
+**Persistence & threading notes:** OPFS `createSyncAccessHandle` handles stay open in `core-worker.js` to avoid a Chrome hang when reopening a freshly closed file, and `openvlsi.libs` is written last so interrupting a save never locks a project. `web/core/threads.cpp` pools `std::thread` workers for reuse across long commands (such as `lib_characterize`: inverter `26 -> 3.7 s`, NAND `57 -> 7 s`, flip-flop `91 s`), using 1 MB I/O buffers and `mimalloc`. WebGL2 2D renders 2.16M shapes in ~15 ms median; `solid.js` 3D renders 30,766 shapes in ~0.3 ms.
 
 ## Projects
 

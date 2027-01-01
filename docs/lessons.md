@@ -4,7 +4,7 @@
 
 A lesson works in a library of its own (`lesson_…`) and touches nothing else. It can be left and gone on with another day, or started over.
 
-Those that come with the app: an inverter drawn, simulated and timed; its layout, checked, and broken on purpose; a digital counter from Verilog to a clean chip; an amplifier brought to a target, matched and laid out.
+Those that come with the app: fourteen lessons spanning an inverter drawn, simulated and timed; its layout, checked, and broken on purpose; a digital counter from Verilog to a clean chip; an amplifier brought to a target, matched and laid out; 3D/EM parasitics; device physics; signal integrity; and graduate TreeSPICE solver walkthroughs. All fourteen also run in the browser in [OpenVLSI Studio](web.md#lessons) using the exact same `lessons/*.json` files.
 
 ## Writing one
 

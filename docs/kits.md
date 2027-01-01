@@ -176,4 +176,4 @@ The first set that is not a black box is the process's standard cells: a finishe
 
 ## What is not in a kit yet
 
-`pdk_install` is SG13G2's, ASAP7's and ASAP5's, whose models it prepares; `kit_install` is any kit's.
+`pdk_install` is SG13G2's, ASAP7's and ASAP5's, whose models it prepares; `kit_install` is any kit's. Both `ihp-sg13g2` and `sky130hd` declare Monte Carlo statistical sections (`mc`, `mc_process`, `mc_mismatch`, checked by `tools/kit_statistics.py`); `kit_install` resolves model folders by kit name under `OPENVLSI_KIT_MODELS` and drops stale stored paths.

@@ -386,6 +386,15 @@ For repeatable custom pipelines across analog, digital, and mixed-signal designs
 - `workflow_validate`: validates step DAG dependencies, registered command names, and policy values.
 - `workflow_run`: executes steps in order with `${var}` substitution, skips `kind: "auto"` steps under `policy: "manual_only"`, and optionally writes a JSON report via `reportFile`.
 
+## Virtual board, wire fields, and fast whole-chip simulation
+
+- **Try a design on a board (`rtl_run`, `board_examples`):** Beside any Verilog source, **Try on a Board** synthesizes the design and runs its own gates at every clock edge with switches as inputs, lights as outputs, states, registers, and a small screen. Built-in examples come from `board_examples`.
+- **First testbench (`rtl_testbench_new`):** Generates a starting testbench directly from a module's ports; new tests run before any chip layout is built.
+- **One-command padded die (`flow_make_chip`, `flow_test_chip`):** Builds the block, pad-ring schematic, layout ring, signal/power routing, and seal ring in one step, then runs the design's testbench at its external pads.
+- **Field around layout wires (`wire_field`):** Slices any layout cross-section to compute the electric field map and each wire's capacitance to substrate and neighbors.
+- **Fast transient (`.options fast`):** Simulates large transistor circuits (standard-cell blocks, SRAMs, post-layout chips) by block relaxation on Apple Metal GPU, browser WebGPU, or all CPU cores. Circuits outside its supported elements fall back to the general solver with a warning; see TreeSPICE's `docs/fast.md`.
+- **In a browser (`OpenVLSI Studio`):** [openvlsi.vercel.app/studio](https://openvlsi.vercel.app/studio) runs the same C++ core, SQLite libraries (`.zip` import/export compatible with desktop), SkyWater 130 / IHP SG13G2 models, headless KLayout DRC/LVS, Icarus Verilog testbenches, Yosys/OpenROAD RTL-to-GDS, YoWASP FPGA bitstreams, and all 14 lessons locally inside Chrome. See [web.md](web.md).
+
 ## What it does not do yet
 
 See "What runs today, tool by tool" in [rebuild.md](rebuild.md): it lists, against each Cadence tool, what runs and what is missing.

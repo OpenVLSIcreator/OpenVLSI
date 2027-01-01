@@ -88,6 +88,10 @@ In `to` and `content`, `{name}` is a fact, `{pin:clk}` what a pin is for, or one
 
 Every package also has a `README.md` (what was asked and found, how to hand it in), `checklist.json`, and `SHA256SUMS`, which `shasum -a 256 -c SHA256SUMS` reads. It is refused while something required is not met. A draft (`"draft": true`) is made all the same: its folder's name, a `DRAFT.txt`, its texts, its netlists and the library name inside its GDS say that it is one. Paths of this computer are taken out of the texts. Nothing is sent anywhere.
 
+## Tiny Tapeout local check pipeline
+
+On the desktop app, **Ship It** runs Tiny Tapeout's own `tt-support-tools` check (`tt_precheck`) locally as a pipeline view, displaying each step's state, elapsed time, and output while naming missing prerequisites and install commands. Nothing is uploaded. Compatible with Tiny Tapeout (`tt-support-tools`, Apache-2.0); not affiliated with or endorsed by Tiny Tapeout.
+
 ## Checking it
 
 `tools/ship_test.py` (the ctest `ship`) takes a made-up process and a made-up shuttle through all of this. `tools/m7_gate.py --first-chip` takes a real chip through IHP's list, and reads its package's GDS back in KLayout.
