@@ -1,0 +1,36 @@
+{
+  "title": "A RISC-V computer",
+  "summary": "A 32-bit processor with its program and its memory. It prints \"Hello, world!\", in simulation and as a chip of 125,000 transistors.",
+  "whose": "The processor is from OpenROAD-flow-scripts (an Oregon State University course), Apache License 2.0",
+  "top": "soc_core",
+  "verilog": [
+    "soc_core.v",
+    "firmware_rom.v",
+    "riscv.v",
+    "controller.v",
+    "maindec.v",
+    "aludec.v",
+    "datapath.v",
+    "regfile.v",
+    "alu.v",
+    "adder.v",
+    "shifter.v",
+    "signext.v",
+    "flopr.v",
+    "flopenr.v",
+    "flopens.v",
+    "magcompare2b.v",
+    "magcompare2c.v",
+    "magcompare32.v",
+    "mux2.v",
+    "mux3.v",
+    "mux4.v",
+    "mux5.v",
+    "mux8.v"
+  ],
+  "testbenches": [
+    "tb_soc_core.v"
+  ],
+  "clock_period_ns": 40,
+  "core_utilization": 25
+}

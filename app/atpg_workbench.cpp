@@ -85,8 +85,8 @@ AtpgWorkbenchWidget::AtpgWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     setAccessibleName(QStringLiteral("ATPG workbench"));
     auto* root = new QVBoxLayout(this);
     auto* bar = new QHBoxLayout();
-    for (const char* stage : {"DRC", "ATPG", "Fault Sim", "Diagnosis"}) {
-        auto* btn = new QPushButton(QString::fromLatin1(stage), this);
+    for (const char* stage : {"ATPG"}) {  // (dft_patterns: its patterns, simulated on the routed netlist)
+        auto* btn = new QPushButton(QStringLiteral("Make Test Patterns…"), this);
         btn->setProperty("api", "ui_atpg_workbench");
         const QString s = QString::fromLatin1(stage).toLower().replace(' ', '_');
         connect(btn, &QPushButton::clicked, this, [this, s] { emit stageTriggered(s); });

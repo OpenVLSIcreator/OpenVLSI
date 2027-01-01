@@ -48,7 +48,7 @@ size or a whole schematic.
 | `vias` | from the bottom up, each from a metal to the next: `layer`, `from`, `to`, `cut_um`, `space_um`, `array_space_um` (in arrays over 3 by 3), and how far each metal goes beyond the cut: `from_enclosure_um` all round, `from_endcap_um` at two ends; `to_...` for the upper; `ohm`, of one cut |
 | `rules` | rules of the process's own, below |
 
-**What wires hold and lose** (`verify_extract`). A metal may say `height_um` (its underside, above the substrate) and `thickness_um`, together, and `ohm_sq`, a square's resistance. From those and the
+**What wires hold and lose** (`verify_extract`). A metal may say `height_um` (its underside, above the substrate) and `thickness_um`, together (the 3D views raise a layout by them too), and `ohm_sq`, a square's resistance. From those and the
 `permittivity` its capacitance is solved for: to ground, to a wire beside it, to one over it. Or give what was measured: `area_ff_um2` and `edge_ff_um`, to ground. What the kit leaves out is taken from its
 `digital.tech_lef`, if it has one.
 
@@ -96,7 +96,7 @@ Every device may also have:
 | `extracted` | what an extraction adds to that line of what the LVS deck measured, by the deck's own names: `"as=[@as]p ad=[@ad]p"`. With `:um` or `:um2` where the deck was given plain microns, as SkyWater's is. `[@sa]`, `[@sb]` and `[@sd]` are measured whatever the deck: microns from a transistor's gates to the ends of its active, and between two gates, which strain the channel (17 % of a SkyWater p-device's current). What it adds takes the place of the same name in `netlist`. Not without a deck |
 | `netlist` | how a simulation has it: `{"prefix": "X", "template": "[|D] [|G] [|S] cnfet tubes=[@tubes]"}` |
 
-`models`, beside `cells`, is what a simulation of them reads: `[{"file": "models/all.lib", "section": "tt"}]`, files of the kit's. A model in **Verilog-A**, as those of new devices are published, is named the
+`models`, beside `cells`, is what a simulation of them reads: `[{"file": "models/all.lib", "section": "tt"}]`, files of the kit's. A section named `mc` is for Monte Carlo (`mc_mismatch` where only the parts differ, not the whole chip): a new simulation takes it for its samples. A model in **Verilog-A**, as those of new devices are published, is named the
 same way (`{"file": "models/cntfet.va"}`): `kit_install` compiles it by OpenVAF, with what it includes from its own folder. Its module's name is then a model type, for a `.model` card in another of the files:
 `.model cnt cntfet vth=0.3`, and the device's line is `{"prefix": "N", "template": "[|D] [|G] [|S] cnt tubes=[@tubes]"}`.
 
@@ -172,7 +172,7 @@ The first set that is not a black box is the process's standard cells: a finishe
 | `pads` | `library` and how its pads' names begin (`cells`), a pad's `width_um` along the side and `depth_um`, `from_edge_um` from the die's edge to the ring, the `corner` cell, `fillers` (each a `cell` and its `width_um`), and the `bond_pad` (`cell`, `size_um`, `beside_um` in from its pad's side, the `metal` the chip's pins are on), and an `example`, the sides the window's form starts from | `layout_pad_ring` |
 | `wires` | `signal_um` and `signal_metals` (from lowest up, each next to the last) for signals; `supply_um` and `supply_metals` (thick metals, two for one supply to cross another) for supplies | `layout_place_blocks`, `layout_route_chip` |
 | `seal_ring` | its `width_um` and `corner_stairs`; `layers`, each `from_um` the edge, as wide as the ring or a trench of its own `width_um`; `strips` of short pieces outside; the `boundary` layer; the `marker`, one of the layers, under which the check made from the kit's rules lets cuts be trenches | `layout_seal_ring` |
-| `fill` | `shapes`: rows of squares of `size_um`, `space_um` apart, on a `layer` wherever they are `away_um` from what is `around`. Or the foundry's own `script`, run by KLayout, with the files it wants `beside` it and its `settings` (IHP's) | `layout_fill` |
+| `fill` | `shapes`: rows of squares of `size_um`, `space_um` apart, on a `layer` wherever they are `away_um` from what is `around`. Or the foundry's own `script`, run by KLayout, with the files it wants `beside` it and its `settings`; one in Ruby (`.rb`), the kit's own or beside it, gets `in`, `out`, `top` and `run`, its folder (IHP's: its own macros, run by `fill.rb`) | `layout_fill` |
 
 ## What is not in a kit yet
 

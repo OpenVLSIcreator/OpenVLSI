@@ -30,7 +30,7 @@ namespace fs = std::filesystem;
 using Strings = std::vector<std::string>;
 
 [[noreturn]] void bad(const std::string& where, const std::string& what) { throw std::invalid_argument("setup: " + where + ": " + what); }
-std::string s(const QJsonValue& v) { return v.toString().toStdString(); }
+std::string s(const QJsonValue& v) { return (v.isDouble() ? QString::number(v.toDouble(), 'g', 15) : v.toString()).toStdString(); }  // (a number as a number will do)
 QString q(const std::string& v) { return QString::fromStdString(v); }
 
 void keys(const QJsonObject& o, const Strings& allowed, const std::string& where) {
@@ -188,13 +188,15 @@ void validateSetup(const QJsonObject& setup) {
         const std::string w = "tests[" + std::to_string(k) + "]";
         keys(t, {"name", "design", "enabled", "analyses", "models", "options", "variables", "acceleration"}, w);
         const QJsonObject accel = t["acceleration"].toObject();
-        keys(accel, {"threads", "array"}, w + ".acceleration");
+        keys(accel, {"threads", "array", "fast"}, w + ".acceleration");
         if (accel.contains("threads")) {
             bool whole = false;
             const int threads = accel["threads"].toString().toInt(&whole);
             if (!whole || threads < 1) bad(w + ".acceleration.threads", "a whole number of threads, at least 1");
         }
         if (accel.contains("array") && accel["array"] != "0" && accel["array"] != "1") bad(w + ".acceleration.array", "0 or 1");
+        if (accel.contains("fast") && accel["fast"] != "0" && accel["fast"] != "1") bad(w + ".acceleration.fast", "0 or 1");
+        if (accel["fast"] == "1" && accel["array"] == "1") bad(w + ".acceleration", "fast or array, not both");
         validateWords(t["variables"], w + ".variables", true);
         if (!identifier(t["name"].toString()) || !tests.insert(t["name"].toString()).second) bad(w + ".name", "a unique name");
         if (t["design"].toString().split('/').size() != 3) bad(w + ".design", "\"lib/cell/view\"");
@@ -225,7 +227,7 @@ void validateSetup(const QJsonObject& setup) {
         if (o["name"].toString().isEmpty() || !outs.insert(o["name"].toString()).second) bad(w + ".name", "a unique name");
         if (!tests.count(o["test"].toString())) bad(w + ".test", "'" + s(o["test"]) + "' is not a test");
         if (o["expression"].toString().trimmed().isEmpty()) bad(w + ".expression", "an expression");
-        for (const char* m : {"min", "max"}) if (!s(o[m]).empty()) numeric(o[m], w + "." + m);
+        for (const char* m : {"min", "max"}) if (!s(o[m]).empty() && !o[m].isDouble()) numeric(o[m], w + "." + m);
     }
 }
 
@@ -301,7 +303,7 @@ static Job expand(oadb::Workspace& ws, const QJsonObject& setup, const std::stri
                         QJsonObject shown, defaults;
                         for (const auto& [n, v] : vars) params[n] = v, shown[q(n)] = q(v);
                         for (const auto& [n, v] : design.globals) if (!vars.count(n)) defaults[q(n)] = q(v);
-                        for (const auto& [n, v] : params) text += ".param " + n + "=" + v + "\n";
+                        for (const auto& [n, v] : params) text += ".param " + n + "=" + toSpice(v) + "\n";
                         text += ".temp " + temperature.toStdString() + "\n";
                         std::string options;
                         for (auto it = opts.begin(); it != opts.end(); ++it) options += " " + it.key().toStdString() + "=" + s(it.value());
@@ -309,6 +311,7 @@ static Job expand(oadb::Workspace& ws, const QJsonObject& setup, const std::stri
                         if (!options.empty()) text += ".options" + options + "\n";
                         const QJsonObject accel = t["acceleration"].toObject();
                         if (accel["array"] == "1") text += ".options hier\n";  // the quotient circuit of identical instances
+                        if (accel["fast"] == "1") text += ".options fast\n";  // transients by block relaxation on the GPU, or on every core
                         for (const auto& m : models) text += modelCard(m) + "\n";
                         text += cards + (accel["array"] == "1" ? "" : deviceValuesCard(cards)) + ".end\n";
                         QJsonObject info{{"index", (int)job.points.size() + 1}, {"test", t["name"]}, {"design", t["design"]}, {"corner", corner["name"]},
@@ -482,6 +485,8 @@ QJsonObject execute(const Job& job, const std::string& simulator, std::chrono::s
                 const auto started = std::chrono::steady_clock::now();
                 const Run r = simulate(simulator, s(p["dir"]), job.points[k].netlist, timeout, cancel, p["acceleration"].toObject()["threads"].toString().toInt());
                 p["seconds"] = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+                // what a fast transient could not take, and the general solver ran instead
+                if (const size_t at = r.log.find(".options fast: "); at != std::string::npos) p["note"] = q("fast: " + r.log.substr(at + 15, r.log.find('\n', at) - at - 15));
                 p["outputs"] = outputs(job.setup, p["test"].toString(), r.plots);
                 p["status"] = "done";
             } catch (const std::exception& e) {

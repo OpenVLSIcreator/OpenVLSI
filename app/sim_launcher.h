@@ -40,6 +40,7 @@ public:
     bool persist(QString* error = nullptr);
     bool restore(QString* error = nullptr);
     QJsonObject stateJson() const;
+    void say(const QString& what);  // on its status line
     QSize sizeHint() const override { return {680, 320}; }
 
 signals:

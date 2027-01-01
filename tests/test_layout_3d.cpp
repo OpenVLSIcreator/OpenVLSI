@@ -1,4 +1,5 @@
 #include "app/layout_3d_view.h"
+#include "layout/stack.h"
 
 #include <QApplication>
 #include <QFile>
@@ -70,6 +71,30 @@ int main(int argc, char** argv) {
     QString emLog;
     (void)w.runPalaceEm(td.path(), &emLog);
     check(!emLog.isEmpty(), "runPalaceEm exports files and returns diagnostic log");
+
+    // 5. A real layout at its process's own heights: metals above each other, gates and diffusion under them, an L still an L, an implant nowhere
+    const layout::Tech& tech = layout::needTechNamed("sg13g2");
+    const auto stack = layout::stackOf(tech);
+    bool rising = tech.metals.size() == 7;
+    for (size_t k = 1; k < tech.metals.size(); ++k) rising = rising && stack.at(tech.metals[k].layer).z0 > stack.at(tech.metals[k - 1].layer).z1 && stack.at(tech.vias[k - 1].cutLayer).z1 == stack.at(tech.metals[k].layer).z0;
+    const auto key = [&](const char* name) { return *layout::layerNamed(&tech, name); };
+    check(rising && stack.at(key("GatPoly")).z1 < stack.at(key("Metal1")).z0 && stack.at(key("Activ")).z1 <= 0 && std::abs(stack.at(key("TopMetal2")).z1 - 14.16) < 1e-9 && !stack.count(key("pSD")),
+          "a process's stack rises from its diffusion to its last metal, and an implant is not in it");
+    oadb::Workspace ws = oadb::Workspace::load((td.path() + "/ws.libs").toStdString());
+    oadb::Library& lib = ws.createLibrary("l", (td.path() + "/l.oalib").toStdString());
+    lib.createCell("c");
+    lib.createView("c", "layout", "layout");
+    const auto shape = [&](const char* layer, std::vector<oadb::Point> points) {
+        oadb::LayoutShape one;
+        one.layer = key(layer).first, one.datatype = key(layer).second, one.kind = "polygon", one.points = std::move(points);
+        lib.addLayoutShape("c", "layout", one);
+    };
+    shape("Metal1", {{0, 0}, {3000, 0}, {3000, 1000}, {1000, 1000}, {1000, 4000}, {0, 4000}});
+    shape("pSD", {{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}});
+    double area = 0;
+    const auto solids = app::extrudeCellView3D(ws, "l", "c", "layout", &tech);
+    for (const auto& b : solids) area += (b.x1 - b.x0) * (b.y1 - b.y0);
+    check(solids.size() == 2 && std::abs(area - 6) < 1e-6 && std::abs(solids[0].z0 - 0.93) < 1e-9, "an L of metal is two boxes of its own area at its own height");
 
     if (gFails == 0) std::puts("PASS: test_layout_3d");
     return gFails ? 1 : 0;

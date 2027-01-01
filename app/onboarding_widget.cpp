@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -17,257 +18,82 @@ namespace {
 
 constexpr const char* kDismissKey = "onboarding/welcomeDismissed";
 
-QFrame* makeCard(QWidget* parent) {
-    auto* f = new QFrame(parent);
-    f->setObjectName("onboardingCard");
-    f->setFrameShape(QFrame::StyledPanel);
-    f->setStyleSheet(
-        "#onboardingCard {"
-        "  border: 1px solid rgba(128, 128, 128, 0.28);"
-        "  border-radius: 8px;"
-        "  background: rgba(128, 128, 128, 0.06);"
-        "}");
-    return f;
-}
-
-QPushButton* makeActionButton(const QString& text, const char* api, QWidget* parent, bool primary = false) {
-    auto* b = new QPushButton(text, parent);
-    b->setProperty("api", api);
-    b->setCursor(Qt::PointingHandCursor);
-    if (primary) {
-        b->setStyleSheet(
-            "QPushButton { padding: 5px 12px; border-radius: 5px; font-weight: 600;"
-            "  background: #2563eb; color: #ffffff; border: 1px solid #1d4ed8; }"
-            "QPushButton:hover { background: #1d4ed8; }");
-    } else {
-        b->setStyleSheet(
-            "QPushButton { padding: 4px 10px; border-radius: 5px;"
-            "  border: 1px solid rgba(128, 128, 128, 0.38); background: rgba(128, 128, 128, 0.08); }"
-            "QPushButton:hover { background: rgba(128, 128, 128, 0.16); }");
+// A text over several lines that keeps the height they take: a layout in a scroll area asks for one line's
+class Words : public QLabel {
+public:
+    Words(const QString& text, QWidget* parent) : QLabel(text, parent) {
+        setWordWrap(true);
+        setProperty("role", "muted");
     }
-    return b;
-}
+    void resizeEvent(QResizeEvent* e) override {
+        QLabel::resizeEvent(e);
+        setMinimumHeight(0);  // (which heightForWidth counts too)
+        setMinimumHeight(heightForWidth(width()));
+    }
+};
 
-QLabel* makeBadge(const QString& text, bool offline, QWidget* parent) {
-    auto* l = new QLabel(text, parent);
-    l->setStyleSheet(offline
-        ? "QLabel { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 9px;"
-          "  color: #15803d; background: rgba(34, 197, 94, 0.16); }"
-        : "QLabel { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 9px;"
-          "  color: #1d4ed8; background: rgba(59, 130, 246, 0.16); }");
-    return l;
+// One thing to open: its name, and under it what it is
+QPushButton* row(QVBoxLayout* in, QWidget* parent, const QString& title, const QString& about, const char* api) {
+    auto* name = new QPushButton(QString(title).replace("&", "&&"), parent);
+    name->setObjectName("linkButton");
+    name->setProperty("api", api);
+    name->setCursor(Qt::PointingHandCursor);
+    name->setToolTip(about);
+    in->addWidget(name, 0, Qt::AlignLeft);
+    in->addWidget(new Words(about, parent));
+    in->addSpacing(8);
+    return name;
 }
-
 }  // namespace
 
-OnboardingWidget::OnboardingWidget(Session& session, Lessons* lessons, QWidget* parent)
-    : QWidget(parent), session_(session), lessons_(lessons) {
+QVBoxLayout* OnboardingWidget::section(const QString& title) {
+    auto* box = new QWidget(this);
+    auto* in = new QVBoxLayout(box);
+    in->setContentsMargins(0, 0, 0, 6);
+    in->setSpacing(1);
+    auto* head = new QLabel(title, box);
+    head->setProperty("role", "heading");
+    in->addWidget(head);
+    layout()->addWidget(box);
+    return in;
+}
+
+OnboardingWidget::OnboardingWidget(Session& session, Lessons* lessons, QWidget* parent) : QWidget(parent), session_(session), lessons_(lessons) {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(10);
+    root->setSpacing(8);
 
-    banner_ = qobject_cast<QFrame*>(buildWelcomeBanner());
+    banner_ = new QWidget(this);
+    auto* welcome = new QHBoxLayout(banner_);
+    welcome->setContentsMargins(0, 0, 0, 6);
+    welcome->addWidget(new Words("New here? The first lesson takes twenty minutes: two transistors drawn, simulated and timed.", banner_), 1);
+    auto* begin = new QPushButton("Start it", banner_);
+    begin->setDefault(true);
+    begin->setProperty("api", "lesson_start");
+    connect(begin, &QPushButton::clicked, this, [this] { session_.call("lesson_start", {{"lesson", "inverter"}}); });
+    auto* later = new QPushButton("Not now", banner_);
+    later->setProperty("api", "ui_onboarding");
+    connect(later, &QPushButton::clicked, this, [this] { setBannerDismissed(true); });
+    welcome->addWidget(begin);
+    welcome->addWidget(later);
     root->addWidget(banner_);
-    root->addWidget(buildStartersSection());
-    root->addWidget(buildReadinessCard());
-    root->addWidget(buildTracksSection());
 
-    feedback_ = new QLabel(this);
-    feedback_->setWordWrap(true);
-    feedback_->setProperty("role", "muted");
+    auto* examples = section("Examples");
+    for (const auto& v : session_.look("starter_list").value.toArray()) {
+        const QJsonObject e = v.toObject();
+        connect(row(examples, this, e["title"].toString(), e["summary"].toString(), "starter_open"), &QPushButton::clicked, this, [this, id = e["id"].toString()] { openStarter(id); });
+    }
+    first_ = section("Learn by doing");
+    further_ = section("Further lessons");
+    auto* here = section("This computer");
+    computer_ = new Words("", this);
+    here->addWidget(computer_);
+
+    feedback_ = new Words("", this);
     feedback_->hide();
     root->addWidget(feedback_);
     root->addStretch(1);
-
     refresh();
-}
-
-QWidget* OnboardingWidget::buildWelcomeBanner() {
-    auto* card = new QFrame(this);
-    card->setObjectName("welcomeBanner");
-    card->setStyleSheet(
-        "#welcomeBanner {"
-        "  border: 1px solid rgba(37, 99, 235, 0.45);"
-        "  border-radius: 8px;"
-        "  background: rgba(37, 99, 235, 0.09);"
-        "}");
-    auto* lay = new QVBoxLayout(card);
-    lay->setContentsMargins(12, 9, 12, 9);
-    lay->setSpacing(4);
-
-    auto* top = new QHBoxLayout;
-    auto* title = new QLabel("Welcome to OpenVLSI", card);
-    title->setStyleSheet("font-weight: 700; font-size: 14px;");
-    top->addWidget(title);
-    top->addStretch(1);
-    auto* dismiss = makeActionButton("Dismiss", "ui_onboarding", card);
-    connect(dismiss, &QPushButton::clicked, this, [this] { setBannerDismissed(true); });
-    top->addWidget(dismiss);
-    lay->addLayout(top);
-
-    auto* body = new QLabel(
-        "Pick a one-click starter project below to see live TreeSPICE waveforms or 3D SkyWater 130nm layouts right away, "
-        "or start the interactive Academy walkthrough.",
-        card);
-    body->setWordWrap(true);
-    lay->addWidget(body);
-
-    auto* actions = new QHBoxLayout;
-    actions->setSpacing(8);
-    auto* tour = makeActionButton("Start First Circuit Walkthrough", "lesson_start", card, true);
-    connect(tour, &QPushButton::clicked, this, [this] {
-        session_.call("lesson_start", {{"lesson", "inverter"}});
-    });
-    auto* quickSim = makeActionButton("Run 1-Click Analog Filter Bench", "starter_open", card);
-    connect(quickSim, &QPushButton::clicked, this, [this] { openStarter("analog_rc_bench"); });
-    actions->addWidget(tour);
-    actions->addWidget(quickSim);
-    actions->addStretch(1);
-    lay->addLayout(actions);
-    return card;
-}
-
-QWidget* OnboardingWidget::buildStartersSection() {
-    auto* box = new QWidget(this);
-    auto* lay = new QVBoxLayout(box);
-    lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(8);
-
-    auto* hdr = new QLabel("Starter Projects", box);
-    hdr->setProperty("role", "heading");
-    lay->addWidget(hdr);
-
-    struct StarterCardSpec {
-        const char* id;
-        const char* title;
-        const char* badge;
-        bool offline;
-        const char* desc;
-        const char* btn;
-    };
-    const StarterCardSpec specs[] = {
-        {"analog_pex_crossprobe",
-         "Closed-Loop Miller Op-Amp (Pre vs Post-PEX & 3-Way Cross-Probe)",
-         "Works Offline",
-         true,
-         "Opens a 2-stage Miller op-amp schematic + matched Sky130 layout side-by-side with Pre vs Post-PEX TreeSPICE Bode overlay and live 3-way cross-probing.",
-         "Open Closed-Loop Demo"},
-        {"analog_rc_bench",
-         "Analog RC Filter + TreeSPICE Bench",
-         "Works Offline",
-         true,
-         "Draws a 15.9 MHz RC low-pass filter, runs ERC, configures ADE maestro, and plots live TreeSPICE waveforms.",
-         "Open && Simulate"},
-        {"layout_3d_starter",
-         "SkyWater 130nm Metal Stackup & 3D EM",
-         "Works Offline",
-         true,
-         "Draws a multi-layer SkyWater 130nm (li1 to met4) differential pair ready for 2D layout, 3D stackup, and 2D MoM E-field.",
-         "Open Layout"},
-        {"tinytapeout_sky130_dsp",
-         "Tiny Tapeout SkyWater 130nm DSP",
-         "RTL + Shuttle",
-         false,
-         "Stages a 1x1 Tiny Tapeout (161 x 111.52 um, zero met5) 4-tap folded FIR + PDM DAC Verilog design and project metadata.",
-         "Stage RTL && Metadata"},
-    };
-
-    for (const auto& sp : specs) {
-        auto* card = makeCard(box);
-        auto* cl = new QVBoxLayout(card);
-        cl->setContentsMargins(12, 10, 12, 10);
-        cl->setSpacing(5);
-
-        auto* row = new QHBoxLayout;
-        auto* t = new QLabel(sp.title, card);
-        t->setStyleSheet("font-weight: 600;");
-        row->addWidget(t);
-        row->addWidget(makeBadge(sp.badge, sp.offline, card));
-        row->addStretch(1);
-        auto* go = makeActionButton(sp.btn, "starter_open", card, QString::fromLatin1(sp.id) == "analog_pex_crossprobe");
-        const QString id = QString::fromLatin1(sp.id);
-        connect(go, &QPushButton::clicked, this, [this, id] { openStarter(id); });
-        row->addWidget(go);
-        cl->addLayout(row);
-
-        auto* d = new QLabel(sp.desc, card);
-        d->setWordWrap(true);
-        d->setProperty("role", "muted");
-        cl->addWidget(d);
-
-        if (id == "layout_3d_starter") {
-            auto* toolsRow = new QHBoxLayout;
-            toolsRow->setSpacing(6);
-            auto* b3d = makeActionButton("Open 2.5D / 3D Visualizer", "ui_layout_3d", card);
-            connect(b3d, &QPushButton::clicked, this, [this] { session_.call("ui_layout_3d"); });
-            auto* bphys = makeActionButton("Open Device Physics Visualizer", "ui_physics_visualizer", card);
-            connect(bphys, &QPushButton::clicked, this, [this] { session_.call("ui_physics_visualizer"); });
-            toolsRow->addWidget(b3d);
-            toolsRow->addWidget(bphys);
-            toolsRow->addStretch(1);
-            cl->addLayout(toolsRow);
-        }
-        lay->addWidget(card);
-    }
-    return box;
-}
-
-QWidget* OnboardingWidget::buildReadinessCard() {
-    auto* card = makeCard(this);
-    auto* lay = new QVBoxLayout(card);
-    lay->setContentsMargins(12, 10, 12, 10);
-    lay->setSpacing(6);
-
-    auto* top = new QHBoxLayout;
-    auto* hdr = new QLabel("Environment Readiness", card);
-    hdr->setStyleSheet("font-weight: 600;");
-    top->addWidget(hdr);
-    top->addStretch(1);
-    auto* checkTools = makeActionButton("Inspect EDA Tools", "ui_help", card);
-    connect(checkTools, &QPushButton::clicked, this, [this] { session_.call("ui_help", {{"topic", "tools"}}); });
-    top->addWidget(checkTools);
-    lay->addLayout(top);
-
-    auto makeRow = [&](QLabel*& target) {
-        target = new QLabel(card);
-        target->setWordWrap(true);
-        lay->addWidget(target);
-    };
-    makeRow(statusTreeSpice_);
-    makeRow(statusKits_);
-    makeRow(statusFlowTools_);
-    makeRow(statusLessons_);
-    return card;
-}
-
-QWidget* OnboardingWidget::buildTracksSection() {
-    auto* box = new QWidget(this);
-    auto* lay = new QVBoxLayout(box);
-    lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(6);
-
-    auto* hdr = new QLabel("Interactive Academy Tracks", box);
-    hdr->setProperty("role", "heading");
-    lay->addWidget(hdr);
-
-    auto* row = new QHBoxLayout;
-    row->setSpacing(8);
-    const std::pair<QString, QString> tracks[] = {
-        {"1. First Inverter && Amp", "inverter"},
-        {"2. Manual Full-Custom SoC", "manual_soc_by_hand"},
-        {"3. TreeSPICE Grad Math", "treespice_grad_mna_lu"},
-    };
-    for (const auto& tr : tracks) {
-        const QString lessonId = tr.second;
-        auto* b = makeActionButton(tr.first, "lesson_start", box);
-        connect(b, &QPushButton::clicked, this, [this, lessonId] {
-            session_.call("lesson_start", {{"lesson", lessonId}});
-        });
-        row->addWidget(b);
-    }
-    row->addStretch(1);
-    lay->addLayout(row);
-    return box;
 }
 
 void OnboardingWidget::openStarter(const QString& id) {
@@ -316,6 +142,7 @@ void OnboardingWidget::openStarter(const QString& id) {
         session_.call("cross_probe", {{"library", "starter_pex"}, {"cell", "miller_amp"}, {"net", "vout"}, {"open", false}});
     } else if (id == "tinytapeout_sky130_dsp") {
         session_.call("ui_stage", {{"stage", "rtl"}});
+        session_.call("rtl_open", {{"file", out.value("rtl")}, {"design", out.value("design")}});
     }
     feedback_->setText("Ready: " + out.value("title").toString());
     feedback_->show();
@@ -324,46 +151,34 @@ void OnboardingWidget::openStarter(const QString& id) {
 }
 
 void OnboardingWidget::refresh() {
-    const cmd::Result res = session_.call("onboarding_status");
+    const cmd::Result res = session_.look("onboarding_status");
     if (!res.ok) return;
     const QJsonObject st = res.value.toObject();
 
-    const bool tsOk = st.value("treespice_ready").toBool();
-    statusTreeSpice_->setText(tsOk ? "[Ready] TreeSPICE simulator bundled and ready"
-                                   : "[Missing] TreeSPICE executable not found beside app");
-
-    QStringList kits;
-    for (const auto& k : st.value("kits").toArray()) kits << k.toString();
-    QStringList shuttles;
-    for (const auto& s : st.value("shuttles").toArray()) shuttles << s.toString();
-    statusKits_->setText(QString("[Ready] %1 built-in PDK kits (%2) and %3 shuttle specs")
-                             .arg(kits.size())
-                             .arg(kits.join(", "))
-                             .arg(shuttles.size()));
-
-    const int readyTools = st.value("flow_tools_ready").toInt();
-    const int totalTools = st.value("flow_tools_total").toInt(5);
-    if (readyTools == totalTools) {
-        statusFlowTools_->setText(QString("[Ready] Digital RTL-to-GDSII toolchain detected (%1/%2: Yosys, OpenROAD, KLayout, Verilator, Icarus)")
-                                      .arg(readyTools)
-                                      .arg(totalTools));
-    } else {
-        statusFlowTools_->setText(QString("[Optional] Digital flow tools detected: %1/%2 (run scripts/setup_eda_tools.sh to enable RTL-to-GDSII and KLayout DRC/LVS)")
-                                      .arg(readyTools)
-                                      .arg(totalTools));
-    }
-
-    int doneLessons = 0, totalLessons = 0;
     if (lessons_) {
-        const QJsonArray list = lessons_->list();
-        totalLessons = list.size();
-        for (const auto& v : list)
-            if (v.toObject().value("done").toBool()) ++doneLessons;
+        for (QVBoxLayout* in : {first_, further_})
+            while (in->count() > 1) {  // all but the heading
+                QLayoutItem* gone = in->takeAt(1);
+                if (QWidget* w = gone->widget()) w->hide(), w->deleteLater();
+                delete gone;
+            }
+        static const QRegularExpression marked("\\[\\[(?:[^\\]|]*\\|)?([^\\]]+)\\]\\]");  // [[word|as written]]
+        for (const auto& v : lessons_->list()) {
+            const QJsonObject l = v.toObject();
+            const QString far = l["done"].toBool() ? QString("Done.") : l["begun"].toBool() ? QString("At step %1 of %2.").arg(l["step"].toInt() + 1).arg(l["steps"].toInt()) : QString("%1 minutes.").arg(l["minutes"].toInt());
+            QVBoxLayout* in = l["track"] == "foundations" ? first_ : further_;
+            connect(row(in, this, l["title"].toString(), l["about"].toString().replace(marked, "\\1") + " " + far, "lesson_start"), &QPushButton::clicked, this,
+                    [this, id = l["lesson"].toString()] { session_.call("lesson_start", {{"lesson", id}}); });
+        }
     }
-    statusLessons_->setText(QString("[Academy] %1 / %2 interactive lessons completed").arg(doneLessons).arg(totalLessons));
 
-    const bool showBanner = !bannerDismissed() && st.value("empty_workspace").toBool();
-    banner_->setVisible(showBanner);
+    QStringList lacks;
+    if (!st["treespice_ready"].toBool()) lacks << "TreeSPICE is not beside the app: nothing can be simulated.";
+    const int tools = st["flow_tools_ready"].toInt(), all = st["flow_tools_total"].toInt(5);
+    if (tools < all) lacks << QString("%1 of the %2 tools that turn Verilog into a chip and check a layout are here. scripts/setup_eda_tools.sh brings the others.").arg(tools).arg(all);
+    computer_->setText(lacks.isEmpty() ? QString("Everything is here: the simulator, %1 processes, and the tools that build and check a chip.").arg(st["kits"].toArray().size()) : lacks.join(" "));
+
+    banner_->setVisible(!bannerDismissed() && st["empty_workspace"].toBool());
 }
 
 void OnboardingWidget::setBannerDismissed(bool dismissed) {

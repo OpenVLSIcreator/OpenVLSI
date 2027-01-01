@@ -706,6 +706,8 @@ LayoutViewer::LayoutViewer(Session& session, const QString& lib, const QString& 
     markerDock_->setFeatures(QDockWidget::NoDockWidgetFeatures);
     markerTree_ = new QTreeWidget(markerDock_);
     markerTree_->setHeaderHidden(true);
+    markerTree_->setWordWrap(true);  // (a rule in its deck's words is longer than the dock is wide)
+    markerTree_->setIndentation(12);
     markerTree_->setAccessibleName("What the check found");
     markerDock_->setWidget(markerTree_);
     addDockWidget(Qt::RightDockWidgetArea, markerDock_);
@@ -714,7 +716,7 @@ LayoutViewer::LayoutViewer(Session& session, const QString& lib, const QString& 
         if (i && i->data(0, Qt::UserRole).isValid()) showMarker(i->data(0, Qt::UserRole).toInt());
     });
     // An LVS marker of a net or a device cross-probes to the schematic and waveforms
-    auto* probe = new QAction("Cross-Probe in Schematic & Waveforms", markerTree_);
+    auto* probe = new QAction("Cross-Probe in Schematic && Waveforms", markerTree_);
     probe->setProperty("api", "cross_probe");
     markerTree_->addAction(probe);
     markerTree_->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -1467,7 +1469,9 @@ int LayoutViewer::setMarkers(const QJsonObject& report) {
     const double dbuPerUm = 1.0 / canvas_->micronsPerDbu;
     for (const auto& rv : report["rules"].toArray()) {
         const QJsonObject rule = rv.toObject();
-        auto* top = new QTreeWidgetItem(markerTree_, {rule["rule"].toString() + "  " + QString::number(rule["count"].toInt())});
+        // what the rule asks, in the words of the process's own deck, and how often it is broken
+        const QString name = rule["rule"].toString(), says = rule["description"].toString();
+        auto* top = new QTreeWidgetItem(markerTree_, {(says.isEmpty() ? name : says.startsWith(name) ? says : name + ": " + says) + "  (" + QString::number(rule["count"].toInt()) + ")"});
         top->setToolTip(0, rule["description"].toString());
         for (const auto& mv : rule["markers"].toArray()) {
             const QJsonObject m = mv.toObject();

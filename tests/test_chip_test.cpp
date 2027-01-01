@@ -7,6 +7,12 @@
 #include "flow/vcd.h"
 #include "sim/chip_deck.h"
 
+#include <QComboBox>
+#include <QDialog>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QThread>
+#include <QTimer>
 #include <QApplication>
 #include <QJsonArray>
 #include <QSettings>
@@ -212,6 +218,35 @@ int main(int argc, char** argv) {
         check(value.ok && value.value.toObject()["value"].toString() == "a", "test_value reads the recorded result: " + value.value.toObject()["value"].toString().toStdString());
         check(session.call("test_signals", {{"run", "good/run.1"}}).value.toObject()["signals"].toArray().size() >= 4, "test_signals lists what was recorded");
 
+        {   // New test… with a design there and no chip built: the design's own testbench, its module and its sources are in the form, and Run runs it
+            const bool kept = session.call("rtl_design_set", {{"design", "counter"}, {"top", "counter"}, {"verilog", QJsonArray{QString::fromStdString(design.string())}},
+                                                              {"testbenches", QJsonArray{QString::fromStdString(bench.string())}}}).ok;
+            QString asked, shown;
+            QTimer answer;
+            QObject::connect(&answer, &QTimer::timeout, [&] {
+                auto* form = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!form || !asked.isEmpty()) return;
+                const auto named = [&](const char* name) { for (auto* w : form->findChildren<QWidget*>()) if (w->accessibleName() == name) return w; return (QWidget*)nullptr; };
+                const auto text = [&](const char* name) { auto* l = qobject_cast<QLineEdit*>(named(name)); return l ? l->text() : QString("?"); };
+                auto* level = qobject_cast<QComboBox*>(named("What runs"));
+                asked = text("Name") + " " + text("Its top module") + " " + text("Design's instance") + " " + level->currentData().toString();
+                for (const char* n : {"Chip", "Implementation run", "Design's instance", "More Verilog"}) if (named(n)->isVisible()) shown += n;
+                qobject_cast<QLineEdit*>(named("Defines"))->setText("EXPECT=10");
+                for (auto* b : form->findChildren<QPushButton*>()) if (b->text() == "Run") return b->click();
+            });
+            answer.start(20);
+            for (auto* b : shell.findChildren<QPushButton*>()) if (b->text() == "New test…") b->click();
+            answer.stop();
+            QString state;
+            for (int k = 0; k < 200 && state != "done"; ++k) {
+                QApplication::processEvents(QEventLoop::AllEvents, 50);
+                state = session.call("test_status", {{"run", "tb/run.1"}}).value.toObject()["state"].toString();
+                if (state != "done") QThread::msleep(50);
+            }
+            check(kept && asked == "tb tb tb.dut rtl" && shown == "More Verilog" && session.call("test_status", {{"run", "tb/run.1"}}).value.toObject()["passed"].toBool(),
+                  "New test… starts from the design: " + (asked + "; " + shown + "; " + state).toStdString());
+        }
+
         check(session.call("test_view", {{"run", "good/run.1"}}).ok, "test_view opens a run");
         check(shell.tabTitles().contains("good run.1"), "as a tab");
         auto* view = shell.ciw()->testView("good/run.1");
@@ -221,7 +256,7 @@ int main(int argc, char** argv) {
         check(session.call("test_view", {{"run", "wrong/run.1"}}).ok && shell.ciw()->testView("wrong/run.1")->verdict().startsWith("Failed"), "a failure is called one");
         check(session.call("ui_theme", {{"mode", "light"}}).ok, "the stage follows the theme");
         shell.showStage(shell.stageIndex("test"));
-        check(shell.testPanel()->runs()->topLevelItemCount() == 5, "the rail's Test panel lists them");
+        check(shell.testPanel()->runs()->topLevelItemCount() == 6, "the rail's Test panel lists them");
 
         if (std::system("command -v verilator >/dev/null") != 0) std::printf("  SKIP: no Verilator\n");
         else {

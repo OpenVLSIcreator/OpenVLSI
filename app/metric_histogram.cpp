@@ -98,7 +98,7 @@ void MetricHistogramWidget::paintEvent(QPaintEvent*) {
     const double bw = std::max(4.0, (right - left) / bins_.size());
     p.setPen(t.canvasInk);
     p.drawText(QRectF(left, 4, right - left, 18), Qt::AlignLeft,
-               QStringLiteral("%1 (%2) — %3 samples").arg(metric_, unit_).arg(total_));
+               QStringLiteral("%1 (%2), %3 of them").arg(metric_, unit_).arg(total_));
     for (int i = 0; i < bins_.size(); ++i) {
         const double h = (static_cast<double>(bins_[i].count) / maxC) * std::max(10.0, bot - top);
         p.fillRect(QRectF(left + i * bw + 1, bot - h, std::max(2.0, bw - 2), h), t.via);

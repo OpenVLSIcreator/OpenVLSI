@@ -548,7 +548,8 @@ int main() {
             check(st["state"] == "paused" && stageOf(st, "floorplan")["state"] == "done" && stageOf(st, "cts")["state"] == "stale" && !fs::exists(results / "6_final.odb") && fs::exists(results / "2_floorplan.odb"),
                   "a stage run again leaves what follows stale, its results removed");
             check(!call("flow_stage", {{"run", run["run"]}, {"stage", "cts"}}).ok && !call("flow_stage", {{"run", run["run"]}, {"stage", "route"}, {"core_utilization", 30}}).ok, "and a later stage waits for those before it");
-            check(call("flow_continue", run).value.toObject()["state"] == "done", "which flow_continue builds again");
+            const cmd::Result again = call("flow_continue", run);
+            check(again.value.toObject()["state"] == "done", "which flow_continue builds again " + (again.error + " " + again.value.toObject()["error"].toString()).trimmed().toStdString());
             QJsonObject bad = a;
             bad["top"] = "count";
             const cmd::Result noTop = call("flow_run", bad);

@@ -58,6 +58,7 @@
 #include "app/protocol_decoder.h"
 #include "app/python_hooks.h"
 #include "app/fpga_workbench.h"
+#include "cmd/board.h"
 #include "app/manual_soc_workbench.h"
 #include "app/workspace_live_context.h"
 #include "app/layout_3d_view.h"
@@ -109,7 +110,12 @@
 #include "oadb/project_store.h"
 
 #include <QAction>
+#include <QDesktopServices>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QUrl>
 #include <QTextStream>
 #include <QApplication>
 #include <QGuiApplication>
@@ -223,6 +229,15 @@ QJsonArray strings(const QStringList& list) {
 
 }  // namespace
 
+// "library/cell", where a window names one: its schematic, or its layout where it has none
+static void openCell(Session& session, const QString& at) {
+    const QString library = at.section('/', 0, 0), cell = at.section('/', 1, 1);
+    const QJsonArray views = session.call("library_views", {{"library", library}}).value.toObject()[cell].toArray();
+    for (const char* wanted : {"schematic", "layout"})
+        for (const auto& v : views)
+            if (v.toObject()["type"] == wanted) return void(session.call("editor_open", {{"library", library}, {"cell", cell}, {"view", v.toObject()["view"]}}));
+}
+
 void addUiCommands(Session& session, Shell& shell) {
     addRunViewCommands(session, shell);
     Session* s = &session;
@@ -241,7 +256,10 @@ void addUiCommands(Session& session, Shell& shell) {
                                            {"stage", sh->stageName()}, {"menus", strings(sh->menuTitles())}, {"side_panel", sh->sidePanelVisible()}, {"console", sh->consoleVisible()},
                                            {"appearance", Theme::modeName(Theme::mode())}, {"context", context}, {"recent", strings(sh->recentViews())},
                                            {"focus", QApplication::focusWidget() ? QString(QApplication::focusWidget()->metaObject()->className()) : QString()}, {"window_active", sh->isActiveWindow()}, {"focus_window", QGuiApplication::focusWindow() ? QString(QGuiApplication::focusWindow()->metaObject()->className()) + " " + QGuiApplication::focusWindow()->title() : QString()},
-                                           {"modal", QApplication::activeModalWidget() ? QApplication::activeModalWidget()->windowTitle() : QString()},
+                                           {"modal", [] {  // a form, by the command it asks for; another dialog, by its title
+                                                const QWidget* w = QApplication::activeModalWidget();
+                                                return !w ? QString() : w->property("command").isValid() ? w->property("command").toString() : w->windowTitle();
+                                            }()},
                                            {"popup", QApplication::activePopupWidget() ? QString(QApplication::activePopupWidget()->metaObject()->className()) : QString()}});
          }});
     add({"ui_stage", "Shows a stage of the rail: design, rtl, simulate, implement, verify or test.",
@@ -1178,7 +1196,7 @@ void addUiCommands(Session& session, Shell& shell) {
              }
              auto* w = new TimingDiagramWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
-             w->setWindowTitle("Timing Diagram");
+             w->setWindowTitle(a.contains("spec") ? "Timing Diagram" : "Timing Diagram: an example of a setup check");
              w->setSpec(spec);
              w->resize(760, 320);
              w->show();
@@ -1266,6 +1284,13 @@ void addUiCommands(Session& session, Shell& shell) {
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Testbench Summary");
              hydratePanel(w, session, *sh);
+             QObject::connect(w, &TestbenchSummaryWidget::launchRequested, sh, [&session](const QString& tool) { session.call(tool == "calculator" ? "ui_calculator" : "ui_direct_plot"); });
+             QObject::connect(w, &TestbenchSummaryWidget::runRequested, sh, [sh, &session](const TestbenchConfig& k) {  // the cell's own simulation view, where it has one
+                 QString view;
+                 for (const auto& v : session.call("library_views", {{"library", k.library}}).value.toObject()[k.cell].toArray()) if (v.toObject()["type"] == "maestro") view = v.toObject()["view"].toString();
+                 if (view.isEmpty()) sh->runForm("ade_setup_suggest", {{"library", k.library}, {"cell", k.cell}});
+                 else sh->runForm("ade_run", {{"library", k.library}, {"cell", k.cell}, {"view", view}});
+             });
              if (a.contains("config")) {
                  TestbenchConfig cfg;
                  QString err;
@@ -1297,12 +1322,17 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(res.toJson());
          }});
     add({"ui_corner_perf", "Opens the corner analysis and performance-measurements window.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON {corners: [{name, process, voltage, tempC}], specs: [{metric, lower, upper}], values: [{corner, metric, value}]}")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new CornerPerfWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Corner Performance Measurements");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON {corners: [{name, process, voltage, tempC}], specs: [{metric, lower, upper}], values: [{corner, metric, value}]}");
+             }
              w->resize(920, 560);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1336,6 +1366,7 @@ void addUiCommands(Session& session, Shell& shell) {
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Issue & Waiver Browser");
              hydratePanel(w, session, *sh);
+             QObject::connect(w, &IssueBrowserWidget::locationActivated, sh, [&session](const QString& at) { openCell(session, at); });
              w->resize(920, 520);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1402,23 +1433,33 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(info.toJson());
          }});
     add({"ui_path_compare", "Opens the recalculated (PBA) vs normal (GBA) timing path comparison table.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: lines of pin, delay in one analysis, delay in the other, in ns")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new PathCompareWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Path Comparison (GBA vs PBA)");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadComparisonFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be lines of pin, delay in one analysis, delay in the other, in ns");
+             }
              w->resize(760, 420);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_path_delay_profile", "Opens the cell vs net path delay stacked profile widget.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: lines of label, cell delay in ns, net delay in ns")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new PathDelayProfileWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Path Delay Profile");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadProfileFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be lines of label, cell delay in ns, net delay in ns");
+             }
              w->resize(640, 260);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1455,8 +1496,37 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     add({"ui_sim_launcher", "Opens the simulator launcher form (optional config_path or config JSON).",
          cmd::object({}, {{"config_path", cmd::param("string", "optional launcher JSON config path")}, {"config", cmd::param("object", "optional SimLauncherConfig schema v1 JSON")}}),
-         [sh](cmd::Context&, const QJsonObject& a) {
+         [sh, &session](cmd::Context& c, const QJsonObject& a) {
              auto* w = new SimLauncherWidget(a.value("config_path").toString());
+             const auto beside = [&session](const QString& input) { return QFileInfo(session.workspaceFile()).absolutePath() + "/simulation/launched/" + QFileInfo(input).completeBaseName(); };  // its waves: with the project's runs
+             QObject::connect(w, &SimLauncherWidget::simulateRequested, w, [w, beside, simulator = QString::fromStdString(c.simulator)](const SimLauncherConfig& k) {
+                 const QFileInfo input(k.inputFile);
+                 if (!input.exists()) return w->say("No file " + k.inputFile);
+                 const QString listing = k.listingFile.isEmpty() ? input.absolutePath() + "/" + input.completeBaseName() + ".lis" : QFileInfo(k.listingFile).absoluteFilePath(), waves = beside(k.inputFile);
+                 QDir().mkpath(waves);
+                 auto* p = new QProcess(w);
+                 p->setWorkingDirectory(input.absolutePath());
+                 p->setProcessChannelMode(QProcess::MergedChannels);
+                 QObject::connect(p, &QProcess::finished, w, [w, p, listing](int code, QProcess::ExitStatus how) {
+                     const QString said = QString::fromUtf8(p->readAll()).trimmed();
+                     w->say(how == QProcess::NormalExit && code == 0 ? "Done: " + listing : "Failed: " + (said.isEmpty() ? "see " + listing : said.right(400)));
+                     p->deleteLater();
+                 });
+                 QObject::connect(p, &QProcess::errorOccurred, w, [w, simulator](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) w->say("TreeSPICE did not start: " + simulator); });
+                 w->say("Simulating " + input.fileName() + "…");
+                 p->start(simulator, {"-b", "-r", waves + "/out.raw", "-o", listing, input.absoluteFilePath()});
+             });
+             QObject::connect(w, &SimLauncherWidget::openWavesRequested, w, [w, &session, beside] {
+                 const QString dir = beside(w->config().inputFile);
+                 if (!QFileInfo::exists(dir + "/out.raw")) return w->say("No waves yet: Simulate makes them");
+                 if (const cmd::Result r = session.call("waveform_open", {{"run", dir}}); !r.ok) w->say(r.error);
+             });
+             QObject::connect(w, &SimLauncherWidget::openListingRequested, w, [w](const QString& given) {
+                 const QFileInfo input(w->config().inputFile);
+                 const QString file = given.isEmpty() ? input.absolutePath() + "/" + input.completeBaseName() + ".lis" : given;
+                 if (!QFileInfo::exists(file)) w->say("No listing yet: " + file);
+                 else QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+             });
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Simulator Launcher");
              if (a.contains("config")) {
@@ -1498,12 +1568,17 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_channel_congestion", "Opens the what-if channel congestion and hierarchy push/pop explorer.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON {blocks: [{name, x, y, w, h}], nets: [{name, blocks: []}], capacity}, in um")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new ChannelCongestionWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("What-If Channel Congestion");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadSceneJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON {blocks: [{name, x, y, w, h}], nets: [{name, blocks: []}], capacity}, in um");
+             }
              w->resize(700, 380);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1520,23 +1595,33 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_fault_overlay", "Opens the schematic DRC violation and fault overlay panel (show-named, show-block, hide buffers).",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: lines of name, block, net, kind, message")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new FaultOverlayPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Schematic Fault Overlay");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadFaultsFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be lines of name, block, net, kind, message");
+             }
              w->resize(580, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_pg_pattern", "Opens the PG pattern viewer and UPF intent diagram panel.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON {stripes: [{net, layer, widthUm, pitchUm, isPower}], domains: [{name, supplyNet, groundNet}]}")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new PgPatternDiagramWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("PG Pattern & UPF Intent");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadConfigJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON {stripes: [{net, layer, widthUm, pitchUm, isPower}], domains: [{name, supplyNet, groundNet}]}");
+             }
              w->resize(760, 420);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1559,6 +1644,13 @@ void addUiCommands(Session& session, Shell& shell) {
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Design Assistant");
              hydratePanel(w, session, *sh);
+             QObject::connect(w, &DesignAssistantWidget::stepLaunched, sh, [sh, &session](const QString&, const QString& command) {
+                 const auto at = captureWorkspaceSnapshot(session, *sh);
+                 QJsonObject args;
+                 if (const auto* c = session.registry().find(command); c && !at.activeCell.isEmpty())
+                     for (const auto& [key, value] : {std::pair{"library", at.activeLib}, {"cell", at.activeCell}}) if (c->params["properties"].toObject().contains(key)) args[key] = value;
+                 sh->runForm(command, args);
+             });
              w->resize(460, 420);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1579,12 +1671,18 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_timing_driver", "Opens the Timing Analysis Driver path table window.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: a timing report of OpenSTA, or lines of slack in ns, start point, end point, group")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new TimingDriverWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Timing Analysis Driver");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);  // (a double click: the same run's timing, each path step by step)
+                 for (auto* table : w->findChildren<QTableWidget*>()) QObject::connect(table, &QTableWidget::cellDoubleClicked, sh, [&session] { session.call("timing_view", {{"run", builtRun(session)}}); });
+             } else if (!w->loadPathsFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be a timing report of OpenSTA, or lines of slack in ns, start point, end point, group");
+             }
              w->resize(880, 440);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1622,6 +1720,7 @@ void addUiCommands(Session& session, Shell& shell) {
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Hierarchy Browser");
              hydratePanel(w, session, *sh);
+             for (auto* tree : w->findChildren<QTreeWidget*>()) QObject::connect(tree, &QTreeWidget::itemDoubleClicked, sh, [&session](QTreeWidgetItem* item) { openCell(session, item->text(0)); });
              w->resize(760, 440);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1637,12 +1736,17 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_voltage_areas", "Opens the voltage areas / power domains stacking and overlap checker.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON [{domain, stackOrder, rects: [[x0, y0, x1, y1]]}], in um")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new VoltageAreasWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Voltage Areas");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadAreasJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON [{domain, stackOrder, rects: [[x0, y0, x1, y1]]}], in um");
+             }
              w->resize(680, 340);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1654,71 +1758,100 @@ void addUiCommands(Session& session, Shell& shell) {
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Manual ECO Buffer");
              hydratePanel(w, session, *sh);
+             QObject::connect(w, &EcoBufferWidget::insertRequested, sh, [sh, &session](const EcoBufferRequest& r) { sh->runForm("flow_eco", {{"run", builtRun(session)}, {"buffer", QJsonArray{QJsonObject{{"cell", r.cellName}, {"net", r.targetNet}}}}}); });
              w->resize(520, 260);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_lp_cells", "Opens the low-power cell kit catalog (level shifter, isolation, retention, always-on, power switch).",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: a Liberty file (.lib)")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new LowPowerCellsWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Low-Power Cell Kit");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadLibertyFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be a Liberty file (.lib)");
+             }
              w->resize(660, 340);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_placement_assist", "Opens the placement assistant form (pin placement, style, density, spacing).",
          cmd::object({}, {}),
-         [sh](cmd::Context&, const QJsonObject&) {
+         [sh, &session](cmd::Context&, const QJsonObject&) {
              auto* w = new PlacementAssistWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Placement Assistant");
+             QObject::connect(w, &PlacementAssistWidget::applyRequested, sh, [sh, &session](const PlacementAssistConfig& k) {  // (of a run that is there: its placement again, and what follows becomes stale)
+                 sh->runForm("flow_stage", {{"run", builtRun(session)}, {"stage", "place"}, {"settings", QJsonObject{{"PLACE_DENSITY", QString::number(k.targetDensity)}}}});
+             });
              w->resize(460, 280);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_power_diagram", "Opens the power-intent diagram widget with SVG export.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: a UPF file")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new PowerDiagramWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Power-Intent Diagram");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadUpfFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be a UPF file");
+             }
              w->resize(720, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_scan_dft_view", "Opens the scan/DFT chain visualization panel.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: a DEF file with its SCANCHAINS")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new ScanDftViewWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Scan / DFT View");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadScanDefFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be a DEF file with its SCANCHAINS");
+             }
              w->resize(700, 340);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_txn_analyzer", "Opens the transaction / message analyzer spreadsheet.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: lines of index, begin in ns, end in ns, label, row, stream (or the same as JSON)")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new TxnAnalyzerWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Transaction Analyzer");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadRecordsFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be lines of index, begin in ns, end in ns, label, row, stream (or the same as JSON)");
+             }
              w->resize(760, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_power_debug", "Opens the power-aware debug cockpit (domains, states, UPF source).",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: a UPF file")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new PowerDebugWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Power-Aware Debug");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadUpfFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be a UPF file");
+             }
              w->resize(880, 480);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1746,23 +1879,33 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_three_dic", "Opens the 3D-IC stacking, passivation keep-outs, and cross-die TSV link view.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON {keepouts: [{die, kind, x0, y0, x1, y1}], links: [{net, fromDie, toDie, x, y}]}, in um")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new ThreeDicWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("3D-IC Stacking & Keep-Outs");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadStackJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON {keepouts: [{die, kind, x0, y0, x1, y1}], links: [{net, fromDie, toDie, x, y}]}, in um");
+             }
              w->resize(720, 380);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_retiming_view", "Opens the retiming and boundary optimization summary view.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: lines of register, from stage, to stage, area in um2, delay in ps (or the same as JSON)")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new RetimingViewWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Retiming & Boundary Opt");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadMovesFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be lines of register, from stage, to stage, area in um2, delay in ps (or the same as JSON)");
+             }
              w->resize(700, 340);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1789,12 +1932,17 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_rf_kit_check", "Opens the kit-driven BiCMOS / RF PDK kit validator panel.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON {kitName, requiredDevices: [], availableDevices: [], maxFreqGhz, minViaDensity, actualViaDensity}")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new RfKitCheckPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("BiCMOS / RF PDK Kit Checks");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadKitJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON {kitName, requiredDevices: [], availableDevices: [], maxFreqGhz, minViaDensity, actualViaDensity}");
+             }
              w->resize(640, 300);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1810,23 +1958,33 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_rule_deck", "Opens the DRC rule-deck editor and equivalence diff checker.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: lines of rule, kind, layers, value")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new RuleDeckPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Rule Deck Editor & Diff");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadDeckFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be lines of rule, kind, layers, value");
+             }
              w->resize(680, 360);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_bus_alias", "Opens the hierarchical schematic bus alias expander panel.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON {alias: nets}, such as {\"AXI_WDATA\": \"wdata[31:0]\"}")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new BusAliasPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Bus Alias Manager");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadAliasesJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON {alias: nets}, such as {\"AXI_WDATA\": \"wdata[31:0]\"}");
+             }
              w->resize(640, 320);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1864,23 +2022,33 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_timing_budget", "Opens the hierarchical timing budgeting and closure panel.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: a timing report of OpenSTA, as text")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new TimingBudgetWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Hierarchical Timing Budgets");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadOpenRoadTimingLog(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be a timing report of OpenSTA, as text");
+             }
              w->resize(700, 320);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_script_parity", "Opens the scripting API parity extension registry.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON [{kind: menu or toolbar, name, command}]")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new ScriptParityPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Scripting Extension Registry");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadRegistryJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON [{kind: menu or toolbar, name, command}]");
+             }
              w->resize(640, 300);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1903,6 +2071,7 @@ void addUiCommands(Session& session, Shell& shell) {
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("ATPG Workbench");
              hydratePanel(w, session, *sh);
+             QObject::connect(w, &AtpgWorkbenchWidget::stageTriggered, sh, [sh, &session] { sh->runForm("dft_patterns", {{"run", builtRun(session)}}); });
              w->resize(700, 340);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1942,23 +2111,33 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_func_safety", "Opens the functional safety and technology library verification panel.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: lines of id, category, metric in percent, target in percent")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new FuncSafetyPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Functional Safety Verification");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadFile(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be lines of id, category, metric in percent, target in percent");
+             }
              w->resize(660, 300);
              w->show();
              return QJsonValue(w->stateJson());
          }});
     add({"ui_verif_manager", "Opens the verification management cockpit (regression sessions and pass rate).",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON [{name, passed, failed, status}]")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new VerifManagerWidget();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Verification Management Cockpit");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadPlanJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON [{name, passed, failed, status}]");
+             }
              w->resize(700, 320);
              w->show();
              return QJsonValue(w->stateJson());
@@ -1975,12 +2154,17 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(w->stateJson());
          }});
     add({"ui_python_hooks", "Opens the Python-first API and automation hooks registry.",
-         cmd::object({}, {}),
-         [sh, &session](cmd::Context&, const QJsonObject&) {
+         cmd::object({}, {{"file", cmd::param("string", "one to show: JSON [{name, pythonSnippet, trigger}]")}}),
+         [sh, &session](cmd::Context&, const QJsonObject& a) {
              auto* w = new PythonHooksPanel();
              w->setAttribute(Qt::WA_DeleteOnClose);
              w->setWindowTitle("Python API Hooks");
-             hydratePanel(w, session, *sh);
+             if (!a.contains("file")) {
+                 hydratePanel(w, session, *sh);
+             } else if (!w->loadHooksJson(a["file"].toString())) {
+                 delete w;
+                 refuse("nothing to show in that file: it has to be JSON [{name, pythonSnippet, trigger}]");
+             }
              w->resize(660, 300);
              w->show();
              return QJsonValue(w->stateJson());
@@ -2320,14 +2504,17 @@ void addUiCommands(Session& session, Shell& shell) {
          }});
     auto fpgaWb = std::make_shared<QPointer<FpgaWorkbenchWidget>>();
     add({"ui_fpga_workbench",
-         "Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, real VCD loader, Verilator co-sim, Arty S7-25 / ECP5 export).",
+         "Opens a board on which a design runs gate by gate: an example (demoProgram) or one of the workspace's own (design), its inputs as switches, its outputs as lights, with its states, its registers and a screen where it has pixels. Also loads a simulation's recording (vcdPath), and exports a design for an Arty S7-25 or an ECP5.",
          cmd::object({}, {
-             {"tab", cmd::param("integer", "Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export.")},
-             {"switches", cmd::param("integer", "4-bit switch state (0..15).")},
-             {"buttons", cmd::param("integer", "4-bit pushbutton state (0..15).")},
-             {"demoProgram", cmd::param("integer", "0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile.")},
-             {"stepCycles", cmd::param("integer", "Number of clock cycles to step.")},
-             {"reset", cmd::param("boolean", "If true, resets the virtual board cycle counter and UART log.")},
+             {"tab", cmd::param("integer", "The tab shown: 0 the board, 1 its state machine and a pipeline, 2 export to an FPGA, 3 what its registers held.")},
+             {"design", cmd::param("string", "One of the workspace's digital designs to run on the board: Yosys makes gates of its Verilog.")},
+             {"set", cmd::param("object", "What its inputs are set to, by name: {input: number}.")},
+             {"run", cmd::param("boolean", "Let the clock go on by itself (true) or stop it.")},
+             {"switches", cmd::param("integer", "The input sw, 0 to 15 in the examples.")},
+             {"buttons", cmd::param("integer", "The input btn, 0 to 15 in the examples.")},
+             {"demoProgram", cmd::param("integer", "An example in place of a design: 0 a counter, 1 a write over a bus, 2 a triangle on a screen (board_examples).")},
+             {"stepCycles", cmd::param("integer", "Clock edges to go on by.")},
+             {"reset", cmd::param("boolean", "Begin again first; the switches stay.")},
              {"vcdPath", cmd::param("string", "Optional path to a real RTL simulation .vcd waveform file to load into Glass-Box.")},
              {"topModule", cmd::param("string", "Optional active RTL top module name for Verilator co-sim and FPGA export.")},
              {"rtlFiles", cmd::param("array", "Optional list of RTL .sv/.v source file paths.")},
@@ -2336,7 +2523,7 @@ void addUiCommands(Session& session, Shell& shell) {
              {"verilatorCheck", cmd::param("boolean", "If true, runs Verilator lint/co-sim check on rtlFiles & topModule.")},
              {"visible", cmd::param("boolean", "Show (default true) or hide the workbench window.")}
          }),
-         [sh, fpgaWb](cmd::Context&, const QJsonObject& args) {
+         [sh, fpgaWb, &session](cmd::Context&, const QJsonObject& args) {
              if (args.contains("visible") && !args.value("visible").toBool(true)) {
                  if (*fpgaWb) fpgaWb->data()->hide();
                  return QJsonValue(QJsonObject{{"open", false}});
@@ -2345,16 +2532,29 @@ void addUiCommands(Session& session, Shell& shell) {
                  auto* w = new FpgaWorkbenchWidget(sh);
                  w->setWindowFlag(Qt::Window, true);
                  w->setAttribute(Qt::WA_DeleteOnClose);
-                 w->setWindowTitle("Digital Glass-Box & Virtual FPGA Workbench");
+                 w->setWindowTitle("Virtual FPGA Workbench");
                  w->resize(920, 620);
                  *fpgaWb = w;
              }
              FpgaWorkbenchWidget* w = fpgaWb->data();
-             if (args.value("reset").toBool(false)) w->resetBoard();
-             if (args.contains("switches")) w->setSwitches(static_cast<uint8_t>(args["switches"].toInt()));
-             if (args.contains("buttons")) w->setButtons(static_cast<uint8_t>(args["buttons"].toInt()));
              if (args.contains("demoProgram")) w->setDemoProgram(args["demoProgram"].toInt());
-             if (args.contains("stepCycles")) w->stepCycles(args["stepCycles"].toInt());
+             if (args.contains("design")) {
+                 const cmd::Result d = session.call("rtl_design_get", {{"design", args["design"]}});
+                 if (!d.ok) throw std::invalid_argument(d.error.toStdString());
+                 const QJsonObject design = d.value.toObject();
+                 std::vector<std::string> sources;
+                 QStringList files;
+                 for (const auto& f : design["verilog"].toArray()) sources.push_back(f.toString().toStdString()), files << f.toString();
+                 w->runDesign(args["design"].toString(), cmd::gatesOf(sources, design["top"].toString().toStdString()));
+                 w->setRtlProject(design["top"].toString(), files);
+             }
+             if (args.value("reset").toBool(false)) w->resetBoard();
+             if (args.contains("switches")) w->setSwitches(static_cast<uint64_t>(args["switches"].toInteger()));
+             if (args.contains("buttons")) w->setButtons(static_cast<uint64_t>(args["buttons"].toInteger()));
+             const QJsonObject given = args["set"].toObject();
+             for (auto it = given.begin(); it != given.end(); ++it) w->put(it.key(), static_cast<uint64_t>(it->toInteger()));
+             if (args.contains("stepCycles")) w->stepCycles(std::clamp(args["stepCycles"].toInt(), 0, 10000000));
+             if (args.contains("run")) w->setRunning(args["run"].toBool());
              QStringList files;
              if (args.contains("topModule") || args.contains("rtlFiles")) {
                  for (const QJsonValue& fv : args.value("rtlFiles").toArray()) files << fv.toString();
@@ -2382,7 +2582,7 @@ void addUiCommands(Session& session, Shell& shell) {
              return QJsonValue(st);
          }});
     add({"fpga_workbench_state",
-         "Reads the live Virtual FPGA Board, animated FSM, and Glass-Box pipeline trace state without changing focus.",
+         "The board as it is: its clock edges so far, every port (ports, in hexadecimal), what it sent, how many gates run, and why it cannot run where it cannot. It changes nothing.",
          cmd::object({}, {}),
          [fpgaWb](cmd::Context&, const QJsonObject&) {
              if (!*fpgaWb) return QJsonValue(QJsonObject{{"open", false}});

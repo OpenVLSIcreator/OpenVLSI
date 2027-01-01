@@ -851,6 +851,7 @@ CalculatorDialog::CalculatorDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(QStringLiteral("Calculator"));
     auto* lay = new QVBoxLayout(this);
     panel_ = new CalculatorPanel(this);
+    resize(820, 580);  // (all its tabs in sight)
     lay->addWidget(panel_, 1);
     auto* row = new QHBoxLayout();
     row->addStretch(1);

@@ -2,7 +2,7 @@
 
 Desktop chip-design suite for analog, digital, and mixed-signal VLSI on open PDKs. One window, one shared design database, and one typed command layer drive [TreeSPICE](https://github.com/OpenVLSIcreator/TreeSPICE) simulation alongside Yosys, OpenROAD (with bundled OpenSTA and OpenRCX), KLayout, Verilator, and Icarus Verilog. Every GUI action maps to a scriptable command exposed over MCP.
 
-**Try TreeSPICE in your browser (WebAssembly, zero install):** [openvlsi.vercel.app](https://openvlsi.vercel.app). OpenVLSI Studio, the app's own engine in a page, is at [/studio](https://openvlsi.vercel.app/studio) ([how it works](docs/web.md))
+**Use it in your browser, with nothing to install:** [openvlsi.vercel.app/studio](https://openvlsi.vercel.app/studio) is the app's own engine in a page: schematics, simulation, layout with the foundries' rule decks, Verilog to a routed and checked chip, and every lesson. Projects stay in your browser ([how it works](docs/web.md)). TreeSPICE alone is at [openvlsi.vercel.app](https://openvlsi.vercel.app).
 
 ## Capabilities
 
@@ -19,6 +19,9 @@ Verified 2-stage Miller op-amp on extended `ihp-sg13g2`: 79.7 dB `Aol`, 31.2 MHz
 
 ### TreeSPICE Public Benchmark Suite (28 Circuits vs. ngspice-47 KLU)
 TreeSPICE ships with a reproducible 28-circuit suite (`acutesim_engine/bench/public_suite/run_suite.py`) comparing end-to-end wall time and numerical accuracy against `ngspice-47 (KLU)` across analog/mixed-signal circuits, compiled OSDI compact models (BSIM4, BSIM-CMG, IHP SG13G2 PSP103), 1k to 65k node extracted RC/PDN meshes, and native RF periodic/nonlinear analyses (`.pss`, `.hb`, `.pac`, `.hbnoise`, `.pnoise`). Full results, pass rate (27/28), and honest gaps (small Level-1 MOSFET transient chains remain slower than ngspice, with a 1.10% frequency delta on the 15-stage Level-1 ring oscillator vs. 0.00% on BSIM4 OSDI) are published in [TreeSPICE Public Benchmarks](https://github.com/OpenVLSIcreator/TreeSPICE/blob/main/bench/public_suite/README.md).
+
+### Whole Chips at Transistor Level
+`.options fast` runs transients of large transistor circuits without one matrix for the whole circuit, on an Apple GPU, a browser's GPU or every CPU core: 200,000 switching BSIM4 transistors in 0.6 s, where ngspice 47 (KLU) takes 73 s (M4 Pro, whole runs). A RISC-V computer of 124,702 transistors, from its own layout with its wires, prints "Hello, world!" at its pins in 5.6 minutes. How it works, its accuracy and what it hands on to the general solver are in TreeSPICE's `docs/fast.md`.
 
 ### Digital RTL-to-GDSII
 Integrated Yosys, OpenROAD, OpenSTA, OpenRCX, KLayout, Icarus Verilog, and Verilator pipeline supporting RTL lint, 4-state simulation, line/branch/condition/toggle coverage, crosstalk-aware STA, power analysis, single-clock and multi-clock/mixed-edge formal property checking (`formal_prove`), and single-clock and multi-clock stuck-at/transition/bridge ATPG (`dft_patterns`).
@@ -44,19 +47,19 @@ Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automa
 | ![Manual Full-Custom SoC Workbench with live DRC](docs/images/manual_soc_workbench.png) | ![Hierarchical mixed-signal SoC GDSII layout](docs/images/mixed_signal_soc_layout.png) |
 
 ### Visualization & Learning
-2.5D/3D metal stackup extrusion with a 2D Method-of-Moments E-field solver, a semiconductor device physics visualizer (cross-section, energy bands, I-V, log(`Id`), and C-V with live `.op` overlays), a Signal Integrity eye/TDR/Smith analyzer for Pre vs. Post-PEX `.raw` waveforms, a Virtual FPGA workbench, and interactive VLSI Academy lessons.
+2.5D/3D metal stackup extrusion with a 2D Method-of-Moments E-field solver, a semiconductor device physics visualizer (cross-section, energy bands, I-V, log(`Id`), and C-V with live `.op` overlays), a Signal Integrity eye/TDR/Smith analyzer for Pre vs. Post-PEX `.raw` waveforms, a Virtual FPGA workbench that runs any design's own gates with switches, lights and a screen, and interactive VLSI Academy lessons.
 
 | 2.5D/3D Metal Stackup | 2D MoM E-Field Solver |
 |---|---|
 | ![2.5D/3D metal stackup extrusion](docs/images/layout_3d_stackup.png) | ![2D MoM E-field cross-section with color bar](docs/images/layout_3d_mom_efield.png) |
 
-| Device Cross-Section (Live `.op`) | I-V, `log10(Id)`, and C-V Curves |
+| Device Cross-Section | I-V, `log10(Id)`, and C-V Curves |
 |---|---|
-| ![Device physics cross-section with live .op overlay](docs/images/physics_cross_section.png) | ![MOSFET I-V, transfer, and C-V curves](docs/images/physics_iv_cv.png) |
+| ![A transistor in cross-section, its channel and depletion region at the bias given](docs/images/physics_cross_section.png) | ![MOSFET I-V, transfer, and C-V curves](docs/images/physics_iv_cv.png) |
 
 | Signal Integrity Eye Diagram | Pre vs. Post-PEX `.raw` Transient | Virtual FPGA Workbench |
 |---|---|---|
-| ![2-UI eye diagram with extracted PEX cap](docs/images/si_eye_diagram.png) | ![Pre-layout vs post-layout PEX transient](docs/images/si_pre_post_pex.png) | ![Virtual Arty S7-25 FPGA board and Pmod OLED](docs/images/fpga_workbench.png) |
+| ![2-UI eye diagram with extracted PEX cap](docs/images/si_eye_diagram.png) | ![Pre-layout vs post-layout PEX transient](docs/images/si_pre_post_pex.png) | ![A design's gates drawing a triangle on the virtual board's screen](docs/images/fpga_workbench.png) |
 
 ## Architecture
 
@@ -71,6 +74,7 @@ Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automa
 | `lessons/`, `examples/` | Interactive Academy lessons and `open_m1_soc` reference design |
 | `soc/` | RV32I model and firmware co-simulation |
 | `kits/` | Process kits as data |
+| `web/` | The app in a browser: its engine and the open tools as WebAssembly, and the page's own interface |
 
 ## Download (macOS Apple Silicon & Linux x86_64)
 
@@ -87,7 +91,7 @@ Prebuilt self-contained bundles containing `OpenVLSI`, `treespice`, and `openvls
   ```
 - **In-App Updates:** Installed macOS `.app` bundles and Linux AppImages include a built-in updater (`Help > Check for Updates…`, `update_check` / `update_prefs`) that checks GitHub Releases, verifies downloads against `SHA256SUMS`, and performs an atomic swap and relaunch.
 
-On first launch, the Start tab includes live environment readiness checks, guided Academy walkthroughs, and four one-click starter projects (Closed-Loop Miller Op-Amp Pre vs. Post-PEX & 3-Way Cross-Probe, Analog RC Filter + live TreeSPICE waveforms, SkyWater 130nm Metal Stackup & 3D EM, and Tiny Tapeout SkyWater 130nm DSP).
+The Start tab lists four examples that open with one click (an op-amp before and after layout, an RC filter with its simulation, SkyWater's metals in 3D, a Tiny Tapeout design), the lessons with how far you are in each, and what this computer still lacks.
 
 ![OpenVLSI Start tab with one-click starter projects and environment readiness](docs/images/onboarding_start.png)
 
@@ -119,7 +123,7 @@ cmake --build build
 QT_QPA_PLATFORM=offscreen ctest --test-dir build
 ```
 
-Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` on macOS (`tools/package_macos_release.sh`) or `bash tools/package_linux_appimage.sh build v0.1.2` on Linux to produce release archives.
+Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` on macOS (`tools/package_macos_release.sh`) or `bash tools/package_linux_appimage.sh build v0.1.4` on Linux to produce release archives.
 
 ### External EDA Tools
 
@@ -156,7 +160,7 @@ Exposes the command registry (`library_create`, `cell_create`, `view_create`, `s
 [Guide](docs/guide.md) | [API Reference](docs/api.md) | [Industry Crosswalk](docs/industry-crosswalk.md) |
 [SI & Parasitics Textbook](docs/si-parasitics-textbook.md) | [M1-Class SoC Textbook](docs/soc-m1-textbook.md) |
 [Kits](docs/kits.md) | [Menus](docs/menus.md) | [Lessons](docs/lessons.md) | [Shuttles](docs/shuttles.md) |
-[Open Tools](docs/open-tools.md) | [Rebuild Status](docs/rebuild.md) | [Suite Map](docs/suite.md)
+[Open Tools](docs/open-tools.md) | [In a Browser](docs/web.md) | [Rebuild Status](docs/rebuild.md) | [Suite Map](docs/suite.md)
 
 ## Contributing
 

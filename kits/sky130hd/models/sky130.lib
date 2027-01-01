@@ -93,3 +93,42 @@ c1 c0 c1 {m*(camimc*w*l+cpmimc*2*(w+l))}
 .include "$MODELS/models/corners/tt/nonfet.spice"
 .endl
 
+* For Monte Carlo: each transistor by itself, as SkyWater has it: its thresholds, oxide and slope differ by more the smaller it is. SkyWater writes the draws
+* for Spectre, one line for all transistors; here each has a scope of its own around SkyWater's file, where they are drawn for it alone. What a whole chip has
+* in common (the corners) does not vary here.
+.lib mc_mismatch
+.lib "sky130.lib" common
+.param camimc=2.00e-15 cpmimc=0.19e-15
+.subckt sky130_fd_pr__nfet_01v8 d g s b l=1 w=1 ad=0 as=0 pd=0 ps=0 nrd=0 nrs=0 sa=0 sb=0 sd=0 mult=1 nf=1
+.include "$MODELS/cells/nfet_01v8/sky130_fd_pr__nfet_01v8__tt.corner.spice"
+.param sky130_fd_pr__nfet_01v8__toxe_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__nfet_01v8__voff_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__nfet_01v8__vth0_slope_spectre={agauss(0,1,1)}
+xd d g s b sky130_fd_pr__nfet_01v8 l={l} w={w} ad={ad} as={as} pd={pd} ps={ps} nrd={nrd} nrs={nrs} sa={sa} sb={sb} sd={sd} mult={mult} nf={nf}
+.ends
+.subckt sky130_fd_pr__nfet_01v8_lvt d g s b l=1 w=1 ad=0 as=0 pd=0 ps=0 nrd=0 nrs=0 sa=0 sb=0 sd=0 mult=1 nf=1
+.include "$MODELS/cells/nfet_01v8_lvt/sky130_fd_pr__nfet_01v8_lvt__tt.corner.spice"
+.param sky130_fd_pr__nfet_01v8_lvt__nfactor_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__nfet_01v8_lvt__toxe_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__nfet_01v8_lvt__voff_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__nfet_01v8_lvt__vth0_slope_spectre={agauss(0,1,1)}
+xd d g s b sky130_fd_pr__nfet_01v8_lvt l={l} w={w} ad={ad} as={as} pd={pd} ps={ps} nrd={nrd} nrs={nrs} sa={sa} sb={sb} sd={sd} mult={mult} nf={nf}
+.ends
+.subckt sky130_fd_pr__pfet_01v8 d g s b l=1 w=1 ad=0 as=0 pd=0 ps=0 nrd=0 nrs=0 sa=0 sb=0 sd=0 mult=1 nf=1
+.include "$MODELS/cells/pfet_01v8/sky130_fd_pr__pfet_01v8__tt.corner.spice"
+.param sky130_fd_pr__pfet_01v8__nfactor_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__pfet_01v8__toxe_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__pfet_01v8__voff_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__pfet_01v8__vth0_slope_spectre={agauss(0,1,1)}
+xd d g s b sky130_fd_pr__pfet_01v8 l={l} w={w} ad={ad} as={as} pd={pd} ps={ps} nrd={nrd} nrs={nrs} sa={sa} sb={sb} sd={sd} mult={mult} nf={nf}
+.ends
+.subckt sky130_fd_pr__pfet_01v8_hvt d g s b l=1 w=1 ad=0 as=0 pd=0 ps=0 nrd=0 nrs=0 sa=0 sb=0 sd=0 mult=1 nf=1
+.include "$MODELS/cells/pfet_01v8_hvt/sky130_fd_pr__pfet_01v8_hvt__tt.corner.spice"
+.param sky130_fd_pr__pfet_01v8_hvt__nfactor_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__pfet_01v8_hvt__toxe_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__pfet_01v8_hvt__voff_slope_spectre={agauss(0,1,1)}
+.param sky130_fd_pr__pfet_01v8_hvt__vth0_slope_spectre={agauss(0,1,1)}
+xd d g s b sky130_fd_pr__pfet_01v8_hvt l={l} w={w} ad={ad} as={as} pd={pd} ps={ps} nrd={nrd} nrs={nrs} sa={sa} sb={sb} sd={sd} mult={mult} nf={nf}
+.ends
+.include "$MODELS/models/corners/tt/nonfet.spice"
+.endl

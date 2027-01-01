@@ -11,6 +11,7 @@
 #include <QWidget>
 
 class QComboBox;
+class QLineEdit;
 class QDoubleSpinBox;
 class QLabel;
 
@@ -47,6 +48,7 @@ signals:
 private:
     QList<QRectF> keepouts_;
     EcoBufferRequest last_;
+    QLineEdit* net_ = nullptr;
     QComboBox* cellCombo_ = nullptr;
     QDoubleSpinBox* xSpin_ = nullptr;
     QDoubleSpinBox* ySpin_ = nullptr;

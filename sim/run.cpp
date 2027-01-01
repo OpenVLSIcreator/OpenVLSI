@@ -26,7 +26,10 @@ std::string tail(const std::string& log, size_t lines) {  // the last non-empty 
 }  // namespace
 
 std::vector<Plot> readRaw(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
+    std::vector<char> buffer(1 << 20);  // (in the browser each read of a file is a call to another thread)
+    std::ifstream in;
+    in.rdbuf()->pubsetbuf(buffer.data(), (std::streamsize)buffer.size());
+    in.open(path, std::ios::binary);
     if (!in) throw error(path, "cannot be read");
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     std::vector<Plot> plots;
@@ -83,8 +86,10 @@ Run simulate(const std::string& simulator, const std::string& dir, const std::st
         if (!(f << netlist) || !f.flush()) throw std::runtime_error("cannot write " + (d / "input.cir").string());
     }
     // ponytail: double precision on the CPU, the results ngspice is compared with; the GPU fronts' mixed precision
-    // once its accuracy against ngspice is shown
-    acutesim::orchestration::Subprocess p(simulator, {"-b", "--cpu", "-r", (d / "out.raw").string(), (d / "input.cir").string()});
+    // once its accuracy against ngspice is shown. A fast transient (.options fast) goes to the GPU when its circuit is worth one
+    std::vector<std::string> args{"-b", "--cpu", "-r", (d / "out.raw").string(), (d / "input.cir").string()};
+    if (netlist.find("\n.options fast") != std::string::npos) args.erase(args.begin() + 1);
+    acutesim::orchestration::Subprocess p(simulator, args);
     p.setWorkingDirectory(dir);
     p.setTimeout(timeout);
     p.setCancelFlag(cancel);

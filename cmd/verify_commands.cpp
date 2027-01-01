@@ -10,6 +10,7 @@
 #include "layout/tech.h"
 #include "oadb/oadb.h"
 #include "sch/schematic.h"
+#include "sim/calc.h"
 #include "sim/ade.h"
 #include "sim/netlist.h"
 #include "sim/parts.h"
@@ -117,7 +118,7 @@ std::string plainValue(const std::string& value, const std::string& what) {
     char* end = nullptr;
     std::strtod(value.c_str(), &end);
     if (end == value.c_str()) throw std::invalid_argument(what + " '" + value + "' is an expression; LVS needs its value");
-    return value;
+    return sim::toSpice(value);
 }
 
 // A cell's own LVS netlist (a "cdl" cell property: its .SUBCKT, as a PDK's standard cell has): its ports in order
@@ -268,7 +269,11 @@ std::string schematicCdl(oadb::Workspace& ws, const layout::Tech& tech, const st
                     std::string sv;
                     for (const auto& v : ml.views(i.cell))
                         if (v.type == "schematic" && (sv.empty() || v.name == "schematic")) sv = v.name;
-                    if (sv.empty()) throw std::invalid_argument("LVS has no reference for " + i.lib + "/" + i.cell + " (instance " + i.name + " in " + key + "): it has no schematic and no cdl");
+                    if (sv.empty()) {
+                        const std::string what = i.lib + "/" + i.cell + " (instance " + i.name + " in " + key + ")";
+                        throw std::invalid_argument(i.lib == "analogLib" ? "LVS compares the layout's devices with the schematic's, and " + what + " is an ideal part, which no layout has. Draw it with a device of the process's library"
+                                                                         : "LVS has no reference for " + what + ": it has no schematic and no cdl");
+                    }
                     define(i.lib, i.cell, sv, false);
                     for (const auto& p : sch::pins(ml, i.cell, sv)) ports.push_back(p.name);
                 }
@@ -1475,9 +1480,7 @@ black.each do |name|
           sc.connect_pin(keep.id, b)
         end
       end
-      a, b = c.net_for_pin(keep.id), c.net_for_pin(pk.id)
-      c.join_nets(a, b) if a && b && a != b
-      drop.(pk)
+      drop.(pk)  # (its net inside stays as it is: the circuit is blanked below. Joined, KLayout would take the pin away itself, and this one would be gone)
     end
   end
 end
@@ -1617,13 +1620,18 @@ void addVerifyCommands(Registry& r) {
                    if (!fs::is_regular_file(at)) throw std::runtime_error("layout_fill needs " + at.string() + ", which is not there (the kit " + pdk.name + "'s chip.fill)");
                    return at;
                };
-               const fs::path script = how.script.empty() ? fs::path() : file(how.script);
                const fs::path dir = base(c) / "fill" / (s(a, "library") + "_" + cell);
+               // A Ruby script of the kit's own may be built in: then a copy of it runs
+               const auto k = kit::find(pdk.name);
+               const bool ruby = fs::path(how.script).extension() == ".rb";
+               const std::string own = ruby && k ? kit::text(*k, how.script) : std::string();
+               const fs::path script = how.script.empty() ? fs::path() : own.empty() ? file(how.script) : dir / "fill.rb";
                fs::remove_all(dir);
                fs::create_directories(dir);
+               if (!own.empty()) std::ofstream(script) << own;
                for (const auto& [folder, files] : how.beside) {
                    fs::create_directories(dir / folder);
-                   for (const auto& f : files) fs::create_symlink(file(f), dir / folder / fs::path(f).filename());
+                   for (const auto& f : files) fs::copy_file(file(f), dir / folder / fs::path(f).filename());
                }
                // The layout without its old fill
                const auto had = l.cells();
@@ -1649,6 +1657,11 @@ void addVerifyCommands(Registry& r) {
                    klayoutJson(kFillScript, dir / "fill.rb", dir / "fill.json", {"gds=" + (dir / "in.gds").string(), "how=" + (dir / "fill.shapes.json").string(), "filled=" + (dir / "filled.gds").string()});
                } else {
                    std::vector<std::string> args{"-zz", "-r", script.string(), "-rd", "output_file=" + (dir / "filled.gds").string(), (dir / "in.gds").string()};
+                   if (ruby)  // with no window
+                       args = {"-b", "-rd", "in=" + (dir / "in.gds").string(), "-rd", "out=" + (dir / "filled.gds").string(), "-rd", "top=" + cell, "-rd", "run=" + dir.string(), "-r", script.string()};
+#ifdef __EMSCRIPTEN__
+                   if (ruby) args.insert(args.begin() + 1, {"-rd", "deep=1"});  // a page has 4 GB
+#endif
                    if (!how.technology.empty()) args.insert(args.begin(), {"-n", how.technology});
                    acutesim::orchestration::Subprocess p(tools.klayout, args);
                    p.setTimeout(std::chrono::hours(1));

@@ -1,6 +1,8 @@
 #pragma once
 // Signal Integrity Eye Diagram, Pre- vs Post-Layout PEX Same-Axis Overlay,
 // TDR Impedance / NEXT-FEXT Crosstalk, and Interactive Smith Chart Analyzer.
+#include "sim/channel_eye.h"
+
 #include <QJsonObject>
 #include <QWidget>
 
@@ -15,40 +17,11 @@ class QTabWidget;
 
 namespace app {
 
-struct SiChannelParams {
-    double bitRateGbps = 4.0;     // Data rate [Gb/s]
-    double swingV = 1.0;          // TX peak-to-peak swing [V]
-    double z0Ohm = 50.0;          // Nominal line impedance [Ohm]
-    double zLoadOhm = 55.0;       // Load termination [Ohm]
-    double lossDbAtNyquist = 3.5; // Pre-layout channel loss [dB]
-    double pexExtraCapFf = 180.0; // Post-layout PEX parasitic capacitance [fF]
-    double pexExtraResOhm = 18.0; // Post-layout PEX wire/via resistance [Ohm]
-    double crosstalkPct = 4.0;    // Coupled-line aggressor crosstalk [%]
-    bool enablePostRc = true;     // true: Post-RC PEX, false: Post-C only
-};
+using sim::EyeMetrics;
+using sim::SiChannelParams;
+using sim::simulateSiChannelAndEye;
 
-struct EyeMetrics {
-    double uiPs = 250.0;
-    double preEyeHeightMv = 0.0;
-    double postEyeHeightMv = 0.0;
-    double preEyeWidthPs = 0.0;
-    double postEyeWidthPs = 0.0;
-    double postTiePpPs = 0.0;
-    double delayDeltaPs = 0.0;
-    int preMaskHits = 0;
-    int postMaskHits = 0;
-    std::vector<double> timePs;
-    std::vector<double> preWaveV;
-    std::vector<double> postWaveV;
-    std::vector<double> nextNoiseMv;
-    std::vector<double> tdrOhm;
-    std::vector<std::complex<double>> s11Trace;
-    std::vector<double> s21DbTrace;
-    std::vector<double> freqGhz;
-};
-
-// Pure SI / Eye / TDR / Smith computation & real design-flow loaders (unit-testable)
-EyeMetrics simulateSiChannelAndEye(const SiChannelParams& p);
+// Real design-flow loaders (unit-testable)
 bool parseTouchstoneS2pFull(const QString& path,
                             std::vector<double>& freqGhz,
                             std::vector<std::complex<double>>& s11,

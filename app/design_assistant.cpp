@@ -8,6 +8,8 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace app {
 
 DesignAssistantWidget::DesignAssistantWidget(QWidget* parent) : QWidget(parent) {
@@ -98,12 +100,14 @@ void DesignAssistantWidget::refill() {
     list_->blockSignals(true);
     list_->clear();
     for (const AssistantStep& s : steps_) {
-        auto* item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(s.title, s.description), list_);
+        auto* item = new QListWidgetItem(QStringLiteral("%1: %2").arg(s.title, s.description), list_);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(s.done ? Qt::Checked : Qt::Unchecked);
         item->setData(Qt::UserRole, s.id);
     }
     list_->blockSignals(false);
+    const auto next = std::find_if(steps_.begin(), steps_.end(), [](const AssistantStep& s) { return !s.done; });
+    if (next != steps_.end()) list_->setCurrentRow(int(next - steps_.begin()));
     progress_->setText(QStringLiteral("%1 / %2 steps completed").arg(completedCount()).arg(steps_.size()));
 }
 

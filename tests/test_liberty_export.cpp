@@ -10,6 +10,9 @@ int main() {
     check(flow::LibReader::unquote("\"IQ\"") == "IQ", "unquote strips single quoted string");
     check(flow::LibReader::unquote("\"IQ\",\"IQ_N\"") == "\"IQ\",\"IQ_N\"", "unquote preserves multi-quoted arg list");
     check(flow::LibReader::unquote("   ").empty(), "unquote handles whitespace-only string");
+    bool outside = false;
+    try { flow::logic("(D * !Q_N)", {{"D", true}}); } catch (const std::out_of_range&) { outside = true; }
+    check(outside, "a condition on a pin the state does not have says so as the characterizer expects (a flip-flop with two outputs)");
     const std::string skyCell = "cell (\"sky130_fd_sc_hd__sdfxtp_1\") { ff (\"IQ\",\"IQ_N\") { clocked_on : \"CLK\"; next_state : \"D\"; } pin (\"Q\") { direction : \"output\"; function : \"IQ\"; } }";
     const flow::LibGroup cg = flow::LibReader{skyCell, 0}.group();
     check(cg.arg == "sky130_fd_sc_hd__sdfxtp_1" && cg.groups.size() == 2 && cg.groups[0].arg == "\"IQ\",\"IQ_N\"", "LibReader parses Sky130 multi-quoted ff header");

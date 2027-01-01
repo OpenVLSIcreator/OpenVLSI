@@ -4,20 +4,27 @@
 #include "app/ade_explorer.h"
 #include "app/implement.h"
 #include "app/layout_viewer.h"
+#include "app/palette.h"
 #include "app/shell.h"
 #include "app/test_stage.h"
 #include "app/verify_stage.h"
 
+#include <QElapsedTimer>
+#include <QStandardPaths>
 #include <QApplication>
 #include <QDockWidget>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
 #include <QSettings>
+#include <QThread>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeWidget>
 
 #include <cstdio>
 #include <filesystem>
@@ -79,6 +86,41 @@ int main(int argc, char** argv) {
         must("layout_shape_add", {{"library", "l"}, {"cell", "c"}, {"layer", "Metal1"}, {"kind", "rect"}, {"points", QJsonArray{QJsonArray{0, 0}, QJsonArray{1000, 1000}}}});
         const cmd::Result ship = session.call("ship_view", {{"library", "l"}, {"cell", "c"}});
         check(ship.ok && ship.value.toObject()["lines"].toArray().size() > 10, "Ship It opens with what is asked of a layout");
+        {   // Tiny Tapeout's own check as a pipeline, with a stand-in for its program: what it lacks, verdicts, a failure, and Stop
+            const QJsonObject of{{"library", "l"}, {"cell", "c"}};
+            const auto with = [&](QJsonObject more) { for (auto it = of.begin(); it != of.end(); ++it) more[it.key()] = it.value(); return more; };
+            must("ship_view", with({{"shuttle", "tinytapeout-ihp"}}));
+            const fs::path p = dir / "ttp", t = p / "tt" / "precheck";
+            fs::create_directories(t), fs::create_directories(p / "bin"), fs::create_directories(p / "gds"), fs::create_directories(p / "pdk/ihp-sg13g2/libs.tech");
+            std::ofstream(p / "info.yaml") << "project:\n  title: \"T\"\n  author: \"A\"\n  tiles: \"1x1\"\n  top_module: \"tt_um_t\"\n  clock_hz: 1\n  source_files:\n    - \"t.v\"\n";
+            for (const char* e : {".gds", ".lef", ".v"}) std::ofstream(p / "gds" / (std::string("tt_um_t") + e)) << "x";
+            std::ofstream(t / "precheck.py") << "import os, sys, time\nhere = os.path.dirname(os.path.abspath(__file__)); mode = open(here + '/mode').read()\nprint('INFO: Running pins', flush=True)\n"
+                                                "if mode == 'long': time.sleep(60)\nos.makedirs(here + '/reports', exist_ok=True)\n"
+                                                "open(here + '/reports/results.xml', 'w').write('<t><testcase name=\"Pins\" time=\"0.2\">' + ('<error message=\"off by one\"/>' if mode == 'fail' else '') + '</testcase></t>')\n";
+            std::ofstream(p / "bin/python3") << "#!/bin/sh\n[ \"$1\" = -c ] && exit 0\nexec " << QStandardPaths::findExecutable("python3").toStdString() << " \"$@\"\n";
+            std::ofstream(p / "bin/klayout") << "#!/bin/sh\n";
+            for (const char* f : {"bin/python3", "bin/klayout"}) fs::permissions(p / f, fs::perms::owner_all);
+            const auto q = [](const fs::path& x) { return QString::fromStdString(x.string()); };
+            const QJsonObject places{{"project_dir", q(p)}, {"tt_tools_dir", q(p / "tt")}, {"python", q(p / "bin/python3")}, {"pdk_root", q(p / "pdk")}, {"programs", q(p / "bin")}};
+            const auto run = [&](const char* mode) {
+                std::ofstream(t / "mode") << mode;
+                QJsonObject now = session.call("ship_view_check", with(places)).value.toObject();
+                if (std::string(mode) == "long") now = session.call("ship_view_check", with({{"stop", true}})).value.toObject();
+                QElapsedTimer up;
+                up.start();
+                while (now["running"].toBool() && up.elapsed() < 20000) {
+                    QApplication::processEvents(QEventLoop::AllEvents, 50);
+                    now = session.call("ship_view", with({{"page", "check"}})).value.toObject()["check"].toObject();
+                }
+                return now;
+            };
+            const QJsonObject lacks = session.call("ship_view_check", with({{"project_dir", q(dir / "nowhere")}, {"tt_tools_dir", q(dir / "nowhere")}})).value.toObject();
+            check(!lacks["running"].toBool() && lacks["verdict"].toString().startsWith("It cannot run yet"), "Tiny Tapeout's check says what is missing: " + lacks["verdict"].toString().toStdString());
+            const QJsonObject good = run("pass"), bad = run("fail"), cut = run("long");
+            check(good["verdict"] == "All 1 checks passed" && good["note"].toString().contains("not of the chip above") && bad["verdict"] == "1 of 1 checks failed" &&
+                      bad["steps"].toArray()[2].toObject()["items"].toArray()[0].toObject()["detail"] == "off by one" && cut["verdict"] == "Stopped",
+                  "and runs as steps: " + (good["verdict"].toString() + "; " + bad["verdict"].toString() + "; " + cut["verdict"].toString()).toStdString());
+        }
         must("ui_library_manager", {});
 
         // Open and exercise all 5 new Academy/Design-Flow workbenches & real-flow testing APIs
@@ -159,6 +201,47 @@ int main(int argc, char** argv) {
             check(unknown.empty(), (name + ": every command named exists" + (unknown.empty() ? QString() : ": no " + QStringList(unknown.begin(), unknown.end()).join(", "))).toStdString());
         };
         audit(&shell, "the whole window (including all 5 new workbenches)");
+        // The tool windows' own buttons do what they say: each opens the form of the command that does it, filled in, or does it
+        {
+            const auto windowOf = [](const QString& title) { QWidget* out = nullptr; for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowTitle() == title) out = w; return out; };
+            const auto press = [](QWidget* w, const QString& text) { for (auto* b : w ? w->findChildren<QPushButton*>() : QList<QPushButton*>()) if (b->text() == text) { b->click(); return true; } return false; };
+            const auto opens = [&](const char* window, const QJsonObject& args, const char* title, const char* button, const char* field, const QString& holds) {
+                QString got = "no form";
+                const bool opened = must(window, args);
+                QTimer::singleShot(200, [&] {
+                    auto* form = qobject_cast<app::CommandForm*>(QApplication::activeModalWidget());
+                    if (!form) return;
+                    got = QString::fromUtf8(QJsonDocument(QJsonObject{{"is", form->previewArguments()[field]}}).toJson(QJsonDocument::Compact));
+                    form->reject();
+                });
+                const bool pressed = opened && press(windowOf(title), button);
+                for (int k = 0; k < 40 && got == "no form"; ++k) QCoreApplication::processEvents(QEventLoop::AllEvents, 20), QThread::msleep(10);
+                check(pressed && got != "no form" && got.contains(holds), (QString(window) + ": its button " + button + " opens the real command's form (" + got + ")").toStdString());
+            };
+            opens("ui_placement_assist", {}, "Placement Assistant", "Apply", "stage", "place");
+            opens("ui_design_assistant", {}, "Design Assistant", "Open Step", "kit", "");
+            opens("ui_atpg_workbench", {}, "ATPG Workbench", "Make Test Patterns…", "run", "");
+
+            check(must("ui_hierarchy_browser", {}), "the hierarchy opens");
+            if (QWidget* tree = windowOf("Hierarchy Browser"))
+                if (auto* t = tree->findChild<QTreeWidget*>(); t && t->topLevelItemCount()) {
+                    QString opened;
+                    const auto heard = QObject::connect(&session, &app::Session::called, [&](const QString& name, const QJsonObject& a, const cmd::Result& r, bool) { if (name == "editor_open" && r.ok) opened = a["library"].toString() + "/" + a["cell"].toString(); });
+                    for (int k = 0; k < t->topLevelItemCount() && opened.isEmpty(); ++k) emit t->itemDoubleClicked(t->topLevelItem(k), 0);
+                    QObject::disconnect(heard);
+                    check(!opened.isEmpty(), ("a double click on a cell opens it: " + opened).toStdString());
+                }
+            std::ofstream(dir / "rc.cir") << "rc\nV1 in 0 PULSE(0 1 1n 1n 1n 20n 50n)\nR1 in out 1k\nC1 out 0 1p\n.tran 0.1n 50n\n.end\n";
+            check(must("ui_sim_launcher", {{"config", QJsonObject{{"schemaVersion", 1}, {"simulator", "treespice"}, {"inputFile", QString::fromStdString((dir / "rc.cir").string())}}}}), "the launcher takes a netlist");
+            QWidget* launcher = windowOf("Simulator Launcher");
+            check(press(launcher, "Simulate"), "and its Simulate is pressed");
+            for (int k = 0; k < 500 && !fs::exists(dir / "simulation" / "launched" / "rc" / "out.raw"); ++k) QCoreApplication::processEvents(QEventLoop::AllEvents, 20), QThread::msleep(10);
+            QThread::msleep(200), QCoreApplication::processEvents();
+            check(fs::exists(dir / "simulation" / "launched" / "rc" / "out.raw") && fs::exists(dir / "rc.lis"), "TreeSPICE ran: its waves are with the project's runs, its listing beside the netlist");
+            const int tabs = shell.tabs()->count();
+            check(press(launcher, "Open Waves") && shell.tabs()->count() == tabs + 1, "and Open Waves shows them");
+            if (launcher) launcher->close();
+        }
         // Cleanly hide floating workbenches via visible:false testing API
         for (const char* wb : {"ui_physics_visualizer", "ui_layout_3d", "ui_si_eye_analyzer", "ui_fpga_workbench", "ui_manual_soc_workbench"})
             check(must(wb, {{"visible", false}}), std::string(wb) + " visible:false hides cleanly");

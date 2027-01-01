@@ -11,7 +11,7 @@
   "steps": [
     {
       "title": "Extrude a 3D M1-M3 crossing bus and solve A-A' E-field",
-      "do": "Open **Help > 2.5D / 3D Layout & EM…**, select **M1-M3 Crossing Bus + Vias**, and switch to the **A-A' E-Field & MoM Parasitics** tab (`tab = 1`).",
+      "do": "Open **Help > 2.5D / 3D Layout & EM…**, select **M1-M3 Crossing Bus + Vias**, and switch to the **A-A' E-Field & MoM Parasitics** tab.",
       "why": "2D layouts hide vertical overlap capacitance and fringing electric fields between M1, M2, and M3. Slicing a cross-section A-A' exposes exact ground (`C_gnd`) and coupling (`C_coup`) capacitance via Method-of-Moments.",
       "predict": "Before running, estimate whether sidewall coupling between close adjacent wires on the same metal layer can rival bottom-plate capacitance to substrate.",
       "look": "The 2D MoM heatmap highlights intense electric fields concentrated at conductor corners and between tight neighbors, alongside the live capacitance and Elmore RC table.",
@@ -20,7 +20,7 @@
       "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "2.5D / 3D Layout Visualizer…"}],
       "done": [
         {"read": "layout_3d_state", "at": ["open"], "is": true, "say": "open Help > 2.5D / 3D Layout & EM…"},
-        {"read": "layout_3d_state", "at": ["tab"], "is": 1, "say": "switch to the A-A' E-Field & MoM Parasitics tab (tab 1)."},
+        {"read": "layout_3d_state", "at": ["tab"], "is": 1, "say": "switch to the A-A' E-Field & MoM Parasitics tab."},
         {"read": "layout_3d_state", "at": ["cGndFfPerUm"], "least": 0.01, "say": "ensure the A-A' cut intersects conductors so C_gnd > 0."}
       ],
       "run": [
@@ -29,13 +29,13 @@
     },
     {
       "title": "Inspect 2.5D HBM on Silicon Interposer & TSVs",
-      "do": "Switch to the **2.5D / 3D HBM & Interposer** tab (`tab = 2`) with mode **2.5D HBM on Silicon Interposer** (`pkgMode = 1`) and use **Take Apart** to inspect micro-bumps and copper TSVs.",
+      "do": "Switch to the **2.5D / 3D HBM & Interposer** tab with mode **2.5D HBM on Silicon Interposer** and use **Take Apart** to inspect micro-bumps and copper TSVs.",
       "why": "High-bandwidth AI/GPU SoCs place 4-Hi/8-Hi HBM DRAM stacks beside the logic die on a silicon interposer with dense RDL wiring and Through-Silicon Vias (TSVs) to break the off-package memory wall.",
       "look": "The cut-open 3D assembly exposes the logic SoC die, dual 4-Hi HBM stacks, silicon interposer, C4 bumps, and vertical Cu TSV pillars.",
       "industry": "TSMC CoWoS-S / Intel EMIB / Cadence Integrity 3D-IC / Synopsys 3DIC Compiler.",
       "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "2.5D / 3D Layout Visualizer…"}],
       "done": [
-        {"read": "layout_3d_state", "at": ["tab"], "is": 2, "say": "open the 2.5D / 3D HBM & Interposer tab (tab 2)."},
+        {"read": "layout_3d_state", "at": ["tab"], "is": 2, "say": "open the 2.5D / 3D HBM & Interposer tab."},
         {"read": "layout_3d_state", "at": ["pkgMode"], "is": 1, "say": "select 2.5D HBM on Silicon Interposer mode."}
       ],
       "run": [

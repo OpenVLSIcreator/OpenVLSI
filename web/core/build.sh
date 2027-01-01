@@ -9,3 +9,10 @@ cmake --build build-web --target openvlsi_core -j"${JOBS:-8}"
 node web/core/check.mjs build-web/web/core
 mkdir -p web/engine
 cp build-web/web/core/openvlsi_core.js build-web/web/core/openvlsi_core.wasm web/engine/
+# The site's Academy lists the app's own lessons, each of which it opens in the Studio
+python3 - <<'PY'
+import glob, json, re
+lessons = sorted(({"id": f[8:-5], **json.load(open(f))} for f in glob.glob("lessons/*.json") if "steps" in open(f).read()), key=lambda l: l["order"])
+keep = ("id", "title", "about", "minutes", "order", "track", "level")
+json.dump([{**{k: l[k] for k in keep}, "about": re.sub(r"\[\[(?:[^]|]*\|)?([^]]*)\]\]", r"\1", l["about"]), "steps": [{"title": s["title"]} for s in l["steps"]]} for l in lessons], open("web/data/lessons.json", "w"), indent=1, ensure_ascii=False)
+PY

@@ -19,6 +19,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <atomic>
+#include <future>
+#include <thread>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -73,12 +77,32 @@ QJsonObject itemOf(const app::Item& i) {
 extern "C" {
 
 // A run's record names the process that builds it, and one that is gone was interrupted: each start of the engine is a process of its own
-static const pid_t self = 2 + (pid_t)(emscripten_random() * 1e9f);
-pid_t getpid() { return self; }
-int kill(pid_t of, int) { return of == self ? 0 : (errno = ESRCH, -1); }
+// (made when first asked for, which is before any constructor here has run: the C library numbers its threads by it, and with 0 for the first of them its lock on
+// thread-local keys is never free again, so that no std::thread gets past its start)
+pid_t getpid() {
+    static pid_t self;
+    if (!self) self = 2 + (pid_t)(emscripten_random() * 1e9f);
+    return self;
+}
+int kill(pid_t of, int) { return of == getpid() ? 0 : (errno = ESRCH, -1); }
 
-// Threads come from a pool made as the page loads (web/core/CMakeLists.txt): what asks how many cores there are, to start that many, gets what the pool can give
-int emscripten_num_logical_cores() { return 4; }
+// Threads come from a pool made as the page loads (PTHREAD_POOL_SIZE in CMakeLists.txt). What asks how many cores there are, to start that many, hears of no more
+// than it is enough for: 7 of its 24 are TreeSPICE's own, and every user of this number leaves it two
+int __real_emscripten_num_logical_cores();
+int __wrap_emscripten_num_logical_cores() { return std::min(12, __real_emscripten_num_logical_cores()); }
+
+// Threads of the C++ library start, run and end (web/core/check.mjs), many more in one call than the module has (threads.cpp): how many of 1000 did
+EMSCRIPTEN_KEEPALIVE int ov_threads() {
+    std::atomic<int> ran{0};
+    for (int round = 0; round < 100; ++round) {
+        std::vector<std::thread> all;
+        for (int k = 0; k < 5; ++k) all.emplace_back([&] { thread_local int mine = 1; ran += mine; });
+        std::vector<std::future<void>> more;
+        for (int k = 0; k < 5; ++k) more.push_back(std::async(std::launch::async, [&] { ++ran; }));
+        for (auto& t : all) t.join();
+    }
+    return ran;
+}
 
 // Opens the workspace file, made when it is not there
 EMSCRIPTEN_KEEPALIVE const char* ov_open(const char* file) {
@@ -154,9 +178,9 @@ EMSCRIPTEN_KEEPALIVE const char* ov_call(const char* name, const char* args) {
     return r.ok ? reply({{"ok", true}, {"value", r.value}}) : failed(r.error);
 }
 
-// The curves the page shows: [{run, traces: [{expression}]}]
-EMSCRIPTEN_KEEPALIVE const char* ov_plots(const char* now) {
-    plotsAre(QJsonDocument::fromJson(now).array());
+// What the page shows: {tabs: [title], plots: [{run, traces: [{expression}]}]}
+EMSCRIPTEN_KEEPALIVE const char* ov_window(const char* now) {
+    windowIs(QJsonDocument::fromJson(now).object());
     return reply({{"ok", true}, {"value", true}});
 }
 

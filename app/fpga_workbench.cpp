@@ -1,28 +1,37 @@
 #include "app/fpga_workbench.h"
+#include "cmd/board.h"
 #include "flow/vcd.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpressionValidator>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTableWidget>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -33,255 +42,71 @@ namespace app {
 
 namespace {
 
-constexpr std::array<const char*, 5> kAxiFsmNames = {"IDLE", "AW_ADDR", "W_DATA", "W_LAST", "B_RESP"};
-
-// 7-segment bitmask for hex 0..F: bit0=A(top),1=B(tr),2=C(br),3=D(bot),4=E(bl),5=F(tl),6=G(mid)
-constexpr uint8_t kSegMap[16] = {
-    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07,
-    0x7F, 0x6F, 0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71
-};
-
-void drawSevenSegDigit(QPainter& p, const QRectF& box, int hexVal) {
-    const uint8_t mask = kSegMap[hexVal & 0xF];
-    const double x = box.left(), y = box.top(), w = box.width(), h = box.height();
-    const double t = std::max(2.5, w * 0.14);
-    const std::array<QRectF, 7> segs = {{
-        {x + t, y, w - 2 * t, t},                         // A
-        {x + w - t, y + t, t, h * 0.5 - 1.5 * t},         // B
-        {x + w - t, y + h * 0.5 + 0.5 * t, t, h * 0.5 - 1.5 * t}, // C
-        {x + t, y + h - t, w - 2 * t, t},                 // D
-        {x, y + h * 0.5 + 0.5 * t, t, h * 0.5 - 1.5 * t}, // E
-        {x, y + t, t, h * 0.5 - 1.5 * t},                 // F
-        {x + t, y + h * 0.5 - 0.5 * t, w - 2 * t, t}      // G
-    }};
-    for (int s = 0; s < 7; ++s) {
-        const bool on = (mask >> s) & 1u;
-        p.fillRect(segs[static_cast<size_t>(s)], on ? QColor("#ff4d5a") : QColor("#2a1e24"));
-    }
-}
-
-class VirtualBoardCanvas : public QWidget {
-public:
-    explicit VirtualBoardCanvas(const FpgaBoardState& st, QWidget* parent = nullptr)
-        : QWidget(parent), st_(st) {
-        setMinimumSize(520, 260);
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF r = rect().adjusted(8, 8, -8, -8);
-
-        // PCB Green/Teal Arty S7-25 substrate
-        p.setBrush(QColor("#14362d"));
-        p.setPen(QPen(QColor("#387d68"), 2.0));
-        p.drawRoundedRect(r, 10, 10);
-
-        const double ox = r.left(), oy = r.top(), W = r.width(), H = r.height();
-
-        // Title silkscreen
-        p.setPen(QColor("#d9f2e6"));
-        QFont bf = font();
-        bf.setBold(true);
-        p.setFont(bf);
-        p.drawText(QRectF(ox + 14, oy + 8, W - 28, 20),
-                   QString("Virtual FPGA Board (Arty S7-25 / MMIO 0x4000_0000)  |  Cycle: %1  |  FSM: %2")
-                       .arg(st_.cycle).arg(kAxiFsmNames[static_cast<size_t>(st_.fsmState % 5)]));
-
-        // FPGA Silicon Package (Spartan-7 / OpenM1 SoC)
-        const QRectF chip(ox + 26, oy + 44, 118, 118);
-        p.fillRect(chip, QColor("#1b212b"));
-        p.setPen(QColor("#708299"));
-        p.drawRect(chip);
-        p.setPen(QColor("#b8d0eb"));
-        p.drawText(chip, Qt::AlignCenter, "XC7S25\nOpenM1 SoC\nRV32I + NPU\nGPU + Audio");
-
-        // 4-Digit 7-Segment Display
-        const QRectF segFrame(ox + 168, oy + 44, 162, 66);
-        p.fillRect(segFrame, QColor("#121216"));
-        p.setPen(QColor("#4b5563"));
-        p.drawRect(segFrame);
-        for (int d = 0; d < 4; ++d) {
-            const int nib = (st_.sevenSegHex >> ((3 - d) * 4)) & 0xF;
-            drawSevenSegDigit(p, QRectF(segFrame.left() + 10 + d * 38, segFrame.top() + 10, 26, 46), nib);
-        }
-
-        // 64x32 Virtual RGB OLED Framebuffer
-        const QRectF oledFrame(ox + 352, oy + 44, std::min(196.0, W - 370.0), 98);
-        p.fillRect(oledFrame, QColor("#090c12"));
-        p.setPen(QColor("#4cc9f0"));
-        p.drawRect(oledFrame);
-        const double pw = (oledFrame.width() - 8) / 64.0;
-        const double ph = (oledFrame.height() - 8) / 32.0;
-        for (int y = 0; y < 32; ++y) {
-            for (int x = 0; x < 64; ++x) {
-                const uint32_t rgb = st_.oledRgb[static_cast<size_t>(y * 64 + x)];
-                if (rgb == 0) continue;
-                p.fillRect(QRectF(oledFrame.left() + 4 + x * pw, oledFrame.top() + 4 + y * ph, pw + 0.4, ph + 0.4),
-                           QColor((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF));
-            }
-        }
-        p.setPen(QColor("#9fdcf5"));
-        p.drawText(QRectF(oledFrame.left(), oledFrame.bottom() + 2, oledFrame.width(), 16), Qt::AlignCenter, "Pmod OLED 64x32");
-
-        // 4 LEDs (LD3..LD0)
-        for (int i = 0; i < 4; ++i) {
-            const int bit = 3 - i;
-            const bool on = (st_.leds >> bit) & 1u;
-            const QPointF lc(ox + 188 + i * 38, oy + 144);
-            p.setBrush(on ? QColor("#39ff88") : QColor("#1e382b"));
-            p.setPen(QColor("#9ae6b4"));
-            p.drawEllipse(lc, 9, 9);
-            p.setPen(QColor("#d9f2e6"));
-            p.drawText(QRectF(lc.x() - 16, lc.y() + 12, 32, 16), Qt::AlignCenter, QString("LD%1").arg(bit));
-        }
-
-        // 4 Slide Switches (SW3..SW0) & 4 Pushbuttons (BTN3..BTN0)
-        for (int i = 0; i < 4; ++i) {
-            const int bit = 3 - i;
-            const bool swOn = (st_.switches >> bit) & 1u;
-            const QRectF swR(ox + 34 + i * 34, oy + H - 56, 20, 34);
-            p.fillRect(swR, QColor("#182026"));
-            p.setPen(QColor("#90a4ae"));
-            p.drawRect(swR);
-            p.fillRect(QRectF(swR.left() + 3, swOn ? swR.top() + 3 : swR.bottom() - 15, 14, 12),
-                       swOn ? QColor("#4cc9f0") : QColor("#64748b"));
-            p.drawText(QRectF(swR.left() - 6, swR.bottom() + 2, 32, 14), Qt::AlignCenter, QString("SW%1").arg(bit));
-
-            const bool btOn = (st_.buttons >> bit) & 1u;
-            const QRectF btR(ox + 200 + i * 40, oy + H - 50, 24, 24);
-            p.setBrush(btOn ? QColor("#f59e0b") : QColor("#374151"));
-            p.setPen(QColor("#cbd5e1"));
-            p.drawRoundedRect(btR, 5, 5);
-            p.drawText(QRectF(btR.left() - 6, btR.bottom() + 2, 36, 14), Qt::AlignCenter, QString("BTN%1").arg(bit));
-        }
-    }
-
-private:
-    const FpgaBoardState& st_;
-};
-
+// The states of a machine: the one it is in, and the way it took to it
 class FsmGlassBoxCanvas : public QWidget {
 public:
-    explicit FsmGlassBoxCanvas(const FpgaBoardState& st, QWidget* parent = nullptr)
-        : QWidget(parent), st_(st) {
+    explicit FsmGlassBoxCanvas(QWidget* parent = nullptr) : QWidget(parent) {
         setMinimumSize(460, 170);
+        setAccessibleName(QStringLiteral("The states of the design's state machine"));
+    }
+    void show(const QString& title, const QStringList& names, int now, int before) {
+        title_ = title, names_ = names, now_ = now, before_ = before;
+        setAccessibleDescription(title_);
+        update();
     }
 
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        const QPalette& t = palette();
         const QRectF r = rect().adjusted(6, 6, -6, -6);
-        p.fillRect(r, QColor("#101520"));
-        p.setPen(QColor("#2c374e"));
-        p.drawRoundedRect(r, 8, 8);
-
-        const bool liveVcd = !st_.vcdFsmTitle.isEmpty();
-        const QStringList labels = (liveVcd && st_.liveFsmNames.size() >= 2)
-                                       ? st_.liveFsmNames
-                                       : QStringList{"IDLE", "AW_ADDR", "W_DATA", "W_LAST", "B_RESP"};
-        const int nStates = std::clamp(static_cast<int>(labels.size()), 2, 6);
-        const int cur = std::abs(st_.fsmState) % nStates;
-        const double cy = r.center().y() + 8;
-        const double dx = (r.width() - 80) / double(nStates);
-        std::vector<QPointF> centers(static_cast<size_t>(nStates));
-        for (int i = 0; i < nStates; ++i)
-            centers[static_cast<size_t>(i)] = QPointF(r.left() + 40 + (i + 0.5) * dx, cy);
-
-        // Transition arrows
-        for (int i = 0; i + 1 < nStates; ++i) {
-            const bool activeEdge = (i == cur);
-            p.setPen(QPen(activeEdge ? QColor("#00e5ff") : QColor("#4d6285"), activeEdge ? 2.4 : 1.4));
-            p.drawLine(centers[static_cast<size_t>(i)] + QPointF(40, 0),
-                       centers[static_cast<size_t>(i + 1)] - QPointF(40, 0));
+        p.setPen(t.color(QPalette::Text));
+        p.drawText(QRectF(r.left() + 12, r.top() + 8, r.width() - 24, 18), title_);
+        if (names_.isEmpty()) return;
+        const double dx = (r.width() - 40) / double(names_.size()), cy = r.center().y() + 14, half = std::min(46.0, dx * 0.42);
+        const auto at = [&](int k) { return QPointF(r.left() + 20 + (k + 0.5) * dx, cy); };
+        if (before_ >= 0 && before_ != now_ && before_ < names_.size() && now_ < names_.size()) {
+            const QPointF a = at(before_) - QPointF(0, 22), b = at(now_) - QPointF(0, 22), top((a.x() + b.x()) / 2, cy - 62);
+            QPainterPath way(a);
+            way.quadTo(top, b);
+            p.setPen(QPen(t.color(QPalette::Highlight), 2));
+            p.drawPath(way);
+            const double turn = std::atan2(b.y() - top.y(), b.x() - top.x());
+            for (const double s : {-0.45, 0.45}) p.drawLine(b, b - QPointF(9 * std::cos(turn + s), 9 * std::sin(turn + s)));
         }
-        // Return arc last -> first
-        p.setPen(QPen(cur == nStates - 1 ? QColor("#00e5ff") : QColor("#4d6285"), cur == nStates - 1 ? 2.2 : 1.2, Qt::DashLine));
-        p.drawArc(QRectF(centers[0].x(), cy - 58, centers[static_cast<size_t>(nStates - 1)].x() - centers[0].x(), 54), 0, 180 * 16);
-
-        // State bubbles
-        for (int i = 0; i < nStates; ++i) {
-            const bool active = (i == cur);
-            p.setBrush(active ? QColor("#00b4d8") : QColor("#1c2638"));
-            p.setPen(QPen(active ? QColor("#ffffff") : QColor("#5d7599"), active ? 2.4 : 1.2));
-            p.drawEllipse(centers[static_cast<size_t>(i)], 40, 22);
-            p.setPen(active ? QColor("#0a1018") : QColor("#dce6f7"));
-            p.drawText(QRectF(centers[static_cast<size_t>(i)].x() - 38, centers[static_cast<size_t>(i)].y() - 10, 76, 20),
-                       Qt::AlignCenter, labels[i]);
+        for (int k = 0; k < names_.size(); ++k) {
+            const bool on = k == now_;
+            p.setBrush(on ? t.color(QPalette::Highlight) : t.color(QPalette::Base));
+            p.setPen(QPen(t.color(on ? QPalette::Highlight : QPalette::Mid), on ? 2.0 : 1.2));
+            p.drawEllipse(at(k), half, 22);
+            p.setPen(t.color(on ? QPalette::HighlightedText : QPalette::Text));
+            p.drawText(QRectF(at(k).x() - half, cy - 10, 2 * half, 20), Qt::AlignCenter, names_[k]);
         }
-        p.setPen(QColor("#dce6f7"));
-        const QString title = liveVcd ? QStringLiteral("Live RTL VCD FSM (%1)").arg(st_.vcdFsmTitle)
-                                      : QStringLiteral("Demo FSM (AXI4 Write Burst Master — load a .vcd to inspect your RTL)");
-        p.drawText(QRectF(r.left() + 12, r.top() + 8, r.width() - 24, 18),
-                   QString("%1  |  Active State: %2  |  Cycle %3").arg(title, labels[cur]).arg(st_.cycle));
     }
 
 private:
-    const FpgaBoardState& st_;
+    QString title_;
+    QStringList names_;
+    int now_ = 0, before_ = -1;
 };
+
+constexpr std::array<double, 4> kClocks = {1, 10, 1000, 1e9};  // edges a second; the last: as many as there is time for
 
 }  // namespace
 
-void stepVirtualFpgaBoard(FpgaBoardState& st, int cycles) {
-    for (int k = 0; k < std::max(1, cycles); ++k) {
-        ++st.cycle;
-        // Advance AXI4 FSM state
-        st.fsmState = (st.fsmState + 1) % 5;
-
-        if (st.demoProgram == 0) {
-            // Mode 0: MMIO Switch-to-LED + 7-Seg Counter (LEDs = (SW * 2) ^ BTN)
-            st.leds = static_cast<uint8_t>(((st.switches << 1) ^ st.buttons) & 0x0F);
-            st.sevenSegHex = static_cast<uint16_t>(((st.switches & 0xF) << 12) | (st.cycle & 0x0FFF));
-        } else if (st.demoProgram == 1) {
-            // Mode 1: AXI4 Burst Master FSM activity on LEDs & 7-Seg
-            st.leds = static_cast<uint8_t>((1u << (st.fsmState % 4)) & 0x0F);
-            st.sevenSegHex = static_cast<uint16_t>((0xA000u) | ((st.fsmState & 0xF) << 8) | (st.cycle & 0xFF));
-        } else {
-            // Mode 2: M1-Class NPU + Tiled GPU Rasterizer demo on 64x32 OLED
-            st.leds = static_cast<uint8_t>((st.cycle ^ st.switches) & 0x0F);
-            st.sevenSegHex = static_cast<uint16_t>(0x1A00u | (st.cycle & 0xFF));
-        }
-
-        // Render live animated triangle + systolic MAC heartbeat onto 64x32 OLED framebuffer
-        st.oledRgb.fill(0);
-        const int shift = static_cast<int>(st.cycle % 24);
-        const int x0 = 6 + shift, y0 = 4, x1 = 36 + shift, y1 = 10, x2 = 16 + shift, y2 = 28;
-        for (int y = 0; y < 32; ++y) {
-            for (int x = 0; x < 64; ++x) {
-                const int e01 = (x - x0) * (y1 - y0) - (y - y0) * (x1 - x0);
-                const int e12 = (x - x1) * (y2 - y1) - (y - y1) * (x2 - x1);
-                const int e20 = (x - x2) * (y0 - y2) - (y - y2) * (x0 - x2);
-                if ((e01 >= 0 && e12 >= 0 && e20 >= 0) || (e01 <= 0 && e12 <= 0 && e20 <= 0)) {
-                    const uint32_t col = st.demoProgram == 2 ? 0x33DDFFu : 0x52E5A0u;
-                    st.oledRgb[static_cast<size_t>(y * 64 + x)] = col;
-                }
-            }
-        }
-        // Append Glass-Box UART X-Ray trace line
-        if (st.cycle <= 4 || (st.cycle % 4) == 0) {
-            st.uartLog += QString("[cyc=%1] FSM=%2 SW=0x%3 LED=0x%4 7SEG=%5\n")
-                              .arg(st.cycle, 4, 10, QLatin1Char('0'))
-                              .arg(kAxiFsmNames[static_cast<size_t>(st.fsmState)])
-                              .arg(st.switches, 1, 16)
-                              .arg(st.leds, 1, 16)
-                              .arg(st.sevenSegHex, 4, 16, QLatin1Char('0')).toUpper();
-        }
-    }
-}
-
 std::vector<PipelineTraceRow> generateRv32iPipelineTrace(int maxCycles) {
-    // Textbook 5-stage RV32I Glass-Box trace illustrating EX->EX forwarding & Load-Use 1-cycle stall
+    // A textbook example: results handed straight on, and the one cycle an instruction waits for the load ahead of it
+    const char* lw = "LW x1, 0(x2)", *add = "ADD x3, x1, x4", *sub = "SUB x5, x3, x6", *sw = "SW x5, 4(x2)", *beq = "BEQ x5, x0, L1", *jal = "JAL x0, L0", *none = "(empty)";
     const std::vector<PipelineTraceRow> base = {
-        {1, "LW  x1, 0(x2)",  "—",            "—",            "—",            "—",            "Fetch load"},
-        {2, "ADD x3, x1, x4", "LW  x1, 0(x2)","—",            "—",            "—",            "Decode LW"},
-        {3, "SUB x5, x3, x6", "ADD x3, x1,x4","LW  x1, 0(x2)","—",            "—",            "Load-Use hazard detected on x1"},
-        {4, "SUB x5, x3, x6", "ADD x3, x1,x4","BUBBLE (NOP)", "LW  x1, 0(x2)","—",            "STALL 1 cycle (IF/ID frozen)"},
-        {5, "SW  x5, 4(x2)",  "SUB x5, x3,x6","ADD x3, x1,x4","BUBBLE (NOP)", "LW  x1, 0(x2)","MEM/WB->EX forward x1"},
-        {6, "BEQ x5, x0, L1", "SW  x5, 4(x2)","SUB x5, x3,x6","ADD x3, x1,x4","BUBBLE (NOP)","EX/MEM->EX forward x3"},
-        {7, "JAL x0, L0",     "BEQ x5, x0,L1","SW  x5, 4(x2)","SUB x5, x3,x6","ADD x3, x1,x4","EX/MEM->EX forward x5"},
-        {8, "NOP",            "JAL x0, L0",   "BEQ x5, x0,L1","SW  x5, 4(x2)","SUB x5, x3,x6","Branch resolved"}
+        {1, lw, "", "", "", "", "The load is fetched"},
+        {2, add, lw, "", "", "", "The next begins before the load has ended"},
+        {3, sub, add, lw, "", "", "ADD needs x1, which the load does not have yet"},
+        {4, sub, add, none, lw, "", "ADD and what is behind it wait one cycle"},
+        {5, sw, sub, add, none, lw, "x1 is handed on from the load to ADD"},
+        {6, beq, sw, sub, add, none, "x3 is handed on from ADD to SUB, with no wait"},
+        {7, jal, beq, sw, sub, add, "x5 is handed on from SUB to SW"},
+        {8, "NOP", jal, beq, sw, sub, "The branch is decided"}
     };
     const size_t n = std::min(base.size(), static_cast<size_t>(std::max(1, maxCycles)));
     return {base.begin(), base.begin() + static_cast<std::ptrdiff_t>(n)};
@@ -362,14 +187,14 @@ bool parseVcdForGlassBox(const QString& vcdPath, VcdGlassBoxTrace& out, QString*
                 auto it = vcd.changes.find(fsmSig->code);
                 if (it != vcd.changes.end()) stVal = bitToInt(flow::valueAt(it->second, t));
             }
-            out.fsmStates.push_back(stVal % 5);
+            out.fsmStates.push_back(stVal);
             uint8_t ledVal = 0;
             if (ledSig) {
                 auto it = vcd.changes.find(ledSig->code);
                 if (it != vcd.changes.end()) ledVal = static_cast<uint8_t>(bitToInt(flow::valueAt(it->second, t)) & 0x0F);
             }
             out.ledTrace.push_back(ledVal);
-            row << (fsmSig ? QStringLiteral("FSM=%1").arg(kAxiFsmNames[static_cast<size_t>(stVal % 5)])
+            row << (fsmSig ? QStringLiteral("State %1").arg(stVal)
                            : QStringLiteral("VCD sample #%1").arg(idx + 1));
             out.rows.push_back(row);
         }
@@ -460,86 +285,83 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     root->setContentsMargins(10, 10, 10, 10);
     root->setSpacing(8);
 
-    // Top control strip
+    examples_ = cmd::boardExamples();
     auto* bar = new QHBoxLayout;
+    const auto button = [&](const QString& text, const QString& tip) {
+        auto* b = new QPushButton(text, this);
+        b->setProperty("api", "ui_fpga_workbench");
+        b->setToolTip(tip);
+        return b;
+    };
     progBox_ = new QComboBox(this);
-    progBox_->addItems({"MMIO Switch -> LED & 7-Seg", "AXI4 Burst Master FSM", "M1 NPU + GPU Tile Rasterizer"});
-    auto* step1Btn = new QPushButton("Step 1 Cycle", this); step1Btn->setProperty("api", "ui_fpga_workbench");
-    auto* step16Btn = new QPushButton("Run 16 Cycles", this); step16Btn->setProperty("api", "ui_fpga_workbench");
-    auto* resetBtn = new QPushButton("Reset", this); resetBtn->setProperty("api", "ui_fpga_workbench");
-    auto* loadVcdBtn = new QPushButton("Load RTL VCD…", this); loadVcdBtn->setProperty("api", "ui_fpga_workbench");
+    for (const auto& e : examples_) progBox_->addItem(e.toObject()["title"].toString());
+    clockBox_ = new QComboBox(this);
+    clockBox_->addItems({"One edge a second", "Ten a second", "A thousand a second", "As fast as it goes"});
+    clockBox_->setCurrentIndex(1);
+    runBtn_ = button("Run", "Let the clock go on by itself, or stop it");
+    runBtn_->setCheckable(true);
+    auto* step1Btn = button("One Edge", "One edge of the clock");
+    auto* step8Btn = button("8 Edges", "Eight edges of the clock");
+    auto* resetBtn = button("Reset", "Begin again; the switches stay");
+    auto* loadVcdBtn = button("Load Recording…", "Show the states of a simulation's recording (.vcd) instead");
     connect(loadVcdBtn, &QPushButton::clicked, this, [this] {
-        const QString p = QFileDialog::getOpenFileName(this, "Open RTL Simulation VCD", {}, "VCD Waveforms (*.vcd)");
+        const QString p = QFileDialog::getOpenFileName(this, "Open a Simulation's Recording", {}, "VCD Waveforms (*.vcd)");
         if (!p.isEmpty()) loadVcdTrace(p);
     });
-    bar->addWidget(new QLabel("Firmware / RTL Mode:"));
-    bar->addWidget(progBox_);
-    bar->addWidget(step1Btn);
-    bar->addWidget(step16Btn);
-    bar->addWidget(resetBtn);
-    bar->addWidget(loadVcdBtn);
+    auto* design = new QLabel("&Design:", this);
+    design->setBuddy(progBox_);
+    auto* clock = new QLabel("&Clock:", this);
+    clock->setBuddy(clockBox_);
+    for (QWidget* w : std::initializer_list<QWidget*>{design, progBox_, clock, clockBox_, runBtn_, step1Btn, step8Btn, resetBtn, loadVcdBtn}) bar->addWidget(w);
     bar->addStretch(1);
     root->addLayout(bar);
 
-    auto* ioRow = new QHBoxLayout;
-    ioRow->addWidget(new QLabel("Switches:"));
-    for (int i = 3; i >= 0; --i) {
-        auto* c = new QCheckBox(QString("SW%1").arg(i), this);
-        c->setChecked((st_.switches >> i) & 1u);
-        swChecks_[static_cast<size_t>(i)] = c;
-        ioRow->addWidget(c);
-        connect(c, &QCheckBox::toggled, this, [this] {
-            uint8_t v = 0;
-            for (int b = 0; b < 4; ++b) if (swChecks_[static_cast<size_t>(b)]->isChecked()) v |= (1u << b);
-            st_.switches = v;
-            refreshUi();
-        });
-    }
-    ioRow->addSpacing(14);
-    ioRow->addWidget(new QLabel("Buttons:"));
-    for (int i = 3; i >= 0; --i) {
-        auto* c = new QCheckBox(QString("BTN%1").arg(i), this);
-        btnChecks_[static_cast<size_t>(i)] = c;
-        ioRow->addWidget(c);
-        connect(c, &QCheckBox::toggled, this, [this] {
-            uint8_t v = 0;
-            for (int b = 0; b < 4; ++b) if (btnChecks_[static_cast<size_t>(b)]->isChecked()) v |= (1u << b);
-            st_.buttons = v;
-            refreshUi();
-        });
-    }
-    ioRow->addStretch(1);
-    root->addLayout(ioRow);
-
     statusLabel_ = new QLabel(this);
+    statusLabel_->setWordWrap(true);
     root->addWidget(statusLabel_);
 
     tabs_ = new QTabWidget(this);
 
-    // Tab 0: Virtual FPGA Board + UART X-Ray Console
-    auto* boardTab = new QSplitter(Qt::Vertical, tabs_);
-    boardCanvas_ = new VirtualBoardCanvas(st_, boardTab);
+    // Tab 0: the board, a row for each port, its screen and what it sends
+    auto* scroll = new QScrollArea(tabs_);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto* boardTab = new QWidget(scroll);
+    auto* boardLay = new QVBoxLayout(boardTab);
+    aboutLabel_ = new QLabel(boardTab);
+    aboutLabel_->setWordWrap(true);
+    boardLay->addWidget(aboutLabel_);
+    screen_ = new QLabel(boardTab);
+    screen_->setAccessibleName(QStringLiteral("The board's screen"));
+    boardLay->addWidget(screen_);
+    ports_ = new QGridLayout;
+    ports_->setHorizontalSpacing(16);
+    boardLay->addLayout(ports_);
     uartBox_ = new QPlainTextEdit(boardTab);
     uartBox_->setReadOnly(true);
-    uartBox_->setPlaceholderText("Glass-Box UART X-Ray trace output...");
-    boardTab->addWidget(boardCanvas_);
-    boardTab->addWidget(uartBox_);
-    boardTab->setStretchFactor(0, 3);
-    boardTab->setStretchFactor(1, 1);
-    tabs_->addTab(boardTab, "Virtual FPGA Board && UART");
+    uartBox_->setAccessibleName(QStringLiteral("What the design sends"));
+    uartBox_->setMaximumHeight(140);
+    boardLay->addWidget(uartBox_);
+    auto* plain = new QLabel("These are the design's own gates, each worked out at every clock edge: what it does, not how fast.", boardTab);
+    plain->setWordWrap(true);
+    boardLay->addWidget(plain);
+    boardLay->addStretch(1);
+    scroll->setWidget(boardTab);
+    tabs_->addTab(scroll, "The Board");
 
     // Tab 1: Glass-Box FSM + 5-Stage Pipeline Trace
     auto* gbTab = new QSplitter(Qt::Vertical, tabs_);
-    fsmCanvas_ = new FsmGlassBoxCanvas(st_, gbTab);
+    fsmCanvas_ = new FsmGlassBoxCanvas(gbTab);
     pipeTable_ = new QTableWidget(0, 7, gbTab);
-    pipeTable_->setHorizontalHeaderLabels({"Cycle", "IF", "ID", "EX", "MEM", "WB", "Glass-Box Hazard / Forward"});
+    pipeTable_->setHorizontalHeaderLabels({"Cycle", "Fetch", "Decode", "Execute", "Memory", "Write Back", "What Happens"});
     pipeTable_->verticalHeader()->setVisible(false);
     for (int col = 0; col < 6; ++col)
         pipeTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
     pipeTable_->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    pipeTable_->setToolTip("A textbook example: a processor of five steps, and an instruction that needs what the one ahead of it is still loading. A recording loaded shows its own signals here instead.");
     gbTab->addWidget(fsmCanvas_);
     gbTab->addWidget(pipeTable_);
-    tabs_->addTab(gbTab, "Glass-Box FSM && Pipeline Trace");
+    tabs_->addTab(gbTab, "States && Pipeline");
 
     // Tab 2: Real FPGA Export (Arty S7-25 / Open-Source ECP5) & Verilator Co-Sim
     auto* expTab = new QWidget(tabs_);
@@ -570,11 +392,32 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
     expLay->addStretch(1);
     tabs_->addTab(expTab, "FPGA Target && Bitstream Export");
 
+    // Tab 3: what each register held after each of the last edges
+    registers_ = new QTableWidget(tabs_);
+    registers_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    registers_->setAccessibleName(QStringLiteral("What each register held after each of the last sixteen clock edges"));
+    tabs_->addTab(registers_, "Registers");
+
     root->addWidget(tabs_, 1);
 
-    connect(progBox_, &QComboBox::currentIndexChanged, this, [this](int idx) { setDemoProgram(idx); });
+    connect(progBox_, &QComboBox::activated, this, [this](int idx) { if (idx < examples_.size()) setDemoProgram(idx); });
+    timer_ = new QTimer(this);
+    timer_->setInterval(16);
+    connect(timer_, &QTimer::timeout, this, [this] {
+        QElapsedTimer spent;
+        spent.start();
+        owed_ = std::min(owed_ + kClocks[(size_t)clockBox_->currentIndex()] * 0.016, 1e7);
+        try {
+            for (; owed_ >= 1 && spent.elapsed() < 10; owed_ -= 1) board_.edge();
+        } catch (const std::exception& e) {
+            why_ = QString::fromUtf8(e.what());
+            setRunning(false);
+        }
+        refreshUi();
+    });
+    connect(runBtn_, &QPushButton::toggled, this, [this](bool on) { setRunning(on); });
     connect(step1Btn, &QPushButton::clicked, this, [this] { stepCycles(1); });
-    connect(step16Btn, &QPushButton::clicked, this, [this] { stepCycles(16); });
+    connect(step8Btn, &QPushButton::clicked, this, [this] { stepCycles(8); });
     connect(resetBtn, &QPushButton::clicked, this, [this] { resetBoard(); });
     connect(expBtn, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, "Select FPGA Export Directory");
@@ -600,7 +443,7 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
         runVerilatorCoSim(files, top, &log);
         exportStatus_->setText(log);
     });
-    connect(tabs_, &QTabWidget::currentChanged, this, [this](int) { emit stateChanged(); });
+    connect(tabs_, &QTabWidget::currentChanged, this, [this](int) { refreshUi(); });
 
     pipeRows_ = generateRv32iPipelineTrace(8);
     pipeTable_->setRowCount(static_cast<int>(pipeRows_.size()));
@@ -615,47 +458,137 @@ FpgaWorkbenchWidget::FpgaWorkbenchWidget(QWidget* parent) : QWidget(parent) {
         pipeTable_->setItem(static_cast<int>(i), 6, new QTableWidgetItem(r.hazardNote));
     }
 
-    stepCycles(1);
+    setDemoProgram(0);
 }
 
-void FpgaWorkbenchWidget::setSwitches(uint8_t sw4) {
-    st_.switches = sw4 & 0x0F;
-    for (int b = 0; b < 4; ++b) {
-        QSignalBlocker blk(swChecks_[static_cast<size_t>(b)]);
-        swChecks_[static_cast<size_t>(b)]->setChecked((st_.switches >> b) & 1u);
-    }
-    refreshUi();
-}
-
-void FpgaWorkbenchWidget::setButtons(uint8_t btn4) {
-    st_.buttons = btn4 & 0x0F;
-    for (int b = 0; b < 4; ++b) {
-        QSignalBlocker blk(btnChecks_[static_cast<size_t>(b)]);
-        btnChecks_[static_cast<size_t>(b)]->setChecked((st_.buttons >> b) & 1u);
-    }
+void FpgaWorkbenchWidget::put(const QString& input, uint64_t value) {
+    for (size_t k = 0; k < board_.inputs.size(); ++k)
+        if (board_.gates.ports[(size_t)board_.inputs[k]].name == input) board_.put((int)k, QString::number(value, 16));
     refreshUi();
 }
 
 void FpgaWorkbenchWidget::setDemoProgram(int idx) {
-    st_.demoProgram = std::clamp(idx, 0, 2);
-    if (progBox_->currentIndex() != st_.demoProgram) {
-        QSignalBlocker blk(progBox_);
-        progBox_->setCurrentIndex(st_.demoProgram);
+    if (examples_.isEmpty()) return;
+    idx = std::clamp(idx, 0, int(examples_.size()) - 1);
+    demo_ = idx;
+    progBox_->setCurrentIndex(idx);
+    const QJsonObject e = examples_[idx].toObject();
+    load(e["netlist"].toObject(), e["about"].toString());
+}
+
+void FpgaWorkbenchWidget::runDesign(const QString& name, const QJsonObject& gates) {
+    demo_ = -1;
+    while (progBox_->count() > examples_.size()) progBox_->removeItem(progBox_->count() - 1);
+    progBox_->addItem(name);
+    progBox_->setCurrentIndex(progBox_->count() - 1);
+    load(gates, QStringLiteral("%1, as its Verilog is now saved.").arg(name));
+}
+
+void FpgaWorkbenchWidget::load(const QJsonObject& gates, const QString& about) {
+    setRunning(false);
+    const auto had = board_.given;
+    const auto names = [&] { QStringList out; for (const int p : board_.inputs) out << board_.gates.ports[(size_t)p].name; return out; };
+    const QStringList were = names();
+    about_ = about, why_.clear(), vcdTitle_.clear(), vcdStates_.clear(), vcdLeds_ = -1;
+    try {
+        board_ = sim::Board(gates);
+        const QStringList now = names();
+        for (int k = 0; k < now.size(); ++k) if (const auto at = were.indexOf(now[k]); at >= 0) board_.put(k, had[(size_t)at]);  // (the examples' switches stay as they are set)
+    } catch (const std::exception& e) {
+        board_ = sim::Board();
+        why_ = QString::fromUtf8(e.what());
+    }
+    layOut();
+    refreshUi();
+}
+
+void FpgaWorkbenchWidget::layOut() {
+    live_.clear();
+    while (QLayoutItem* one = ports_->takeAt(0)) {
+        if (QWidget* w = one->widget()) w->hide(), w->deleteLater();
+        if (QLayout* l = one->layout()) while (QLayoutItem* x = l->takeAt(0)) { if (x->widget()) x->widget()->hide(), x->widget()->deleteLater(); delete x; }
+        delete one;
+    }
+    QWidget* on = aboutLabel_->parentWidget();
+    int row = 0;
+    const auto begin = [&](int port) {
+        ports_->addWidget(new QLabel(board_.gates.ports[(size_t)port].name, on), row, 0);
+        auto* hex = new QLabel(on);
+        hex->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        hex->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        ports_->addWidget(hex, row, 2);
+        live_.push_back([this, hex, port] { hex->setText(board_.gates.hex(board_.gates.ports[(size_t)port].bits)); });
+    };
+    for (size_t k = 0; k < board_.inputs.size(); ++k, ++row) {
+        const int port = board_.inputs[k];
+        const QString name = board_.gates.ports[(size_t)port].name;
+        const int bits = (int)board_.gates.ports[(size_t)port].bits.size();
+        begin(port);
+        if (bits > 16) {
+            auto* line = new QLineEdit(board_.given[k], on);
+            line->setAccessibleName(name + ", in hexadecimal");
+            line->setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9A-Fa-f]*"), line));
+            line->setProperty("api", "ui_fpga_workbench");
+            connect(line, &QLineEdit::editingFinished, this, [this, line, k] { board_.put((int)k, line->text()); refreshUi(); });
+            ports_->addWidget(line, row, 1);
+            continue;
+        }
+        auto* cell = new QHBoxLayout;
+        for (int b = bits - 1; b >= 0; --b) {
+            auto* box = new QCheckBox(bits > 1 ? QString::number(b) : QString(), on);
+            box->setAccessibleName(bits > 1 ? QString("%1[%2]").arg(name).arg(b) : name);
+            box->setProperty("api", "ui_fpga_workbench");
+            connect(box, &QCheckBox::toggled, this, [this, k, b](bool set) {
+                const uint64_t was = board_.given[k].toULongLong(nullptr, 16), bit = uint64_t(1) << b;
+                board_.put((int)k, QString::number(set ? was | bit : was & ~bit, 16));
+                refreshUi();
+            });
+            live_.push_back([this, box, k, b] {
+                const QSignalBlocker quiet(box);
+                box->setChecked(board_.given[k].toULongLong(nullptr, 16) >> b & 1);
+            });
+            cell->addWidget(box);
+        }
+        cell->addStretch(1);
+        ports_->addLayout(cell, row, 1);
+    }
+    for (const int port : board_.outputs) {
+        begin(port);
+        auto* lights = new QLabel(on);
+        lights->setTextFormat(Qt::RichText);
+        ports_->addWidget(lights, row++, 1);
+        live_.push_back([this, lights, port] {
+            const auto& bits = board_.gates.ports[(size_t)port].bits;
+            const uint64_t v = board_.gates.get(bits);
+            QString text;
+            for (int b = (int)std::min<size_t>(32, bits.size()) - 1; b >= 0; --b) text += v >> b & 1 ? "<span style='color:#2fb573; font-size:16pt'>●</span> " : "<span style='color:gray; font-size:16pt'>○</span> ";
+            lights->setText(text);
+        });
+    }
+    ports_->setColumnStretch(3, 1);
+}
+
+void FpgaWorkbenchWidget::setRunning(bool on) {
+    on = on && board_.clock >= 0 && why_.isEmpty();
+    const QSignalBlocker quiet(runBtn_);
+    runBtn_->setChecked(on);
+    runBtn_->setText(on ? "Stop" : "Run");
+    owed_ = on ? 1 : 0;
+    on ? timer_->start() : timer_->stop();
+}
+
+void FpgaWorkbenchWidget::stepCycles(int n) {
+    try {
+        for (int k = 0; k < n && board_.clock >= 0; ++k) board_.edge();
+    } catch (const std::exception& e) {
+        why_ = QString::fromUtf8(e.what());
     }
     refreshUi();
 }
 
-void FpgaWorkbenchWidget::stepCycles(int n) {
-    stepVirtualFpgaBoard(st_, n);
-    refreshUi();
-}
-
 void FpgaWorkbenchWidget::resetBoard() {
-    const uint8_t sw = st_.switches;
-    const int prog = st_.demoProgram;
-    st_ = FpgaBoardState{};
-    st_.switches = sw;
-    st_.demoProgram = prog;
+    if (why_.isEmpty()) board_.restart();
+    vcdTitle_.clear(), vcdLeds_ = -1;
     refreshUi();
 }
 
@@ -679,15 +612,15 @@ bool FpgaWorkbenchWidget::loadVcdTrace(const QString& vcdPath, QString* errorOut
         for (int c = 0; c < tr.rows[r].size() && c < tr.signalHeaders.size(); ++c)
             pipeTable_->setItem(static_cast<int>(r), c, new QTableWidgetItem(tr.rows[r][c]));
     }
-    st_.vcdFsmTitle = QFileInfo(vcdPath).fileName();
-    st_.liveFsmNames.clear();
-    int maxStateSeen = 3;
-    for (int s : tr.fsmStates) maxStateSeen = std::max(maxStateSeen, s);
-    const int nLive = std::clamp(maxStateSeen + 1, 2, 6);
-    for (int i = 0; i < nLive; ++i) st_.liveFsmNames << QString("S%1").arg(i);
-    if (!tr.fsmStates.empty()) st_.fsmState = tr.fsmStates.back();
-    if (!tr.ledTrace.empty()) st_.leds = tr.ledTrace.back();
-    st_.uartLog += QStringLiteral("[VCD] %1\n").arg(tr.summary);
+    setRunning(false);
+    vcdTitle_ = QFileInfo(vcdPath).fileName();
+    vcdStates_.clear();
+    int most = 1;
+    for (const int s : tr.fsmStates) most = std::max(most, s);
+    for (int k = 0; k <= std::min(most, 7); ++k) vcdStates_ << QString("S%1").arg(k);
+    vcdState_ = tr.fsmStates.empty() ? 0 : tr.fsmStates.back();
+    vcdLeds_ = tr.ledTrace.empty() ? -1 : tr.ledTrace.back();
+    log_ += tr.summary + "\n";
     refreshUi();
     return true;
 }
@@ -723,9 +656,9 @@ bool FpgaWorkbenchWidget::runVerilatorCoSim(const QStringList& svFiles, const QS
         return false;
     }
     setRtlProject(topModule, svFiles);
-    verilatorStatus_ = QStringLiteral("Verilator verified %1 (%2 RTL file(s), 0 warnings) — ready for board stepping & FPGA export.")
+    verilatorStatus_ = QStringLiteral("Verilator verified %1 (%2 RTL file(s), 0 warnings): ready for export to an FPGA.")
                            .arg(topModule).arg(svFiles.size());
-    st_.uartLog += QStringLiteral("[VERILATOR] %1\n").arg(verilatorStatus_);
+    log_ += verilatorStatus_ + "\n";
     if (logOut) *logOut = verilatorStatus_;
     refreshUi();
     return true;
@@ -737,27 +670,76 @@ bool FpgaWorkbenchWidget::exportBundle(const QString& outDir, const QString& top
 }
 
 void FpgaWorkbenchWidget::refreshUi() {
-    statusLabel_->setText(
-        QString("<b>Cycle:</b> %1  |  <b>SW:</b> 0x%2  |  <b>LED:</b> 0x%3  |  <b>7-Seg:</b> 0x%4  |  <b>FSM:</b> %5")
-            .arg(st_.cycle).arg(st_.switches, 1, 16).arg(st_.leds, 1, 16)
-            .arg(st_.sevenSegHex, 4, 16, QLatin1Char('0')).toUpper()
-            .arg(kAxiFsmNames[static_cast<size_t>(st_.fsmState % 5)]));
-    uartBox_->setPlainText(st_.uartLog);
-    boardCanvas_->update();
-    fsmCanvas_->update();
+    aboutLabel_->setText(about_);
+    statusLabel_->setText(!why_.isEmpty() ? "This design cannot run here: " + why_.toHtmlEscaped()
+                                          : QString("%1 clock edges. %2 gates, %3 flip-flops%4.").arg(QLocale(QLocale::English).toString((qulonglong)board_.edges)).arg(board_.gates.gates()).arg(board_.gates.flipFlops())
+                                                .arg(board_.gates.memories() ? QString(", %1 of the process's memories").arg(board_.gates.memories()) : QString()) +
+                                                (board_.clock < 0 ? " It has no input named for a clock: its outputs follow its inputs at once." : ""));
+    for (const auto& f : live_) f();
+    screen_->setVisible(board_.hasScreen);
+    if (board_.hasScreen) {
+        QImage im(64, 32, QImage::Format_RGB32);
+        for (int y = 0; y < 32; ++y) for (int x = 0; x < 64; ++x) im.setPixel(x, y, board_.screen[(size_t)(y * 64 + x)] ? 0x5ee0f5 : 0x101822);
+        screen_->setPixmap(QPixmap::fromImage(im.scaled(512, 256)));
+    }
+    const QString text = log_ + board_.said;
+    if (uartBox_->toPlainText() != text) uartBox_->setPlainText(text);
+    uartBox_->setVisible(!text.isEmpty());
+
+    // Its state machine: a register named for a state, where there is one
+    const auto& regs = board_.gates.registers;
+    const size_t shown = std::min<size_t>(40, regs.size());
+    const auto state = std::find_if(regs.begin(), regs.begin() + (ptrdiff_t)shown, [](const auto& r) { return r.name.contains("state", Qt::CaseInsensitive) && r.bits.size() <= 3; });
+    auto* states = static_cast<FsmGlassBoxCanvas*>(fsmCanvas_);
+    if (!vcdTitle_.isEmpty()) {
+        states->show("The states in " + vcdTitle_ + ", as it ends", vcdStates_, vcdState_, -1);
+    } else if (state == regs.begin() + (ptrdiff_t)shown) {
+        states->show("This design has no register named for a state.", {}, 0, -1);
+    } else {
+        QStringList names;
+        for (int k = 0; k < 1 << state->bits.size(); ++k) names << (demo_ == 1 ? QStringList{"IDLE", "ADDRESS", "DATA", "RESPONSE"}.value(k) : QString::number(k));
+        const size_t at = 1 + (size_t)(state - regs.begin());
+        const int now = (int)board_.past.back()[at];
+        int before = -1;
+        for (auto it = board_.past.rbegin(); it != board_.past.rend() && before < 0; ++it) if ((int)(*it)[at] != now) before = (int)(*it)[at];
+        states->show(QString("%1, after %2 clock edges; the line is the way it came").arg(state->name).arg(board_.edges), names, now, before);
+    }
+
+    if (tabs_->currentWidget() == registers_) {
+        registers_->setRowCount((int)shown);
+        registers_->setColumnCount((int)board_.past.size());
+        for (int x = 0; x < registers_->columnCount(); ++x) {
+            const auto& row = board_.past[(size_t)x];
+            registers_->setHorizontalHeaderItem(x, new QTableWidgetItem(QString::number(row[0])));
+            for (int y = 0; y < (int)shown; ++y) {
+                if (!x) registers_->setVerticalHeaderItem(y, new QTableWidgetItem(regs[(size_t)y].name));
+                auto* item = new QTableWidgetItem(QString::number(row[(size_t)y + 1], 16).toUpper());
+                if (x && board_.past[(size_t)x - 1][(size_t)y + 1] != row[(size_t)y + 1]) { QFont f = item->font(); f.setBold(true); item->setFont(f); }
+                registers_->setItem(y, x, item);
+            }
+        }
+        registers_->resizeColumnsToContents();
+    }
     emit stateChanged();
 }
 
 QJsonObject FpgaWorkbenchWidget::stateJson() const {
+    const auto of = [&](const char* name) { const int p = board_.gates.port(name); return p < 0 ? 0 : (int)board_.gates.get(board_.gates.ports[(size_t)p].bits); };
+    QJsonObject ports;
+    for (const auto& p : board_.gates.ports) ports[p.name] = board_.gates.hex(p.bits);
     return QJsonObject{
         {"tab", tabs_ ? tabs_->currentIndex() : 0},
-        {"cycle", static_cast<int>(st_.cycle)},
-        {"switches", static_cast<int>(st_.switches)},
-        {"buttons", static_cast<int>(st_.buttons)},
-        {"leds", static_cast<int>(st_.leds)},
-        {"sevenSegHex", static_cast<int>(st_.sevenSegHex)},
-        {"fsmState", kAxiFsmNames[static_cast<size_t>(st_.fsmState % 5)]},
-        {"demoProgram", st_.demoProgram},
+        {"cycle", (qint64)board_.edges},
+        {"running", timer_ && timer_->isActive()},
+        {"switches", of("sw")},
+        {"buttons", of("btn")},
+        {"leds", vcdLeds_ >= 0 ? vcdLeds_ : of("led")},
+        {"sevenSegHex", of("hex")},
+        {"ports", ports},
+        {"said", board_.said},
+        {"gates", (qint64)board_.gates.gates()},
+        {"why", why_},
+        {"demoProgram", demo_},
         {"pipelineRows", pipeTable_ ? pipeTable_->rowCount() : static_cast<int>(pipeRows_.size())},
         {"vcdSource", vcdSource_},
         {"topModule", activeTopModule_},

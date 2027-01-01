@@ -209,7 +209,7 @@ struct Logic {
             else if (name == "0") v = false;
             else {
                 const auto it = of.find(name);
-                if (it == of.end()) throw std::invalid_argument("pin '" + name + "' is unconnected or missing while evaluating Liberty expression '" + t + "'");
+                if (it == of.end()) throw std::out_of_range("pin '" + name + "' is unconnected or missing while evaluating Liberty expression '" + t + "'");
                 v = it->second;
             }
         }

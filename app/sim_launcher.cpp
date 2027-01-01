@@ -196,7 +196,6 @@ SimLauncherWidget::SimLauncherWidget(const QString& configPath, QWidget* parent)
             return;
         }
         persist();
-        status_->setText(QStringLiteral("Ready to run: %1").arg(cfg.buildCommandPreview()));
         emit simulateRequested(cfg);
     });
     connect(wavesBtn, &QPushButton::clicked, this, [this] { emit openWavesRequested(listingEdit_->text().trimmed()); });
@@ -246,6 +245,8 @@ bool SimLauncherWidget::restore(QString* error) {
 void SimLauncherWidget::updatePreview() {
     preview_->setText(QStringLiteral("Command: %1").arg(config().buildCommandPreview()));
 }
+
+void SimLauncherWidget::say(const QString& what) { status_->setText(what); }
 
 QJsonObject SimLauncherWidget::stateJson() const {
     const SimLauncherConfig c = config();

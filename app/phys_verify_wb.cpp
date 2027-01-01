@@ -72,7 +72,7 @@ void PhysVerifyWorkbench::setChecks(const QList<PhysVerifyCheck>& checks) {
         table_->setItem(i, 2, new QTableWidgetItem(QString::number(c.count)));
         table_->setItem(i, 3, new QTableWidgetItem(c.reportPath));
     }
-    summary_->setText(allClean() ? QStringLiteral("All physical sign-off checks clean") : QStringLiteral("Sign-off incomplete or violations present"));
+    summary_->setText(allClean() ? QStringLiteral("All %1 checks are clean").arg(checks_.size()) : QStringLiteral("Not clean: a check has not run, or found something"));
 }
 
 bool PhysVerifyWorkbench::allClean() const {

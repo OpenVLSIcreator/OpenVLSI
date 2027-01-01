@@ -1088,7 +1088,9 @@ double siNumber(const std::string& text) {
     const double v = std::strtod(b, &end);
     if (end == b || text.empty() || std::isspace((unsigned char)text[0])) fail("'" + text + "' is not a number");
     std::string suffix(end);
+    const bool capital = !suffix.empty() && suffix[0] == 'M';
     for (auto& c : suffix) c = (char)std::tolower((unsigned char)c);
+    if (capital && suffix.rfind("meg", 0) != 0 && suffix.rfind("mil", 0) != 0) suffix.insert(0, "meg");  // mega, as si() writes it
     if (!std::all_of(suffix.begin(), suffix.end(), [](unsigned char c) { return std::isalpha(c); })) fail("'" + text + "' is not a number");
     // SPICE: a scale letter (meg and mil before m), then any unit letters, ignored
     static const std::vector<std::pair<std::string, double>> scale = {{"meg", 1e6}, {"mil", 25.4e-6}, {"t", 1e12}, {"g", 1e9}, {"k", 1e3},
@@ -1097,6 +1099,33 @@ double siNumber(const std::string& text) {
         if (suffix.rfind(s, 0) == 0) return v * m;
     return v;
 }
+
+namespace {
+std::string withM(const std::string& text, const char* now) {  // each number's capital M, where it is a scale on its own
+    std::string out;
+    for (size_t i = 0; i < text.size();) {
+        const auto digit = [&](size_t k) { return k < text.size() && std::isdigit((unsigned char)text[k]); };
+        if (text[i] == '"') {  // a file's name
+            const size_t end = text.find('"', i + 1), to = end == std::string::npos ? text.size() : end + 1;
+            out += text.substr(i, to - i), i = to;
+            continue;
+        }
+        const bool inName = i > 0 && (std::isalnum((unsigned char)text[i - 1]) || text[i - 1] == '_');
+        if (inName || !(digit(i) || (text[i] == '.' && digit(i + 1)))) { out += text[i++]; continue; }
+        const size_t from = i;
+        while (digit(i) || (i < text.size() && text[i] == '.')) ++i;
+        if (i < text.size() && (text[i] == 'e' || text[i] == 'E') && (digit(i + 1) || ((i + 1 < text.size() && (text[i + 1] == '+' || text[i + 1] == '-')) && digit(i + 2)))) for (i += 2; digit(i);) ++i;
+        out += text.substr(from, i - from);
+        if (i >= text.size() || text[i] != 'M') continue;
+        std::string next = text.substr(i + 1, 2);
+        for (auto& c : next) c = (char)std::tolower((unsigned char)c);
+        if (next != "eg" && next != "il") out += now, ++i;
+    }
+    return out;
+}
+}  // namespace
+std::string toSpice(const std::string& typed) { return withM(typed, "Meg"); }
+std::string fromSpice(const std::string& netlisted) { return withM(netlisted, "m"); }
 
 Wave evaluate(const std::string& expression, const Lookup& lookup, std::vector<std::string>* steps) {
     return Parser(expression, lookup, steps).parse();

@@ -4,12 +4,14 @@
 #include "cmd/device_form.h"
 #include "cmd/devices.h"
 #include "kit/kit.h"
+#include "flow/memory.h"
 #include "flow/rtl_flow.h"
 #include "layout/gds.h"
 #include "layout/pcell.h"
 #include "layout/tech.h"
 #include "oadb/oadb.h"
 #include "sch/schematic.h"
+#include "sim/calc.h"
 #include "sim/netlist.h"
 #include "sim/parts.h"
 #include "sim/veriloga.h"
@@ -607,7 +609,11 @@ std::set<std::string> writeSimNetlist(oadb::Workspace& ws, const layout::Tech& t
         bool good = true;
         for (const auto& w : c.lines) {
             const char e = (char)std::toupper((unsigned char)w[0][0]);
-            if (e == 'M') good = good && w.size() >= 6;
+            if (e == 'M') {
+                good = good && w.size() >= 6;
+                // Pads are placed and compared by their pins: one with a transistor this workspace has no device for (a kit's 3.3 V ones) comes without a netlist
+                if (good && set.blackBox) try { transistor(w, c.name); } catch (const std::exception&) { good = false; }
+            }
             else if (e == 'D') good = good && w.size() >= 4 && in(set.leavesOut, w[3]);
             else if (e == 'R') good = good && w.size() == 4 && w[3] == "0";  // a wire by two names
             else if (e == 'X') {
@@ -837,7 +843,7 @@ QJsonObject importNetlist(Context& c, oadb::Library& into, const fs::path& file,
             for (const auto& [k, v] : given) {
                 const auto known = e.master->params.find(k == "nf" || k == "fingers" ? "ng" : k);
                 if (known == e.master->params.end()) ++leftOut[k];
-                else e.params[known->second] = v;
+                else e.params[known->second] = sim::fromSpice(v);
             }
             made[cell.name].push_back(std::move(e));
         }
@@ -925,8 +931,85 @@ void addPdkCommands(Registry& r) {
                for (const auto& v : a["cells"].toArray()) only.insert(v.toString().toStdString());
                return QJsonValue(importNetlist(c, c.workspace.library(a["library"].toString().toStdString()), file, only));
            }});
+    r.add({"flow_make_chip", "Makes a whole chip of a design the flow built, with nothing drawn by hand: the design as a block (flow_make_macro), a schematic with a pad for each of its ports "
+                             "and for the supplies (schematic_pads_add), a pad ring on the least die that holds them, the block in it, every wire, the seal ring, the fill its foundry wants, and "
+                             "then LVS and DRC of the whole. For a process whose kit has pads (chip.pads); its IO cells are brought in the first time. Each step can be done alone by its own command, "
+                             "and what this made changed afterwards. Returns the chip's library and cell, its die, pads and wires, and what the checks say: rules, each with its count.",
+           object({{"run", param("string", "an implementation run that is done: <design>/run.N")}},
+                  {{"library", param("string", "the library to put it in, made if need be (default: the design's name)")}, {"cell", param("string", "the chip's name (default: <design>_chip)")},
+                   {"kinds", param("object", "a port's pad where its direction does not say it, as in schematic_pads_add")},
+                   {"fill", param("boolean", "fill it, which takes a minute for a millimetre (default true). Without, its density is not checked")},
+                   {"check", param("boolean", "LVS and DRC (default true)")}}),
+           [&r](Context& c, const QJsonObject& a) {
+               const auto call = [&](const char* name, const QJsonObject& args) {
+                   const Result made = r.call(c, name, args);
+                   if (!made.ok) throw std::runtime_error(std::string(name) + ": " + made.error.toStdString());
+                   return made.value.toObject();
+               };
+               const auto has = [&](const std::string& library) { const auto all = c.workspace.libraries(); return std::find(all.begin(), all.end(), library) != all.end(); };
+               const QString run = a["run"].toString(), design = run.section('/', 0, 0), platform = call("flow_status", {{"run", run}})["platform"].toString();
+               const QString library = a.contains("library") ? a["library"].toString() : design, cell = a.contains("cell") ? a["cell"].toString() : design + "_chip";
+               if (cell == design) throw std::invalid_argument("the chip needs a name of its own: the block in it is " + design.toStdString());
+               if (has(library.toStdString())) {
+                   const auto cells = c.workspace.library(library.toStdString()).cells();
+                   if (std::find(cells.begin(), cells.end(), cell.toStdString()) != cells.end()) throw std::invalid_argument("there is a cell " + (library + "/" + cell).toStdString() + " already");
+               }
+               const flow::Platform* pdk = flow::findPlatform(platform.toStdString());
+               const auto pads = pdk ? std::find_if(pdk->cells.begin(), pdk->cells.end(), [](const flow::CellSet& x) { return x.name == "io"; }) : std::vector<flow::CellSet>::const_iterator();
+               if (!pdk || pads == pdk->cells.end()) throw std::invalid_argument("the kit of " + platform.toStdString() + " has no pads (its cells named io)");
+               const layout::Tech* tech = layout::findTech(pdk->tech);
+               const auto known = c.workspace.libraries();
+               const bool devices = tech && std::any_of(tech->devices.begin(), tech->devices.end(), [&](const auto& d) {
+                   return std::any_of(known.begin(), known.end(), [&](const auto& n) { const auto cells = c.workspace.library(n).cells(); return std::binary_search(cells.begin(), cells.end(), d.name); });
+               });
+               if (!devices) call("kit_install", {{"kit", platform}});
+               call("flow_make_macro", {{"run", run}, {"library", library}, {"cell", design}});
+               if (!has(pads->library)) call("pdk_install_cells", {{"set", "io"}, {"kit", platform}});
+               // Its schematic: the block with a pin of the chip's on each of its terminals, which the pads then take
+               const QJsonObject chip{{"library", library}, {"cell", cell}};
+               const auto with = [&](QJsonObject more) { for (auto it = chip.begin(); it != chip.end(); ++it) more[it.key()] = it.value(); return more; };
+               call("cell_create", chip);
+               call("view_create", with({{"view", "schematic"}, {"type", "schematic"}}));
+               call("instance_add", with({{"view", "schematic"}, {"master_library", library}, {"master_cell", design}, {"name", "U1"}, {"x", 0}, {"y", 0}}));
+               for (const auto& p : c.workspace.library(library.toStdString()).pins(design.toStdString(), "symbol")) {
+                   const QJsonObject at = with({{"view", "schematic"}, {"x", p.at.x}, {"y", p.at.y}});
+                   const QString name = q(p.name);
+                   QJsonObject args = at;
+                   const bool supply = p.direction == "inputOutput" && (name.compare("VDD", Qt::CaseInsensitive) == 0 || name.compare("VSS", Qt::CaseInsensitive) == 0);
+                   args["name"] = supply ? name.toLower() : name;
+                   if (!supply) args["direction"] = q(p.direction);
+                   call(supply ? "label_add" : "pin_add", args);
+               }
+               QJsonObject kinds = chip;
+               if (a.contains("kinds")) kinds["kinds"] = a["kinds"];
+               const int padCount = (int)call("schematic_pads_add", kinds)["pads"].toArray().size();
+               // Its layout
+               call("view_create", with({{"view", "layout"}, {"type", "layout"}}));
+               const QJsonObject plan = call("layout_pads_plan", chip);
+               QJsonObject ring = with({{"die", plan["die"]}});
+               for (const char* side : {"north", "south", "east", "west"}) if (plan.contains(side)) ring[side] = plan[side];
+               call("layout_pad_ring", ring);
+               call("layout_place_blocks", chip);
+               const QJsonObject wires = call("layout_route_chip", chip);
+               QJsonObject out{{"library", library}, {"cell", cell}, {"die_um", plan["die"]}, {"pads", padCount}, {"wires", (int)wires["routed"].toArray().size()}, {"unwired", wires["failed"]}};
+               const bool check = a["check"].toBool(true), fill = a["fill"].toBool(true);
+               call("layout_seal_ring", chip);
+               if (fill) call("layout_fill", chip);
+               if (check) {  // of the finished drawing: a check of an earlier one counts for nothing when it is handed in
+                   const QJsonObject lvs = call("verify_lvs", chip);
+                   out["matched"] = lvs["matched"], out["lvs"] = lvs["run"];
+                   const QJsonObject drc = call("verify_drc", with({{"recommended", false}, {"density", fill}}));
+                   out["violations"] = drc["violations"], out["drc"] = drc["run"];
+                   QJsonArray rules;
+                   if (!drc["clean"].toBool())
+                       for (const auto& x : call("verify_markers", {{"run", drc["run"]}})["rules"].toArray())
+                           rules.append(QJsonObject{{"rule", x.toObject()["rule"]}, {"count", x.toObject()["count"]}, {"description", x.toObject()["description"]}});
+                   out["rules"] = rules;
+               }
+               return QJsonValue(out);
+           }});
     r.add({"flow_make_macro", "Makes a design the flow built into a cell to place by hand (a hard macro): its layout from the run's final GDS, placing the "
-                              "process's standard cells (brought in by pdk_install_cells the first time) rather than copies, its own via and fill cells named <cell>__<name>; a "
+                              "process's standard cells and memories (brought in by pdk_install_cells the first time) rather than copies, its own via and fill cells named <cell>__<name>; a "
                               "symbol from its Verilog ports; its CDL as LVS's reference; a netlist on the standard cells' for simulation. Returns the "
                               "library and cell, its pins and how many standard cells it places.",
            object({{"run", param("string", "an implementation run: <design>/run.N")}},
@@ -954,6 +1037,15 @@ void addPdkCommands(Registry& r) {
                    const Result got = r.call(c, "pdk_install_cells", {{"set", QString::fromStdString(set->name)}, {"kit", rec["platform"]}});
                    if (!got.ok) throw std::invalid_argument("the block places the standard cells of " + cells + ", which could not be brought in: " + got.error.toStdString());
                }
+               // and its memories, where it has any: placed as the process's own cells, they are compared by their pins and not bit by bit
+               const fs::path routed = dir / "results" / platform / design / "base" / "6_final.v";
+               if (fs::exists(routed) && !flow::memoriesIn(flow::memories(*pdk, acutesim::compute::orchestration::RtlFlowTools::detect().flowDir), {routed.string()}).memories.empty())
+                   for (const auto& s : pdk->cells) {
+                       const auto all = c.workspace.libraries();
+                       if (!s.blackBox || s.name == "io" || std::find(all.begin(), all.end(), s.library) != all.end()) continue;
+                       const Result got = r.call(c, "pdk_install_cells", {{"set", QString::fromStdString(s.name)}, {"kit", rec["platform"]}});
+                       if (!got.ok) throw std::invalid_argument("the block has memories of " + s.library + ", which could not be brought in: " + got.error.toStdString());
+                   }
                const auto known = c.workspace.libraries();
                const fs::path results = dir / "results" / platform / design / "base";
                const fs::path gds = results / "6_final.gds", cdlFile = results / "6_lvs.cdl", verilog = results / "6_final.v";
@@ -1065,7 +1157,15 @@ void addPdkCommands(Registry& r) {
                    l.setCellProp(cell, "instNamePrefix", propText(QString("X")));
                    l.setCellProp(cell, "macro", propText(QJsonObject{{"run", a["run"]}, {"design", q(design)}, {"top", q(top)}}));
                    // Its Verilog for a test of a chip that places it (netlist_verilog): the routed netlist and the models of the cells it places
-                   QJsonArray verilogFiles{q(verilog.string())};
+                   // (under the cell's name, where its top module has another)
+                   fs::path netlist = verilog;
+                   if (cell != top) {
+                       std::ifstream routed(verilog, std::ios::binary);
+                       const std::string text((std::istreambuf_iterator<char>(routed)), std::istreambuf_iterator<char>());
+                       netlist = work / (library + "_" + cell + "_routed.v");
+                       std::ofstream(netlist, std::ios::binary) << std::regex_replace(text, std::regex("\\bmodule\\s+" + top + "\\b"), "module " + cell, std::regex_constants::format_first_only);
+                   }
+                   QJsonArray verilogFiles{q(netlist.string())};
                    std::set<std::string> usedLibs;
                    for (const auto& gc : g.cells)
                        for (const auto& i : gc.instances)

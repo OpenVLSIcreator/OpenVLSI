@@ -1,7 +1,7 @@
 #pragma once
 // Interactive 2.5D / 3D Layout Stackup, Cross-Section MoM E-Field/Parasitics,
 // 2.5D/3D Packaging (Interposer/HBM/TSV), and Gmsh+Palace Full-Wave EM Bridge.
-#include "layout/field.h"
+#include "layout/blocks.h"
 #include "layout/tech.h"
 #include "oadb/oadb.h"
 
@@ -23,40 +23,12 @@ class QTabWidget;
 
 namespace app {
 
-struct Box3D {
-    QString label;
-    QString layerName;
-    int metalIndex = 0;       // -1 = substrate/poly/via, 0..N = metal level
-    bool isVia = false;
-    double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;  // um
-    double z0 = 0.0, z1 = 0.0;                      // um
-    double sheetOhm = 0.08;
-    QColor color;
-};
+using layout::Box3D;
+using layout::CutSliceResult;
+using layout::buildPreset3DLayout;
+using layout::extrudeCellView3D;
+using layout::sliceAndSolveCrossSection;
 
-struct CutSliceResult {
-    double cutCoordUm = 0.0;
-    bool cutAlongX = true;   // true: Y = cutCoordUm (X-Z section); false: X = cutCoordUm (Y-Z section)
-    std::vector<layout::Bar> bars;
-    std::vector<QString> barLabels;
-    std::vector<double> barSheetOhm;
-    std::vector<QColor> barColors;
-    layout::CrossSectionField field;
-    QString error;
-};
-
-// Pure geometry / extraction / EM export helpers (unit-testable without GUI interaction)
-std::vector<Box3D> buildPreset3DLayout(int presetIndex);
-std::vector<Box3D> extrudeCellView3D(oadb::Workspace& ws,
-                                     const std::string& lib,
-                                     const std::string& cell,
-                                     const std::string& view,
-                                     const layout::Tech* tech = nullptr);
-CutSliceResult sliceAndSolveCrossSection(const std::vector<Box3D>& boxes,
-                                         double cutFrac01,
-                                         bool cutAlongX,
-                                         double epsR,
-                                         int excitedBar = 0);
 bool exportLayout3DEmBundle(const std::vector<Box3D>& boxes,
                             const QString& geoPath,
                             const QString& palaceJsonPath,

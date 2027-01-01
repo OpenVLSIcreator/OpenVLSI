@@ -14,6 +14,13 @@ export function el(tag, props = {}, ...children) {
   return e;
 }
 
+export function svg(tag, props = {}, ...children) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(props)) if (v !== undefined) e.setAttribute(k, v);
+  e.append(...children.flat().filter((c) => c instanceof Node));
+  return e;
+}
+
 // What an element shows, put in place only when it differs: a click that begins on a button has to end on the same one
 export function renew(box, ...now) {
   const next = box.cloneNode(false);

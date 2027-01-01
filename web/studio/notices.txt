@@ -34,7 +34,7 @@ Yosys 0.70 with ABC, and OpenROAD, programs of their own beside the engine (engi
     ABC: copyright The Regents of the University of California. https://github.com/berkeley-abc/abc
     OpenROAD and OpenSTA: BSD 3-Clause and GNU General Public License 3 (OpenSTA). https://github.com/The-OpenROAD-Project/OpenROAD
     In them: Tcl 8.6.16 (Tcl license), CUDD 3.0.0 (BSD), yaml-cpp 0.8.0 (MIT), LEMON 1.3.1 (Boost Software License), Boost 1.89 (Boost Software License), Eigen
-    (MPL 2.0), spdlog and fmt (MIT). Its flow's scripts and platform files are those of OpenROAD-flow-scripts (BSD 3-Clause), and the processes' cells under
+    (MPL 2.0), spdlog and fmt (MIT), mimalloc (MIT, copyright Microsoft Corporation, Daan Leijen). Its flow's scripts and platform files are those of OpenROAD-flow-scripts (BSD 3-Clause), and the processes' cells under
     their own licenses (Apache 2.0). What differs from their sources, and how each is built: web/openroad in OpenVLSI's source.
 
 Yosys, as built by YoWASP, fetched from cdn.jsdelivr.net when Verilog is first synthesized
@@ -45,3 +45,7 @@ nextpnr, Project IceStorm and Project Trellis, as built by YoWASP, fetched from 
     https://github.com/YosysHQ/prjtrellis
 
 The processes' models and the transistor models compiled into the engine: /engine/models-notices.txt
+
+The example "A RISC-V computer"
+    The processor is riscv32i from OpenROAD-flow-scripts, made for a course at Oregon State University: Apache License 2.0, whose text comes with it.
+    The program, the memory and the test around it are OpenVLSI's.

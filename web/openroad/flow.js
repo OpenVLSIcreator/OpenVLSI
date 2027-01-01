@@ -3,7 +3,10 @@
 /* exported toolOn, makeOn */
 
 // One program that Tcl scripts drive (OpenROAD, Yosys). Gives run(args, dir, env), which returns {code, said}
-function toolOn(fs, name, { create, module }, stopped = () => false) {
+// Ends the program that called into JavaScript: a trap, as an error thrown here would be caught by the program's own catch (...), which goes on
+const halt = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 5, 1, 1, 116, 0, 0, 10, 5, 1, 3, 0, 0, 11]))).exports.t;
+// hands: workers that wait to be a program's threads (thread.js), which take() gives one of
+function toolOn(fs, name, { create, module, hands }, stopped = () => false) {
   // What the flow's scripts ask of the system, by name
   const asked = {
     cp([from, to]) { fs.writeFile(to, fs.readFile(from)); return ''; },
@@ -23,10 +26,14 @@ function toolOn(fs, name, { create, module }, stopped = () => false) {
     },
   };
   return (args, dir, env = {}) => {
-    const said = [], out = (c) => { if (c !== null) said.push(c & 255); }, text = () => new TextDecoder().decode(new Uint8Array(said));
+    const said = [], out = (c) => { if (c !== null) said.push(c & 255);}, text = () => new TextDecoder().decode(new Uint8Array(said));
     const m = {
       thisProgram: name, stdout: out, stderr: out, stopped, preRun: [(x) => Object.assign(x.ENV, env)],
-      instantiateWasm(imports, done) { const i = new WebAssembly.Instance(module, imports); done(i, module); return i.exports; },
+      instantiateWasm(imports, done) {
+        // Stop ends a tool at the next thing it asks of the system: to read, to write, the time
+        for (const from of Object.values(imports)) for (const [k, f] of Object.entries(from)) if (typeof f === 'function') from[k] = (...x) => { const r = f(...x); if (stopped()) halt(); return r; };
+        const i = new WebAssembly.Instance(module, imports); done(i, module); return i.exports;
+      },
       exec(words) {
         while (words[0]?.startsWith('-')) words.shift();
         if (/(^|\/)python3?$/.test(words[0])) words.shift();
@@ -35,10 +42,14 @@ function toolOn(fs, name, { create, module }, stopped = () => false) {
         try { return { code: 0, said: f(words.slice(1), words[0]) }; } catch (e) { return { code: 1, said: String(e.message ?? e) }; }
       },
     };
+    const at = args.indexOf('-threads') + 1, many = hands && args.some((a) => a.endsWith('/detail_route.tcl')) ? hands.size() + 1 : 1, real = globalThis.Worker;
+    if (at) args = args.with(at, String(many));
+    if (hands?.take) globalThis.Worker = function () { return hands.take(); };
     create(m);
-    for (const d of fs.readdir('/')) if (!['.', '..', 'dev', 'proc', 'home', 'tmp', 'share'].includes(d) && fs.isDir(fs.stat(`/${d}`).mode)) { m.FS.mkdirTree(`/${d}`); m.FS.mount(m.PROXYFS, { root: `/${d}`, fs }, `/${d}`); }
+    // (Yosys keeps a /tmp of its own: ABC inside it sends its output to a file there by dup2, which a mounted folder does not do)
+    for (const d of fs.readdir('/')) if (!['.', '..', 'dev', 'proc', 'home', 'share', name === 'yosys' && 'tmp'].includes(d) && fs.isDir(fs.stat(`/${d}`).mode)) { m.FS.mkdirTree(`/${d}`); m.FS.mount(m.PROXYFS, { root: `/${d}`, fs }, `/${d}`); }
     m.FS.chdir(dir || '/tmp');
-    try { return { code: m.callMain(args) ?? 0, said: text() }; } catch (e) { return { code: 134, said: `${text()}${name}: ${e?.stack ?? e}\n` }; }
+    try { return { code: m.callMain(args) ?? 0, said: text() }; } catch (e) { return { code: 134, said: `${text()}${name}: ${stopped() ? 'stopped' : e?.stack ?? e}\n` }; } finally { if (hands?.take) { globalThis.Worker = real; hands.done(); } }
   };
 }
 
@@ -136,9 +147,11 @@ function makeOn(fs, tools, tell = () => {}) {
         again = true;
         const step = { '6_final.def': '6_report', '6_final.gds': '6_1_merge' }[makes] ?? makes.replace(/\.\w+$/, ''), from = performance.now();
         said += `${env.SCRIPTS_DIR}/flow.sh ${step} ${script}\n`; tell(step);
+        let what = `${env.SCRIPTS_DIR}/${script}.tcl`;
+        if (script === 'macro_place') { what = `${env.OBJECTS_DIR}/macro_place.tcl`; fs.writeFile(what, `source /tools/macros.tcl\nsource ${env.SCRIPTS_DIR}/macro_place.tcl\n`); }  // (macros.tcl: in the place of a macro placer)
         const r = tool === 'klayout' ? merge(fs, tools, env, flow)
           : tool === 'yosys' ? tools.yosys([...env.YOSYS_FLAGS.split(/\s+/), '-c', script ? `${env.SCRIPTS_DIR}/${script}.tcl` : env.SYNTH_SCRIPT], flow, env)
-            : tools.openroad(['-exit', ...env.OPENROAD_ARGS.split(/\s+/), '-no_splash', `${env.SCRIPTS_DIR}/${script}.tcl`, '-metrics', `${logs}/${step}.json`], flow, env);
+            : tools.openroad(['-exit', ...env.OPENROAD_ARGS.split(/\s+/), '-no_splash', what, '-metrics', `${logs}/${step}.json`], flow, env);
         const s = (performance.now() - from) / 1000, log = `${r.said}Elapsed time: ${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}[h:]min:sec.\n`;
         said += log; fs.writeFile(`${logs}/${step}.log`, log);
         if (r.code) return ended(2, `make: ${step} ended with ${r.code}`);

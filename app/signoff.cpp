@@ -95,6 +95,7 @@ SignoffView::SignoffView(Session& session, const QString& run, Kind kind, QWidge
     connect(poll_, &QTimer::timeout, this, [this] { refresh(); });
     connect(static_cast<ThemeNotifier*>(Theme::notifier()), &ThemeNotifier::changed, this, [this] { refresh(); });
     refresh();
+    if (report_.isEmpty()) QTimer::singleShot(0, analyze_, &QPushButton::click);  // the first time: nobody opens this to see it empty
 }
 
 QString SignoffView::summary() const { return summary_->text(); }

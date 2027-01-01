@@ -125,6 +125,12 @@ bool holds(const std::string& when, const std::map<std::string, bool>& state) {
 using Table = std::vector<std::vector<double>>;  // [index_1][index_2]
 using Tables = std::map<std::string, Table>;     // by its Liberty name
 
+QJsonArray numbersOf(const std::vector<double>& all) {
+    QJsonArray out;
+    for (const double v : all) out.append(v);
+    return out;
+}
+
 QJsonObject jsonOf(const Tables& all) {
     QJsonObject out;
     for (const auto& [name, t] : all) {
@@ -235,6 +241,8 @@ QJsonObject characterize(Context& c, const QJsonObject& a, RunRecord& job) {
             if (a["wiring"].toBool(true) || line.rfind("Cpar", 0) != 0) cards += line + "\n";
         cards += ".ends\n";
     }
+    if (!corner->mosSection.empty() && std::none_of(models.begin(), models.end(), [](const QJsonValue& m) { return !m.toObject()["section"].toString().isEmpty(); }))
+        throw std::invalid_argument(lib + " came without the transistors' models, so nothing in it can be simulated: install " + pdk.name + " with its models (pdk_install, or kit_install with models), then its cells anew");
     for (auto it = globals.begin(); it != globals.end(); ++it) cards += ".param " + it.key().toStdString() + "=" + it.value().toVariant().toString().toStdString() + "\n";
     for (const auto& m : models) {
         cards += sim::modelCard({m.toObject()["file"].toString().toStdString(), flow::sectionAt(pdk, corner, m.toObject()["section"].toString().toStdString())}) + "\n";
@@ -1378,7 +1386,7 @@ QJsonObject characterize(Context& c, const QJsonObject& a, RunRecord& job) {
         std::ofstream(libFile) << out.str();
         const QJsonObject result{{"run", job.rec["run"]}, {"liberty", q(libFile.string())}, {"function", functions}, {"arcs", arcsOut}, {"constraints", constraintsOut},
                                  {"constraint_worst_ns", constraintWorst}, {"latch_node", latchNode.empty() ? QJsonValue() : q(latchNode)}, {"pins", pinsOut}, {"netlist", extracted.empty() ? QString("spice") : q(s(a, "view"))}, {"corner", q(cornerName)}, {"supply_v", vdd},
-                                 {"temperature_c", corner->celsius}, {"points", double(slews.size() * loads.size())}, {"simulations", simulations}, {"predriver", predriver.empty() ? QString("ramp") : q(predriver)},
+                                 {"temperature_c", corner->celsius}, {"points", double(slews.size() * loads.size())}, {"slews", numbersOf(slews)}, {"loads", numbersOf(loads)}, {"simulations", simulations}, {"predriver", predriver.empty() ? QString("ramp") : q(predriver)},
                                  {"reference", q(reference)}, {"worst_relative", worst}, {"leakage_pw", leaks}, {"leakage", leakageOut}, {"reference_leakage_pw", ref->attrs.count("cell_leakage_power") ? std::stod(ref->attrs.at("cell_leakage_power")) : QJsonValue()}, {"seconds", std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()}};
         std::ofstream(dir / "result.json") << QJsonDocument(result).toJson().toStdString();
         return result;
@@ -1486,13 +1494,13 @@ QJsonObject characterize(Context& c, const QJsonObject& a, RunRecord& job) {
     for (const bool up : {true, false})
         for (size_t si = 0; si < slews.size(); ++si)
             for (size_t li = 0; li < loads.size(); ++li) copies.push_back({si, li, up, std::string(up ? "r" : "f") + std::to_string(si) + "_" + std::to_string(li)});
+    const auto at = [&](size_t si) {  // one input transition's
+        std::vector<Copy> some;
+        for (const Copy& k : copies) if (k.si == si) some.push_back(k);
+        return some;
+    };
     if (a["variation"].toBool()) {
         std::vector<Varied> varied;  // a deck an arc and transition
-        const auto at = [&](size_t si) {
-            std::vector<Copy> some;
-            for (const Copy& k : copies) if (k.si == si) some.push_back(k);
-            return some;
-        };
         // One state of the other inputs stands for all: the slowest, which a table for any state holds
         {
             const size_t si = slews.size() / 2, li = loads.size() / 2;
@@ -1553,18 +1561,19 @@ QJsonObject characterize(Context& c, const QJsonObject& a, RunRecord& job) {
         return variationJson(list);
     }
     std::vector<std::pair<std::string, std::string>> decks;
-    for (size_t k = 0; k < arcs.size(); ++k) decks.push_back({"arc" + std::to_string(k + 1), copyDeck(arcs[k], copies)});
+    for (size_t k = 0; k < arcs.size(); ++k)
+        for (size_t si = 0; si < slews.size(); ++si) decks.push_back({"arc" + std::to_string(k + 1) + "_" + std::to_string(si + 1), copyDeck(arcs[k], at(si))});
     const std::vector<sim::Run> runs = runAll("arcs", decks);
     const auto statesOf = [&](const Arc& arc) { return std::count_if(arcs.begin(), arcs.end(), [&](const Arc& x) { return x.output == arc.output && x.input == arc.input; }); };
     for (Arc& arc : arcs) {
         const bool positive = arc.sense == "positive_unate";
-        const fs::path runDir = dir / ("arc" + std::to_string(index + 1));
-        const sim::Plot& tr = plotNamed(runs[size_t(index++)], "Transient");
-        const auto& time = vec(tr, "time");
+        const sim::Run* const run = &runs[slews.size() * size_t(index++)];  // and one for each other transition after it
         for (const char* t : {"cell_rise", "cell_fall", "rise_transition", "fall_transition"})
             arc.tables[t].assign(slews.size(), std::vector<double>(loads.size(), 0));
         for (const char* t : {"rise_power", "fall_power"}) arc.energy[t].assign(slews.size(), std::vector<double>(loads.size(), 0));
         for (const Copy& k : copies) {
+            const sim::Plot& tr = plotNamed(run[k.si], "Transient");
+            const auto& time = vec(tr, "time");
             const Wave in{&time, &vec(tr, "v(a" + k.id + ")")}, out{&time, &vec(tr, "v(y" + k.id + ")")};
             const double from = t1 * 1e-9, end = stop * 1e-9;
             const bool outUp = k.up == positive;
@@ -1572,7 +1581,7 @@ QJsonObject characterize(Context& c, const QJsonObject& a, RunRecord& job) {
             const double t20 = out.cross((outUp ? 0.2 : 0.8) * vdd, outUp, from), t80 = out.cross((outUp ? 0.8 : 0.2) * vdd, outUp, from);
             if (std::isnan(tin) || std::isnan(tout) || std::isnan(t20) || std::isnan(t80) || std::abs(out.at(end * (1 - 1e-6)) - (outUp ? vdd : 0)) > 0.05 * vdd)
                 throw std::runtime_error(cell + ": " + arc.input + " to " + arc.output + " at " + num(slews[k.si]) + " ns, " + num(loads[k.li]) +
-                                         " pF: the output did not switch and settle by " + num(stop) + " ns (" + runDir.string() + ")");
+                                         " pF: the output did not switch and settle by " + num(stop) + " ns (" + run[k.si].dir + ")");
             arc.tables[outUp ? "cell_rise" : "cell_fall"][k.si][k.li] = (tout - tin) * 1e9;
             arc.tables[outUp ? "rise_transition" : "fall_transition"][k.si][k.li] = (t80 - t20) * 1e9;
             // The energy the edge dissipates in the cell: the mean charge through its two rails times the supply, less the load's
@@ -1589,6 +1598,8 @@ QJsonObject characterize(Context& c, const QJsonObject& a, RunRecord& job) {
         // 2 to 10 % under for several inputs (an XOR the most). The charge past 50 % holds the output's Miller step, which a delay does not see.
         for (const Copy& k : copies) {
             if (k.li != 0) continue;
+            const sim::Plot& tr = plotNamed(run[k.si], "Transient");
+            const auto& time = vec(tr, "time");
             const auto& i = vec(tr, "i(vin" + k.id + ")");
             const auto& v = vec(tr, "v(a" + k.id + ")");
             double charge = 0;
@@ -1750,7 +1761,7 @@ QJsonObject characterize(Context& c, const QJsonObject& a, RunRecord& job) {
 
     QJsonObject result{{"run", job.rec["run"]}, {"liberty", q(libFile.string())}, {"function", functions}, {"arcs", arcsOut}, {"pins", pinsOut},
                        {"netlist", extracted.empty() ? QString("spice") : q(s(a, "view"))}, {"leakage", leakageOut}, {"leakage_pw", leaks},
-                       {"corner", q(cornerName)}, {"supply_v", vdd}, {"temperature_c", corner->celsius}, {"points", double(slews.size() * loads.size())}, {"simulations", simulations},
+                       {"corner", q(cornerName)}, {"supply_v", vdd}, {"temperature_c", corner->celsius}, {"points", double(slews.size() * loads.size())}, {"slews", numbersOf(slews)}, {"loads", numbersOf(loads)}, {"simulations", simulations},
                        {"predriver", predriver.empty() ? QString("ramp") : q(predriver)},
                        {"seconds", std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()}};
     if (ref) {
@@ -1985,7 +1996,7 @@ void addCharCommands(Registry& r) {
            "then its power and each timing arc's "
            "delay and output transition over input transitions and output loads, as an NLDM Liberty file. The indices are the reference "
            "Liberty's for the cell (the platform's at the corner, by default), and every value is compared with it. Returns the file, the "
-           "function, the arcs with their tables and their differences from the reference, and the pins' capacitance.",
+           "function, the tables' slews (ns) and loads (pF), the arcs with their tables and their differences from the reference, and the pins' capacitance.",
            object({{"library", param("string", "the cell's library (pdk_install_cells)")}, {"cell", param("string", "a gate, flip-flop (scan too), latch or clock gate with a spice property")}},
                   {{"view", param("string", "an extracted view of the cell (verify_extract) to characterize as laid out, with its diffusions and wiring; default the cell's own netlist, "
                                              "which counts every transistor's diffusions whole")},

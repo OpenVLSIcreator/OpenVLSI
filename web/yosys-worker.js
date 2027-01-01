@@ -1,80 +1,21 @@
-// Dedicated ES module Web Worker running real @yowasp/yosys WebAssembly synthesis in the browser.
-let yosysMod = null;
+// Yosys for the site's Verilog tab: the site's own, the one the Studio builds chips with.
+importScripts('/engine/openroad/yosys.js');
+let program = null;
+const load = async () => { const r = await fetch('/engine/openroad/yosys.wasm.gz'); if (!r.ok) throw new Error(`Yosys did not load (${r.status})`); return WebAssembly.compile(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
 
-async function ensureYosys() {
-  if (!yosysMod) {
-    yosysMod = await import('https://cdn.jsdelivr.net/npm/@yowasp/yosys@0.72.1309/gen/bundle.js');
-  }
-  return yosysMod;
-}
-
-self.onmessage = async (ev) => {
-  const { id, type, verilog, top } = ev.data || {};
+self.onmessage = async ({ data: { id, type, verilog, top } }) => {
   if (type !== 'synth') return;
-
-  const decoder = new TextDecoder();
-  const outChunks = [];
-  const capture = (chunk) => {
-    if (chunk == null) return;
-    if (typeof chunk === 'string') outChunks.push(chunk);
-    else if (chunk instanceof Uint8Array) outChunks.push(decoder.decode(chunk, { stream: true }));
-    else if (chunk.buffer) outChunks.push(decoder.decode(new Uint8Array(chunk.buffer), { stream: true }));
-  };
-
-  const t0 = performance.now();
+  const from = performance.now(), said = [], line = (t) => said.push(t.replace(/\x1b\[[0-9;]*m/g, '')), safe = (top || 'top').replace(/[^A-Za-z0-9_]/g, '') || 'top';
+  const over = (more) => self.postMessage({ id, elapsedMs: performance.now() - from, log: said.join('\n').trim(), ...more });
   try {
-    const { runYosys, Exit } = await ensureYosys();
-    const safeTop = (top || 'top').replace(/[^A-Za-z0-9_]/g, '') || 'top';
-    const script = `read_verilog design.v; hierarchy -check -top ${safeTop}; proc; opt; fsm; opt; memory; opt; techmap; opt; stat; write_json out.json`;
-    let outFiles = {};
-    try {
-      outFiles = await runYosys(['-p', script], { 'design.v': verilog }, {
-        stdout: capture,
-        stderr: capture,
-        decodeASCII: true,
-      });
-    } catch (e) {
-      if (Exit && e instanceof Exit) {
-        const log = outChunks.join('') + decoder.decode();
-        self.postMessage({ id, ok: false, elapsedMs: performance.now() - t0, log: log || String(e), stats: null });
-        return;
-      }
-      throw e;
-    }
-
-    const log = outChunks.join('') + decoder.decode();
-    let stats = null;
-    let simNetlist = null;
-    const rawJson = outFiles && outFiles['out.json'];
-    if (rawJson) {
-      const jsonStr = typeof rawJson === 'string' ? rawJson : decoder.decode(rawJson);
-      const netlist = JSON.parse(jsonStr);
-      const modName = (netlist.modules && netlist.modules[safeTop]) ? safeTop : Object.keys(netlist.modules || {})[0];
-      const mod = modName ? netlist.modules[modName] : null;
-      if (mod) {
-        simNetlist = { name: modName, ports: mod.ports || {}, cells: mod.cells || {}, netnames: mod.netnames || {} };
-        const cellCounts = {};
-        let totalCells = 0;
-        let flipFlops = 0;
-        for (const cell of Object.values(mod.cells || {})) {
-          const t = cell.type || 'unknown';
-          cellCounts[t] = (cellCounts[t] || 0) + 1;
-          totalCells++;
-          if (/DFF|LATCH|SDFF/i.test(t)) flipFlops++;
-        }
-        stats = {
-          module: modName,
-          ports: Object.keys(mod.ports || {}).length,
-          nets: Object.keys(mod.netnames || {}).length,
-          totalCells,
-          flipFlops,
-          cellCounts,
-        };
-      }
-    }
-    self.postMessage({ id, ok: true, elapsedMs: performance.now() - t0, log, stats, netlist: simNetlist });
-  } catch (err) {
-    const log = outChunks.join('') + '\n' + String(err);
-    self.postMessage({ id, ok: false, elapsedMs: performance.now() - t0, log: log.trim(), stats: null });
-  }
+    const module = await (program ??= load().catch((e) => { program = null; throw e; }));
+    const m = await createYosys({ noInitialRun: true, print: line, printErr: line, stdin: () => null, instantiateWasm(imports, done) { const i = new WebAssembly.Instance(module, imports); done(i, module); return i.exports; } });
+    m.FS.writeFile('/design.v', verilog);
+    // (ending with the flip-flops studio/gates.js runs)
+    const code = m.callMain(['-Q', '-T', '-p', `read_verilog -sv /design.v; hierarchy -check -top ${safe}; flatten; proc; opt; fsm; opt; memory; opt; techmap; opt; dfflegalize -cell $_DFF_P_ 01 -cell $_DFF_PP?_ 01 -cell $_DLATCH_P_ 01; opt_clean; stat; write_json /out.json`]) ?? 0;
+    if (code) return over({ ok: false, stats: null });
+    const mod = JSON.parse(m.FS.readFile('/out.json', { encoding: 'utf8' })).modules[safe], types = {};
+    for (const c of Object.values(mod.cells)) types[c.type] = (types[c.type] ?? 0) + 1;
+    over({ ok: true, netlist: { name: safe, ports: mod.ports, cells: mod.cells, netnames: mod.netnames }, stats: { module: safe, ports: Object.keys(mod.ports).length, nets: Object.keys(mod.netnames).length, totalCells: Object.keys(mod.cells).length, flipFlops: Object.entries(types).reduce((n, [t, k]) => n + (/DFF|DLATCH/.test(t) ? k : 0), 0), cellCounts: types } });
+  } catch (e) { said.push(String(e?.message ?? e)); over({ ok: false, stats: null }); }
 };

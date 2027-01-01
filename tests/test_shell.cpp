@@ -7,6 +7,7 @@
 #include "app/shell.h"
 #include "app/view_editor.h"
 
+#include <QMenu>
 #include <QApplication>
 #include <QAbstractButton>
 #include <QMessageBox>
@@ -76,6 +77,13 @@ int main(int argc, char** argv) {
         auto* amp = qobject_cast<app::ViewEditor*>(shell.current());
         check(amp && !amp->isWindow(), "the tool is not a window of its own");
         const QStringList ampMenus = shell.menuTitles();
+        {   // every menu's text, at any depth, as it was written: no UTF-8 read as Latin-1, and an & that is meant to be seen
+            QStringList wrong;
+            for (const auto* m : shell.findChildren<QMenu*>())
+                for (const auto* x : m->actions())
+                    if (x->text().contains(QChar(0xe2)) || x->text().contains(" & ")) wrong << x->text();
+            check(wrong.isEmpty(), "the menus read as written: " + wrong.join(", ").toStdString());
+        }
         check(ampMenus.first() == "&File" && ampMenus.contains("&Create") && ampMenus.contains("&Window") && ampMenus.last() == "&Help", "the active tool's menus join the bar");
         check(call("editor_open", {{"library", "analog"}, {"cell", "tb"}, {"view", "maestro"}}).ok, "editor_open tb maestro");
         check(shell.tabTitles().size() == 3 && !shell.menuTitles().contains("&Create"), "another tool's menus replace them");
@@ -166,6 +174,8 @@ int main(int argc, char** argv) {
         qapp.processEvents();
         check(call("editor_open", {{"library", "analog"}, {"cell", "amp"}, {"view", "schematic"}}).ok && shell.tabs()->count() == n, "a closed view opens again");
 
+        check(!shell.consoleVisible(), "a first look at the app has no command window open");
+        shell.showConsole(true);
         check(!shell.ciw()->isWindow() && shell.consoleVisible(), "the command window sits in the shell");
         shell.showConsole(false);
         check(!shell.consoleVisible(), "and can be hidden");

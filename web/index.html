@@ -28,7 +28,7 @@
     <button type="button" role="tab" class="tab-btn active" data-tab="overview" aria-selected="true" title="Alt+1">Overview</button>
     <button type="button" role="tab" class="tab-btn" data-tab="schematic" aria-selected="false" tabindex="-1" title="Alt+2">Schematic</button>
     <button type="button" role="tab" class="tab-btn" data-tab="playground" aria-selected="false" tabindex="-1" title="Alt+3">TreeSPICE</button>
-    <button type="button" role="tab" class="tab-btn" data-tab="layout" aria-selected="false" tabindex="-1" title="Alt+4">Layout &amp; DRC</button>
+    <button type="button" role="tab" class="tab-btn" data-tab="layout" aria-selected="false" tabindex="-1" title="Alt+4">Layout</button>
     <button type="button" role="tab" class="tab-btn" data-tab="physics" aria-selected="false" tabindex="-1" title="Alt+5">Physics</button>
     <button type="button" role="tab" class="tab-btn" data-tab="em" aria-selected="false" tabindex="-1" title="Alt+6">3D / EM</button>
     <button type="button" role="tab" class="tab-btn" data-tab="yosys" aria-selected="false" tabindex="-1" title="Alt+7">Digital &amp; Sim</button>
@@ -41,9 +41,9 @@
     <div data-tab-panel="overview" class="tab-panel">
       <section class="hero">
         <div class="hero-copy">
-          <p class="eyebrow">Browser-Native EDA · Zero Server Calls · Apache-2.0</p>
-          <h1>Full Custom VLSI, RF SPICE &amp; RTL Synthesis in Your Browser</h1>
-          <p class="lead">Open a schematic, run live ERC, push straight into <strong>TreeSPICE</strong> WebAssembly (<code>2.3 MB</code>), draw <code>sky130A</code>-style layout with DRC/PEX and binary GDSII streamout, synthesize Verilog via <code>@yowasp/yosys</code> with 16-cycle gate simulation, and step through 14 OpenVLSI Academy lessons locally.</p>
+          <p class="eyebrow">In your browser · What you draw stays there · Apache-2.0</p>
+          <h1>Design a Chip in Your Browser</h1>
+          <p class="lead"><strong>OpenVLSI Studio</strong> draws, simulates and lays out circuits with the foundries' own models and rules, and takes Verilog to a checked chip, all in this tab. There is nothing to install, and a project stays in your browser. The tabs above are smaller sketches to try first: <strong>TreeSPICE</strong> by itself (<code>2.3 MB</code>), a transistor, a field, a link, and 14 lessons.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="/studio">Open OpenVLSI Studio</a>
             <button class="btn btn-secondary" type="button" data-jump-tab="schematic">Start Schematic Capture</button>
@@ -73,15 +73,15 @@
         <div class="launcher-grid">
           <button type="button" class="launcher-card" data-jump-tab="schematic">
             <strong>Schematic Capture</strong>
-            <span>Place R/C/L/V/D/NMOS/PMOS, live ERC, auto SPICE netlist, one-click simulate.</span>
+            <span>Draw a small circuit, see what is not connected, and simulate it.</span>
           </button>
           <button type="button" class="launcher-card" data-jump-tab="playground">
             <strong>TreeSPICE WASM Lab</strong>
             <span>Edit any SPICE deck for .ac Bode, .tran waveforms, or .hb RF spectrum.</span>
           </button>
           <button type="button" class="launcher-card" data-jump-tab="layout">
-            <strong>Layout, DRC, PEX &amp; GDSII</strong>
-            <span>Multi-layer sky130A canvas, min-width/spacing DRC, RC PEX, binary .gds export.</span>
+            <strong>Sketch a Layout</strong>
+            <span>Rectangles on SkyWater 130's layers, least widths and spacings checked, .gds out.</span>
           </button>
           <button type="button" class="launcher-card" data-jump-tab="physics">
             <strong>Device Physics Lab</strong>
@@ -93,7 +93,7 @@
           </button>
           <button type="button" class="launcher-card" data-jump-tab="yosys">
             <strong>Digital RTL &amp; Gate Sim</strong>
-            <span>Real @yowasp/yosys WASM synthesis plus 16-cycle synthesized gate waveform viewer.</span>
+            <span>Real Yosys synthesis plus 16-cycle synthesized gate waveform viewer.</span>
           </button>
           <button type="button" class="launcher-card" data-jump-tab="si">
             <strong>SI / RF Analyzer</strong>
@@ -130,14 +130,15 @@
       <section id="schematic" class="panel">
         <div class="section-head">
           <div>
-            <h2>Schematic Capture &amp; Live ERC</h2>
-            <p>Drag symbols on the grid, edit component values or pin nets, verify live ERC, and send the generated SPICE netlist directly into TreeSPICE WebAssembly.</p>
+            <h2>Schematic</h2>
+            <p>Drag the parts, change their values and the nets their pins are on (the same name is the same wire, <code>0</code> is ground), and simulate the netlist this makes with TreeSPICE, here in the page.</p>
+            <p class="to-studio"><a href="/studio?lesson=inverter">Draw, simulate with the foundries' transistors, and keep your project: in the Studio</a></p>
           </div>
-          <span id="sch-erc" class="badge ok" role="status" aria-live="polite">ERC Clean</span>
+          <span id="sch-erc" class="badge ok" role="status" aria-live="polite"></span>
         </div>
         <div class="lab-toolbar">
-          <label for="sch-preset">Preset</label>
-          <select id="sch-preset" aria-label="Preset schematic"></select>
+          <label for="sch-preset">Example</label>
+          <select id="sch-preset"></select>
           <label for="sch-analysis">Analysis</label>
           <input id="sch-analysis" class="text-input" type="text" value=".ac dec 20 1k 100meg" aria-label="SPICE analysis card">
           <button id="sch-sim-btn" class="btn btn-primary btn-sm" type="button">Simulate in TreeSPICE</button>
@@ -152,16 +153,15 @@
           <button type="button" class="btn btn-secondary btn-sm" data-add-comp="D">D</button>
           <button type="button" class="btn btn-secondary btn-sm" data-add-comp="NMOS">NMOS</button>
           <button type="button" class="btn btn-secondary btn-sm" data-add-comp="PMOS">PMOS</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-add-comp="GND">GND</button>
         </div>
         <div class="sch-grid">
           <div class="svg-stage">
             <svg id="sch-canvas" viewBox="0 0 640 340" aria-label="Interactive schematic canvas"></svg>
           </div>
           <div class="side-col">
-            <span class="field-label">Component Inspector</span>
+            <span class="field-label">The selected part</span>
             <div id="sch-inspector" class="inspector-box"></div>
-            <span class="field-label">Generated SPICE Netlist</span>
+            <span class="field-label">The netlist</span>
             <pre id="sch-netlist" class="log-box tall-log" tabindex="0"></pre>
           </div>
         </div>
@@ -207,14 +207,15 @@
       <section id="layout" class="panel">
         <div class="section-head">
           <div>
-            <h2>Full-Custom Layout Editor, DRC, RC PEX &amp; GDSII Streamout</h2>
-            <p>Drag to draw polygons on <code>sky130A</code>-inspired layers, click to select or delete shapes, inspect real-time min-width/spacing/Tiny Tapeout <code>met5</code> DRC rules, view extracted RC parasitics, and download binary GDSII (<code>.gds</code>).</p>
+            <h2>Sketch a Layout</h2>
+            <p>Draw rectangles on nine of SkyWater 130's layers; the least width and spacing of each are checked as you draw, and the drawing comes out as a <code>.gds</code> file. It is for a first try: it has no contacts, devices or nets.</p>
+            <p class="to-studio"><a href="/studio?lesson=layout">Draw devices from the schematic, and check with the foundry's whole rule deck and against the schematic: in the Studio</a></p>
           </div>
-          <span id="lay-drc-badge" class="badge ok" role="status" aria-live="polite">DRC Clean</span>
+          <span id="lay-drc-badge" class="badge ok" role="status" aria-live="polite">Checking…</span>
         </div>
         <div class="lab-toolbar">
           <button id="lay-gds-btn" class="btn btn-primary btn-sm" type="button">Export Binary .gds</button>
-          <button id="lay-inject-drc" class="btn btn-secondary btn-sm" type="button">Inject DRC Error</button>
+          <button id="lay-inject-drc" class="btn btn-secondary btn-sm" type="button">Break a rule</button>
           <button id="lay-del-btn" class="btn btn-ghost btn-sm" type="button">Delete Selected</button>
           <button id="lay-reset-btn" class="btn btn-ghost btn-sm" type="button">Reset CMOS Inverter</button>
         </div>
@@ -227,9 +228,9 @@
             <canvas id="lay-canvas" width="640" height="340" aria-label="Interactive IC layout editor canvas"></canvas>
           </div>
           <div class="side-col">
-            <span class="field-label">DRC Violations (Click to Highlight)</span>
+            <span class="field-label">Rules broken (click to see where)</span>
             <ul id="lay-drc-list" class="drc-list"></ul>
-            <span class="field-label">Extracted RC PEX Summary</span>
+            <span class="field-label">Resistance and capacitance, guessed</span>
             <pre id="lay-pex" class="log-box tall-log" tabindex="0"></pre>
           </div>
         </div>
@@ -242,6 +243,7 @@
           <div>
             <h2>Device Physics Lab (MOSFET I-V, Subthreshold &amp; C-V)</h2>
             <p>Interactive real-time compact model physics explorer. Adjust channel length, oxide thickness, threshold voltage, and temperature to inspect Ion/Ioff, subthreshold swing, and gate capacitance.</p>
+            <p class="to-studio"><a href="/studio?open=device">The same transistor with its energy bands, how it is made, and a whole chip's budget: in the Studio</a></p>
           </div>
           <span class="badge ok">100% Client-Side</span>
         </div>
@@ -266,6 +268,7 @@
           <div>
             <h2>2.5D/3D Metal Stackup &amp; 2D Laplace E-Field Solver</h2>
             <p>Drag the 3D stackup to inspect layers (<code>poly</code>, <code>li1</code>, coupled <code>met1</code>, <code>met2</code>, <code>met3</code>). Adjust geometry to solve Laplace's equation live for coupling capacitance <code>Cc</code> (Gauss flux integral).</p>
+            <p class="to-studio"><a href="/studio?open=field">Cut your own layout and see the field about its wires: in the Studio</a></p>
           </div>
           <span class="badge ok">Real-Time SOR Field Solver</span>
         </div>
@@ -286,8 +289,9 @@
       <section id="yosys" class="panel">
         <div class="section-head">
           <div>
-            <h2>Verilog RTL-to-Gates Synthesis &amp; Digital Simulation (<code>@yowasp/yosys</code> WASM)</h2>
+            <h2>Verilog RTL-to-Gates Synthesis &amp; Digital Simulation</h2>
             <p>Runs real Yosys compiled to WebAssembly in a Web Worker, then evaluates the synthesized gate-level netlist across 16 clock cycles to render live multi-signal digital waveforms.</p>
+            <p class="to-studio"><a href="/studio?open=board">Run any design's gates with switches and lights, test it, and build a chip of it: in the Studio</a></p>
           </div>
           <span id="rtl-status" class="badge" role="status" aria-live="polite">On-demand WASM</span>
         </div>
@@ -305,7 +309,7 @@
           </div>
           <div class="editor-col">
             <label for="rtl-log" class="field-label">Yosys Synthesis Log &amp; Gate Stats</label>
-            <pre id="rtl-log" class="log-box" style="height: 240px;" tabindex="0">Click Synthesize in Browser to run @yowasp/yosys.</pre>
+            <pre id="rtl-log" class="log-box" style="height: 240px;" tabindex="0">Synthesize in Browser starts Yosys (10 MB, once).</pre>
           </div>
         </div>
         <div class="wave-block">
@@ -321,6 +325,7 @@
           <div>
             <h2>Signal Integrity &amp; RF Analyzer (Eye, TDR &amp; Smith Chart)</h2>
             <p>Interactive high-speed channel lab. Sweep bit rate, RC time constant, crosstalk, and load impedance, or click directly inside the 50 Ω Smith chart to compute |Γ|, VSWR, and S11.</p>
+            <p class="to-studio"><a href="/studio?open=eye">The link with its wiring's resistance and capacitance, before and after: in the Studio</a></p>
           </div>
           <span class="badge ok">100% Client-Side</span>
         </div>
@@ -333,7 +338,7 @@
         </div>
         <div id="si-metrics" class="card-row"></div>
         <div class="three-col-plots">
-          <figure class="plot-card"><figcaption>2-UI PRBS-63 Eye Diagram</figcaption><canvas id="si-eye-canvas" width="360" height="220"></canvas></figure>
+          <figure class="plot-card"><figcaption>Eye Diagram, two bits wide</figcaption><canvas id="si-eye-canvas" width="360" height="220"></canvas></figure>
           <figure class="plot-card"><figcaption>TDR Step Reflection Response</figcaption><canvas id="si-tdr-canvas" width="360" height="220"></canvas></figure>
           <figure class="plot-card"><figcaption>Clickable Smith Chart (Z0 = 50 Ω)</figcaption><canvas id="si-smith-canvas" width="360" height="220"></canvas></figure>
         </div>

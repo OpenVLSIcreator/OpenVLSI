@@ -94,7 +94,7 @@ private:
     QAction* eco_;
     QAction* floorplan_;
     QAction* patterns_;
-    QAction* macro_;
+    QAction *macro_, *chip_, *chipTest_;
     QPushButton* ship_;
     QLabel* stage_;
     QPushButton* runTo_;
@@ -123,7 +123,6 @@ private:
     Session& session_;
     Actions actions_;
     QTreeWidget* tree_;
-    QLabel* empty_;
     QLabel* tools_;
     QTimer* poll_;
 };

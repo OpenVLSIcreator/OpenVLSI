@@ -11,10 +11,13 @@
 
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 
 namespace {
 std::unique_ptr<app::Lessons> lessons;
 QJsonArray plots;  // [{run, traces: [{expression}]}]
+QJsonArray tabs;   // their titles
+QJsonObject benches;  // what can be tried, by name, where it is open: the transistor (device), a link's eye (eye)
 
 void tell(const char* what, const QJsonObject& args) {
     const QByteArray json = QJsonDocument(args).toJson(QJsonDocument::Compact);
@@ -22,9 +25,9 @@ void tell(const char* what, const QJsonObject& args) {
 }
 }  // namespace
 
-void plotsAre(const QJsonArray& now) { plots = now; }
+void windowIs(const QJsonObject& now) { plots = now["plots"].toArray(), tabs = now["tabs"].toArray(), benches = now["benches"].toObject(); }
 
-void closeWindow() { lessons.reset(), plots = {}; }
+void closeWindow() { lessons.reset(), plots = tabs = {}, benches = {}; }
 
 void openWindow(app::Session& session) {
     using cmd::object;
@@ -59,6 +62,50 @@ void openWindow(app::Session& session) {
                             QJsonArray out;
                             for (const auto& p : plots) if (!a.contains("run") || p.toObject()["run"] == a["run"]) out.append(p);
                             return QJsonValue(out);
+                        }, true});
+    const QJsonObject number = param("number", "as device_physics and soc_budget have it");
+    session.addCommand({"ui_physics_visualizer", "Opens the transistor to try, or sets it: its bias and size, the tab shown (0 the transistor, 1 its bands, 2 its curves, 3 how it is made, 4 a whole chip), the step of its making, and the chip's numbers.",
+                        object({}, {{"arch", number}, {"vgs", number}, {"vds", number}, {"vbs", number}, {"lgNm", number}, {"toxNm", number}, {"naLog10", number}, {"tempK", number}, {"tab", number}, {"processStep", number},
+                                    {"nodeIndex", number}, {"cpuCores", number}, {"npuDim", number}, {"gpuCores", number}, {"clockGhz", number}, {"memBwGbs", number}}),
+                        [](cmd::Context&, const QJsonObject& a) { return tell("device", a), QJsonValue(true); }, true});
+    session.addCommand({"physics_visualizer_state", "The transistor to try, as it is set, and what comes of it; open says whether it is.", object({}),
+                        [](cmd::Context&, const QJsonObject&) { return QJsonValue(benches.contains("device") ? benches["device"].toObject() : QJsonObject{{"open", false}}); }, true});
+    const QJsonObject link = param("number", "as channel_eye has it");
+    session.addCommand({"ui_si_eye_analyzer", "Opens a link to try, or sets it, and the tab shown: 0 its eye, 1 before and after the wiring, 2 along the line, 3 what comes back.",
+                        object({}, {{"bitRateGbps", link}, {"lossDb", link}, {"pexCapFf", link}, {"pexResOhm", link}, {"crosstalkPct", link}, {"zLoadOhm", link}, {"enablePostRc", param("boolean", "as channel_eye has it")}, {"tab", link}}),
+                        [](cmd::Context&, const QJsonObject& a) { return tell("eye", a), QJsonValue(true); }, true});
+    const QJsonObject wire = param("number", "see the description");
+    session.addCommand({"ui_layout_3d", "Opens wires and the field about them, or sets them, and the tab shown: 0 from above, 1 the field where they are cut, 2 chips put together. preset or library and cell as wire_field has them; cutPos 0 to 1, excitedBar "
+                                        "the conductor at 1 V, epsR the permittivity; pkgMode the kind of package, explode how far apart it is taken, 0 to 1.",
+                        object({}, {{"preset", wire}, {"library", param("string", "of a layout")}, {"cell", param("string", "of a layout")}, {"view", param("string", "layout where not given")}, {"cutPos", wire}, {"excitedBar", wire}, {"epsR", wire}, {"pkgMode", wire}, {"explode", wire}, {"tab", wire}}),
+                        [](cmd::Context&, const QJsonObject& a) { return tell("field", a), QJsonValue(true); }, true});
+    session.addCommand({"layout_3d_state", "The wires and their field, as they are set, with the capacitance of the conductor at 1 V; open says whether they are there.", object({}),
+                        [](cmd::Context&, const QJsonObject&) { return QJsonValue(benches.contains("field") ? benches["field"].toObject() : QJsonObject{{"open", false}}); }, true});
+    session.addCommand({"ui_fpga_workbench", "Opens a board to try a design on, or sets it: demoProgram 0 a counter, 1 a write over a bus, 2 a triangle on a screen, each run gate by gate; its switches and buttons as numbers; reset; stepCycles clock edges to go on by; "
+                                             "and the tab shown: 0 the board, 1 a processor's pipeline, 2 what its registers held.",
+                        object({}, {{"demoProgram", wire}, {"switches", wire}, {"buttons", wire}, {"stepCycles", wire}, {"reset", param("boolean", "start again first")}, {"tab", wire}}),
+                        [](cmd::Context&, const QJsonObject& a) { return tell("board", a), QJsonValue(true); }, true});
+    session.addCommand({"fpga_workbench_state", "The board, as it is set: its clock edges so far, switches, lights (leds) and number (sevenSegHex), and how many gates it runs; open says whether it is there.", object({}),
+                        [](cmd::Context&, const QJsonObject&) { return QJsonValue(benches.contains("board") ? benches["board"].toObject() : QJsonObject{{"open", false}}); }, true});
+    session.addCommand({"ui_manual_soc_workbench", "Opens a chip put together by hand, or sets it: policy manual_only or hybrid (a tool may do some steps); moveBlock {name, x, y, rotDeg}; scaffold or commit to write it as library, with a cell for each block and soc_top; "
+                                                   "and the tab shown: 0 the die, 1 which steps are by hand, 2 what was written.",
+                        object({}, {{"policy", param("string", "manual_only or hybrid")}, {"library", param("string", "where it is written")}, {"moveBlock", param("object", "see the description")}, {"scaffold", param("boolean", "write it")}, {"commit", param("boolean", "write it")}, {"tab", wire}}),
+                        [](cmd::Context&, const QJsonObject& a) { return tell("soc", a), QJsonValue(true); }, true});
+    session.addCommand({"manual_soc_state", "The chip put together by hand, as it is: how many blocks, links joined, what lies wrong, how long its links are; open says whether it is there.", object({}),
+                        [](cmd::Context&, const QJsonObject&) { return QJsonValue(benches.contains("soc") ? benches["soc"].toObject() : QJsonObject{{"open", false}}); }, true});
+    session.addCommand({"si_eye_state", "The link to try, as it is set, and how open its eye is; open says whether it is there.", object({}),
+                        [](cmd::Context&, const QJsonObject&) { return QJsonValue(benches.contains("eye") ? benches["eye"].toObject() : QJsonObject{{"open", false}}); }, true});
+    session.addCommand({"ui_state", "The window's tabs, by their titles.", object({}), [](cmd::Context&, const QJsonObject&) { return QJsonValue(QJsonObject{{"tabs", tabs}}); }, true});
+    const QJsonObject flowRun = param("string", "a run, as its command names it");
+    for (const auto& [name, what, about] : {std::tuple{"test_view", "test", "Shows a test's signals once it has ended."}, {"flow_view", "flow", "Shows a build once it has ended."}, {"timing_view", "timing", "Shows a build's timing at every corner."}})
+        session.addCommand({name, about, object({{"run", flowRun}}), [what = what](cmd::Context&, const QJsonObject& a) { return tell(what, a), QJsonValue(true); }, true});
+    session.addCommand({"rtl_open", "Opens a Verilog file.", object({{"file", param("string", "its path")}}, {{"design", param("string", "the design it is of")}}), [](cmd::Context&, const QJsonObject& a) { return tell("rtl", a), QJsonValue(true); }, true});
+    session.addCommand({"flow_open_layout", "Opens a build's layout.", object({{"run", flowRun}}),
+                        [&session](cmd::Context&, const QJsonObject& a) {
+                            const cmd::Result r = session.call("flow_import_layout", a);
+                            if (!r.ok) throw std::runtime_error(r.error.toStdString());
+                            tell("open", r.value.toObject());
+                            return r.value;
                         }, true});
     session.addCommand({"ui_stage", "Shows a stage of the work: verify, what the last check found.", object({}, {{"stage", param("string", "the stage")}}), [](cmd::Context&, const QJsonObject& a) { return tell("stage", a), QJsonValue(true); }, true});
 

@@ -11,7 +11,7 @@
   "steps": [
     {
       "title": "Inspect stiff DAE & exponential integrators vs MOSFET C-V",
-      "do": "Open **Help > Physics Visualizer…** on the **I-V, gm/Id & C-V** tab (`tab = 2`) to inspect nonlinear gate charge/capacitance `C_gg(V_gs)` that drives stiff circuit DAEs.",
+      "do": "Open **Help > Physics Visualizer…** on the **I-V, gm/Id & C-V** tab to inspect nonlinear gate charge/capacitance `C_gg(V_gs)` that drives stiff circuit DAEs.",
       "why": "Charge conservation requires integrating `d(q(v))/dt` (never `C(v)*dv/dt`) with A/L-stable methods. TreeSPICE combines Trapezoidal, variable-step Gear2/BDF2 (`math/integration_method.h`, `solvers/lte_controller.h`), and Padé(4,4) Exponential Integration (`math/ei_integrator.cpp`) for 1e4x-stiffness RC/PDN systems.",
       "look": "The C-V plot shows nonlinear capacitance variation across accumulation, depletion, and inversion — the exact source of charge-injection nonlinearity in SPICE transient solves.",
       "industry": "Same charge-oriented Ward-Dutton / OSDI stamping used in Spectre, HSPICE, and Xyce.",
@@ -29,7 +29,7 @@
       "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
       "done": [
         {"read": "physics_visualizer_state", "at": ["open"], "is": true, "say": "open the Physics Visualizer."},
-        {"read": "physics_visualizer_state", "at": ["tab"], "is": 2, "say": "switch to the I-V, gm/Id & C-V tab (tab 2)."}
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 2, "say": "switch to the I-V, gm/Id & C-V tab."}
       ],
       "run": [
         {"command": "ui_physics_visualizer", "arguments": {"arch": 0, "tab": 2, "vgs": 0.9, "vds": 0.8}}
@@ -37,7 +37,7 @@
     },
     {
       "title": "RF Harmonic Balance AD-JFNK, SPX PDN & 1B-transistor limits",
-      "do": "Switch the Physics Visualizer to the **SoC PPACT Explorer** tab (`tab = 4`) at `3 nm GAA` to see full-chip scale where flat sparse LU breaks down and hybrid Krylov + MOR + hierarchical partitioning take over.",
+      "do": "Switch the Physics Visualizer to the **SoC PPACT Explorer** tab at `3 nm GAA` to see full-chip scale where flat sparse LU breaks down and hybrid Krylov + MOR + hierarchical partitioning take over.",
       "why": "At 100M-1B transistors, 2D/3D power grids have treewidth O(sqrt(N)), pushing direct LU to O(N^1.5) memory. TreeSPICE breaks this wall with: (1) Matrix-free AD-JFNK [[Harmonic Balance]] (`math/jfnk_hb.cpp`, `math/dual_vec.h`), (2) Mixed-precision GMRES-IR (`math/gmres_ir.cpp`), (3) Shared-Pole Exponential PDN + Woodbury ECO (`math/spx_solver.cpp`), (4) Block Low-Rank H-matrix compression (`math/blr_block.cpp`), and (5) Hierarchical quotient partitioning (`netlist/hier_partition.h`).",
       "look": "Compare die scale against the 4 systems walls of consumer-hardware billion-transistor simulation: PCIe streaming, BSIM warp divergence, mixed-mode rollback sync, and waveform I/O compression.",
       "industry": "Directly mirrors Cadence SpectreRF/APS/XPS, Synopsys PrimeSim XA/Continuum, and RedHawk-SC dynamic IR drop.",
@@ -54,7 +54,7 @@
       },
       "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
       "done": [
-        {"read": "physics_visualizer_state", "at": ["tab"], "is": 4, "say": "open the SoC PPACT Explorer tab (tab 4)."},
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 4, "say": "open the SoC PPACT Explorer tab."},
         {"read": "physics_visualizer_state", "at": ["ppact", "perfTops"], "least": 1.0, "say": "configure a multi-TOPS heterogeneous SoC in the PPACT Explorer."}
       ],
       "run": [

@@ -306,6 +306,66 @@ void addTestCommands(Registry& r) {
                return QJsonValue(QJsonObject{{"file", q(file.string())}, {"models", models}, {"modules", (double)v.done.size()}});
            },
            true});
+    r.add({"flow_test_chip", "Runs a design's own testbench on the chip flow_make_chip made of it, from outside, at its pads: a module with the design's ports that hands each signal to its pad "
+                             "stands where the testbench placed the design, which is otherwise as it is. The pads, the routed cells and the memories run by the process's models, without "
+                             "the wires' delays. Returns what test_run does.",
+           object({{"run", param("string", "the implementation run the chip was made of: <design>/run.N")}},
+                  {{"library", param("string", "the chip's library (default: the design's name)")}, {"cell", param("string", "the chip's cell (default: <design>_chip)")},
+                   {"time_limit_ns", param("number", "simulated time before it counts as hung (default 1e6)")}}),
+           [&r](Context& c, const QJsonObject& a) {
+               const auto call = [&](const char* name, const QJsonObject& args) {
+                   const Result made = r.call(c, name, args);
+                   if (!made.ok) throw std::runtime_error(std::string(name) + ": " + made.error.toStdString());
+                   return made.value.toObject();
+               };
+               const QString design = a["run"].toString().section('/', 0, 0), library = a.contains("library") ? a["library"].toString() : design, cell = a.contains("cell") ? a["cell"].toString() : design + "_chip";
+               const QJsonObject record = call("rtl_design_get", {{"design", design}});
+               if (record["testbenches"].toArray().isEmpty()) throw std::invalid_argument("the design " + design.toStdString() + " has no testbench (rtl_design_set)");
+               const QString module = record["top"].toString(), outside = module + "_at_its_pads";
+               std::ifstream in(record["testbenches"][0].toString().toStdString(), std::ios::binary);
+               QString bench = QString::fromStdString(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+               const QRegularExpression placed("\\b" + QRegularExpression::escape(module) + "(\\s+(?:#\\s*\\([^;]*?\\)\\s*)?\\w+\\s*\\()");
+               const QString before = bench;
+               bench.replace(placed, outside + "\\1");
+               if (bench == before) throw std::invalid_argument("the testbench places no " + module.toStdString());
+               // Its own module: the one in it that no other places
+               QString top, bare = before;
+               bare.remove(QRegularExpression("//[^\\n]*|/\\*.*?\\*/", QRegularExpression::DotMatchesEverythingOption));
+               for (auto it = QRegularExpression("\\bmodule\\s+(\\w+)").globalMatch(bare); it.hasNext() && top.isEmpty();) {
+                   const QString name = it.next().captured(1);
+                   if (!bare.contains(QRegularExpression("(?<!module )\\b" + name + "\\s+(#\\s*\\(|\\w+\\s*\\()"))) top = name;
+               }
+               const auto& blocks = c.workspace.library(library.toStdString());
+               std::set<std::string> pads;
+               for (const auto& p : blocks.pins(cell.toStdString(), "schematic")) pads.insert(p.name);
+               QStringList ports, wires;
+               static const QRegularExpression bus("^(.+)[\\[<](\\d+):(\\d+)[\\]>]$");
+               for (const auto& p : blocks.pins(design.toStdString(), "symbol")) {
+                   const QString name = QString::fromStdString(p.name), way = p.direction == "input" ? "input" : p.direction == "output" ? "output" : "inout";
+                   if (const auto m = bus.match(name); m.hasMatch()) {
+                       const int from = m.captured(2).toInt(), to = m.captured(3).toInt();
+                       ports << QString("%1 [%2:%3] %4").arg(way).arg(from).arg(to).arg(m.captured(1));
+                       for (int k = std::min(from, to); k <= std::max(from, to); ++k) {
+                           const QString pad = m.captured(1) + "_" + QString::number(k);
+                           if (!pads.count(pad.toStdString())) throw std::invalid_argument("the chip has no pad " + pad.toStdString());
+                           wires << QString(".%1(%2[%3])").arg(pad, m.captured(1)).arg(k);
+                       }
+                   } else if (pads.count(p.name)) {
+                       ports << way + " " + name, wires << QString(".%1(%1)").arg(name);
+                   }
+               }
+               const fs::path dir = fs::absolute(fs::path(c.workspace.file()).parent_path()) / "verilog";
+               fs::create_directories(dir);
+               const fs::path adapter = dir / (cell.toStdString() + "_at_its_pads.v"), copy = dir / (cell.toStdString() + "_testbench.v");
+               std::ofstream(adapter) << "// " << cell.toStdString() << ", with the ports of the design in it\nmodule " << outside.toStdString() << "(" << ports.join(", ").toStdString() << ");\n  "
+                                      << cell.toStdString() << " chip(" << wires.join(", ").toStdString() << ");\nendmodule\n";
+               std::ofstream(copy) << bench.toStdString();
+               QJsonArray files{QString::fromStdString(copy.string()), QString::fromStdString(adapter.string())};
+               for (int k = 1; k < record["testbenches"].toArray().size(); ++k) files.append(record["testbenches"][k]);
+               QJsonObject args{{"name", design + "_pads"}, {"level", "rtl"}, {"library", library}, {"cell", cell}, {"testbench", files}, {"top", top}, {"defines", QJsonArray{"FUNCTIONAL"}}};
+               if (a.contains("time_limit_ns")) args["time_limit_ns"] = a["time_limit_ns"];
+               return QJsonValue(call("test_run", args));
+           }});
     r.add({"test_run", "Runs a testbench of yours on the design: level rtl on its Verilog (given, or a flow run's), level gate on a flow run's routed netlist with the delays "
                        "of its layout; the macros it places run on the PDK's models, and scan inputs the testbench leaves open rest at 0. It passes only if it finishes by itself, prints pass_pattern (default PASS) and reports no line starting FAIL, ERROR or FATAL. Every signal is "
                        "recorded. Waits and returns the result, or with wait false starts it in the background (poll test_status).",
@@ -490,6 +550,7 @@ void addTestCommands(Registry& r) {
                    {"corner", param("string", "slow, typ or fast: the MOS models, supply and temperature of that timing corner (default the device library's typical models at the platform's supply, 27 C)")},
                    {"wire_resistance", param("boolean", "each net's RC network (default true); false puts its capacitance alone at one node")}, {"coupling", param("boolean", "what the SPEF has between two nets, between them (default true); false puts it to ground")}, {"threads", param("integer", "TreeSPICE's threads (default all)")},
                    {"device_library", param("string", "the library holding the transistors (default: the first with the process's)")}, {"timeout_s", param("integer", "how long it may run (default 3600)")},
+                   {"fast", param("boolean", "TreeSPICE's fast transient, on the GPU or every core (default true); false runs the general solver, some ten times slower here and the reference")},
                    {"wait", param("boolean", "wait for it (default true)")}}),
            [](Context& c, const QJsonObject& a) {
                const Implemented impl = implemented(c, s(a, "flow_run"));
@@ -567,6 +628,7 @@ void addTestCommands(Registry& r) {
                // At most a tenth of the fastest edge between samples: the step is an upper bound, and the engine's own error control does the rest
                const double step = std::max(1e-12, std::min(50e-12, period * 1e-9 / 100));
                std::string text = deck.text;
+               if (a["fast"].toBool(true)) text += ".options fast\n";
                text += ".save";
                for (const auto& p : deck.ports) text += " v(" + p.node + ")";
                text += "\n.tran " + QString::number(step, 'g', 12).toStdString() + " " + QString::number(deck.stopSeconds, 'g', 12).toStdString() + "\n.end\n";
@@ -611,6 +673,7 @@ void addTestCommands(Registry& r) {
                        done["mismatches"] = (double)cmp.mismatches;
                        done["undecided"] = (double)cmp.undecided;
                        done["steps"] = (double)time.size();
+                       if (const size_t at = result.log.find("backend: "); at != std::string::npos) done["solver"] = q(result.log.substr(at + 9, result.log.find('\n', at) - at - 9));
                        done["passed"] = cmp.samples > 0 && cmp.mismatches == 0;
                        if (!cmp.samples) done["error"] = "the recording held no value to compare in that time";
                        else if (cmp.mismatches) done["error"] = QString("%1 of %2 samples differ; first ").arg((double)cmp.mismatches).arg((double)cmp.samples) + q(cmp.first);

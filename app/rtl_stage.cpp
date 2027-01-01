@@ -104,15 +104,19 @@ RtlEditor::RtlEditor(Session& session, const QString& file, const QString& desig
     auto* simulate = new QPushButton("Simulate…", central);
     auto* prove = new QPushButton("Prove", central);
     prove->setToolTip("Proves the design's assert statements for every input, or shows a waveform that breaks them");
+    auto* board = new QPushButton("Try on a Board", central);
+    board->setToolTip("Its own gates run here, with its inputs as switches and its outputs as lights");
     auto* implement = new QPushButton("Implement", central);
     top->addWidget(status_, 1);
     top->addWidget(lintButton);
     top->addWidget(simulate);
     top->addWidget(prove);
+    top->addWidget(board);
     top->addWidget(implement);
     simulate->setEnabled(!design.isEmpty());
     implement->setEnabled(!design.isEmpty());
     prove->setEnabled(!design.isEmpty());
+    board->setEnabled(!design.isEmpty());
     layout->addLayout(top);
     auto* split = new QSplitter(Qt::Vertical, central);
     editor_ = new QPlainTextEdit(split);
@@ -135,7 +139,14 @@ RtlEditor::RtlEditor(Session& session, const QString& file, const QString& desig
     source->addAction("Save", QKeySequence::Save, this, [this] { save(); });
     source->addAction("Check Syntax", QKeySequence("Ctrl+Shift+L"), this, [this] { lint(); });
     source->addAction("Insert Memory…", this, [this] { insertMemory(); });
-    bindActions(this, {{"Save", "rtl_write"}, {"Check Syntax", "rtl_lint"}, {"Insert Memory…", "rtl_memories"}, {"Check", "rtl_lint"}, {"Simulate…", "test_run"}, {"Prove", "formal_prove"}, {"Implement", "flow_run"}});
+    bindActions(this, {{"Save", "rtl_write"}, {"Check Syntax", "rtl_lint"}, {"Insert Memory…", "rtl_memories"}, {"Check", "rtl_lint"}, {"Simulate…", "test_run"}, {"Prove", "formal_prove"}, {"Implement", "flow_run"}, {"Try on a Board", "ui_fpga_workbench"}});
+    connect(board, &QPushButton::clicked, this, [this] {
+        save();
+        status_->setText("Yosys is making gates of it…");
+        status_->repaint();
+        const cmd::Result r = session_.call("ui_fpga_workbench", {{"design", design_}, {"tab", 0}});
+        status_->setText(r.ok ? QString() : r.error);
+    });
 
     connect(lintButton, &QPushButton::clicked, this, [this] { lint(); });
     connect(implement, &QPushButton::clicked, this, [this] { if (save()) emit implementRequested(design_); });
@@ -251,6 +262,26 @@ RtlPanel::RtlPanel(Session& session, Actions actions, QWidget* parent) : QWidget
         if (actions_.open) actions_.open(r.value.toObject()["verilog"].toArray()[0].toString(), name);
     });
     layout->addWidget(fresh);
+    auto* example = new QPushButton("New from an example…", this);
+    example->setIcon(icons::get("add"));
+    example->setToolTip("A whole design that works, such as a RISC-V computer, to run, build and change");
+    example->setProperty("api", "rtl_examples");
+    connect(example, &QPushButton::clicked, this, [this] {
+        const QJsonArray all = session_.call("rtl_examples").value.toArray();
+        QStringList titles, taken;
+        for (const auto& e : all) titles << e.toObject()["title"].toString() + ": " + e.toObject()["summary"].toString();
+        bool ok = false;
+        const QString chosen = QInputDialog::getItem(this, "New from an example", "Start from:", titles, 0, false, &ok);
+        if (!ok || chosen.isEmpty()) return;
+        const QString id = all[titles.indexOf(chosen)].toObject()["example"].toString();
+        for (const auto& d : session_.call("rtl_design_list").value.toArray()) taken << d.toObject()["design"].toString();
+        QString name = id;
+        for (int k = 2; taken.contains(name); ++k) name = id + "_" + QString::number(k);
+        const cmd::Result r = session_.call("rtl_design_new", {{"design", name}, {"example", id}});
+        if (!r.ok) return void(QMessageBox::warning(this, "New from an example", r.error));
+        if (actions_.open) actions_.open(r.value.toObject()["verilog"].toArray()[0].toString(), name);
+    });
+    layout->addWidget(example);
     auto* add = new QPushButton("Add existing Verilog…", this);
     add->setProperty("api", "rtl_design_set");
     connect(add, &QPushButton::clicked, this, [this] { if (actions_.addDesign) actions_.addDesign(); });
@@ -261,12 +292,18 @@ RtlPanel::RtlPanel(Session& session, Actions actions, QWidget* parent) : QWidget
     tree_->setAccessibleName("Digital designs");
     layout->addWidget(tree_, 1);
     const auto open = [this](QTreeWidgetItem* i) {
+        if (const QString bare = i->data(0, Qt::UserRole + 2).toString(); !bare.isEmpty()) {
+            const cmd::Result r = session_.call("rtl_testbench_new", {{"design", bare}});
+            if (!r.ok) return void(QMessageBox::warning(this, "Write a first testbench", r.error));
+            if (actions_.open) actions_.open(r.value.toObject()["testbenches"].toArray()[0].toString(), bare);
+            return;
+        }
         const QString file = i->data(0, Qt::UserRole).toString();
         if (!file.isEmpty() && actions_.open) actions_.open(file, i->data(0, Qt::UserRole + 1).toString());
     };
     connect(tree_, &QTreeWidget::itemActivated, this, open);
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, open);
-    connect(&session_, &Session::called, this, [this](const QString& name, const QJsonObject&, const cmd::Result&, bool) { if (name == "rtl_design_set" || name == "rtl_design_new" || name == "rtl_design_remove") refresh(); });
+    connect(&session_, &Session::called, this, [this](const QString& name, const QJsonObject&, const cmd::Result&, bool) { if (name == "rtl_design_set" || name == "rtl_design_new" || name == "rtl_testbench_new" || name == "rtl_design_remove") refresh(); });
     refresh();
 }
 
@@ -288,6 +325,11 @@ void RtlPanel::refresh() {
         };
         files("verilog", QString());
         files("testbenches", "  testbench");
+        if (d["testbenches"].toArray().isEmpty()) {
+            auto* item = new QTreeWidgetItem(top, {"Write a first testbench…"});
+            item->setToolTip(0, "From its ports: the clock runs, the reset is let go, the inputs change at random, and no output may be unknown");
+            item->setData(0, Qt::UserRole + 2, d["design"].toString());
+        }
     }
 }
 

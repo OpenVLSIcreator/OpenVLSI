@@ -62,8 +62,15 @@
 #include "app/wave_table.h"
 #include "oadb/oadb.h"
 #include "sim/run.h"
+#include "layout/tech.h"
 
+#include <QAbstractItemView>
+#include <QBoxLayout>
 #include <QDirIterator>
+#include <QFileDialog>
+#include <QLabel>
+#include <QMainWindow>
+#include <QPushButton>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -72,6 +79,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -94,21 +103,82 @@ bool isGeneratedPrimitiveCell(const std::string& cellName) {
            lo.startsWith("rppd_") || lo.startsWith("rhigh_") || lo.startsWith("guard_");
 }
 
-QJsonObject latestDigitalFlowReport(Session& session) {
-    const cmd::Result fl = session.call("flow_list", {});
-    if (!fl.ok || !fl.value.isArray()) return {};
-    const QJsonArray runs = fl.value.toArray();
-    for (int i = runs.size() - 1; i >= 0; --i) {
-        const QString runId = runs[i].toObject().value("run").toString();
-        if (runId.isEmpty()) continue;
-        const cmd::Result fr = session.call("flow_report", {{"run", runId}});
-        if (fr.ok && fr.value.isObject()) {
-            QJsonObject obj = fr.value.toObject();
-            obj["_run"] = runId;
-            return obj;
-        }
-    }
+
+QJsonObject metricsOf(const QJsonObject& report, const char* stage) {
+    for (const auto& s : report["stages"].toArray())
+        if (const QJsonObject o = s.toObject(); o["stage"] == stage && o["state"] == "done") return o["metrics"].toObject();
     return {};
+}
+
+// A window shows what was computed, or says that nothing has been yet and where it comes from. Gone once something is listed in it
+struct Loads { const char* command = nullptr; const char* what = nullptr; std::function<bool(const QString&)> from; };
+// The file a window can show in place of what was computed here
+Loads loadsOf(QWidget* w) {
+    if (auto* v = qobject_cast<FuncSafetyPanel*>(w)) return {"ui_func_safety", "lines of id, category, metric in percent, target in percent", [v](const QString& f) { return v->loadFile(f); }};
+    if (auto* v = qobject_cast<RetimingViewWidget*>(w)) return {"ui_retiming_view", "lines of register, from stage, to stage, area in um2, delay in ps (or the same as JSON)", [v](const QString& f) { return v->loadMovesFile(f); }};
+    if (auto* v = qobject_cast<ThreeDicWidget*>(w)) return {"ui_three_dic", "JSON {keepouts: [{die, kind, x0, y0, x1, y1}], links: [{net, fromDie, toDie, x, y}]}, in um", [v](const QString& f) { return v->loadStackJson(f); }};
+    if (auto* v = qobject_cast<VoltageAreasWidget*>(w)) return {"ui_voltage_areas", "JSON [{domain, stackOrder, rects: [[x0, y0, x1, y1]]}], in um", [v](const QString& f) { return v->loadAreasJson(f); }};
+    if (auto* v = qobject_cast<TimingBudgetWidget*>(w)) return {"ui_timing_budget", "a timing report of OpenSTA, as text", [v](const QString& f) { return v->loadOpenRoadTimingLog(f); }};
+    if (auto* v = qobject_cast<TxnAnalyzerWidget*>(w)) return {"ui_txn_analyzer", "lines of index, begin in ns, end in ns, label, row, stream (or the same as JSON)", [v](const QString& f) { return v->loadRecordsFile(f); }};
+    if (auto* v = qobject_cast<PathCompareWidget*>(w)) return {"ui_path_compare", "lines of pin, delay in one analysis, delay in the other, in ns", [v](const QString& f) { return v->loadComparisonFile(f); }};
+    if (auto* v = qobject_cast<RfKitCheckPanel*>(w)) return {"ui_rf_kit_check", "JSON {kitName, requiredDevices: [], availableDevices: [], maxFreqGhz, minViaDensity, actualViaDensity}", [v](const QString& f) { return v->loadKitJson(f); }};
+    if (auto* v = qobject_cast<BusAliasPanel*>(w)) return {"ui_bus_alias", "JSON {alias: nets}, such as {\"AXI_WDATA\": \"wdata[31:0]\"}", [v](const QString& f) { return v->loadAliasesJson(f); }};
+    if (auto* v = qobject_cast<ScriptParityPanel*>(w)) return {"ui_script_parity", "JSON [{kind: menu or toolbar, name, command}]", [v](const QString& f) { return v->loadRegistryJson(f); }};
+    if (auto* v = qobject_cast<ChannelCongestionWidget*>(w)) return {"ui_channel_congestion", "JSON {blocks: [{name, x, y, w, h}], nets: [{name, blocks: []}], capacity}, in um", [v](const QString& f) { return v->loadSceneJson(f); }};
+    if (auto* v = qobject_cast<PgPatternDiagramWidget*>(w)) return {"ui_pg_pattern", "JSON {stripes: [{net, layer, widthUm, pitchUm, isPower}], domains: [{name, supplyNet, groundNet}]}", [v](const QString& f) { return v->loadConfigJson(f); }};
+    if (auto* v = qobject_cast<ScanDftViewWidget*>(w)) return {"ui_scan_dft_view", "a DEF file with its SCANCHAINS", [v](const QString& f) { return v->loadScanDefFile(f); }};
+    if (auto* v = qobject_cast<PathDelayProfileWidget*>(w)) return {"ui_path_delay_profile", "lines of label, cell delay in ns, net delay in ns", [v](const QString& f) { return v->loadProfileFile(f); }};
+    if (auto* v = qobject_cast<CornerPerfWidget*>(w)) return {"ui_corner_perf", "JSON {corners: [{name, process, voltage, tempC}], specs: [{metric, lower, upper}], values: [{corner, metric, value}]}", [v](const QString& f) { return v->loadJson(f); }};
+    if (auto* v = qobject_cast<TimingDriverWidget*>(w)) return {"ui_timing_driver", "a timing report of OpenSTA, or lines of slack in ns, start point, end point, group", [v](const QString& f) { return v->loadPathsFile(f); }};
+    if (auto* v = qobject_cast<FaultOverlayPanel*>(w)) return {"ui_fault_overlay", "lines of name, block, net, kind, message", [v](const QString& f) { return v->loadFaultsFile(f); }};
+    if (auto* v = qobject_cast<VerifManagerWidget*>(w)) return {"ui_verif_manager", "JSON [{name, passed, failed, status}]", [v](const QString& f) { return v->loadPlanJson(f); }};
+    if (auto* v = qobject_cast<LowPowerCellsWidget*>(w)) return {"ui_lp_cells", "a Liberty file (.lib)", [v](const QString& f) { return v->loadLibertyFile(f); }};
+    if (auto* v = qobject_cast<RuleDeckPanel*>(w)) return {"ui_rule_deck", "lines of rule, kind, layers, value", [v](const QString& f) { return v->loadDeckFile(f); }};
+    if (auto* v = qobject_cast<SiDelayPanel*>(w)) return {"ui_si_delay", "a SPEF file, as an extraction writes it", [v](const QString& f) { return v->loadSpef(f); }};
+    if (auto* v = qobject_cast<PowerDiagramWidget*>(w)) return {"ui_power_diagram", "a UPF file", [v](const QString& f) { return v->loadUpfFile(f); }};
+    if (auto* v = qobject_cast<PowerDebugWidget*>(w)) return {"ui_power_debug", "a UPF file", [v](const QString& f) { return v->loadUpfFile(f); }};
+    if (auto* v = qobject_cast<PythonHooksPanel*>(w)) return {"ui_python_hooks", "JSON [{name, pythonSnippet, trigger}]", [v](const QString& f) { return v->loadHooksJson(f); }};
+    return {};
+}
+
+void nothingYet(QWidget* w, const QString& how) {
+    if (!w) return;
+    auto* note = new QLabel(how, w);
+    note->setObjectName("nothingYet");
+    note->setWordWrap(true);
+    note->setMargin(10);
+    note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    QWidget* all = note;
+    if (const Loads l = loadsOf(w); l.command) {
+        all = new QWidget(w);
+        auto* row = new QHBoxLayout(all);
+        row->setContentsMargins(0, 0, 10, 0);
+        auto* load = new QPushButton("Load a File…", all);
+        load->setProperty("api", l.command);
+        load->setToolTip(QString("It can be %1").arg(l.what));
+        row->addWidget(note, 1);
+        row->addWidget(load);
+        QObject::connect(load, &QPushButton::clicked, w, [w, note, all, l] {
+            const QString file = QFileDialog::getOpenFileName(w, "Load a file to show");
+            if (file.isEmpty()) return;
+            if (l.from(file)) all->hide();
+            else note->setText(QString("Nothing to show in %1. It has to be %2.").arg(QFileInfo(file).fileName(), l.what));
+        });
+    }
+    QWidget* on = w;
+    if (auto* window = qobject_cast<QMainWindow*>(w); window && window->centralWidget()) on = window->centralWidget();
+    if (auto* box = qobject_cast<QVBoxLayout*>(on->layout())) {
+        box->insertWidget(0, all);
+    } else {  // above what there is, if anything
+        auto* inner = on->layout() ? new QWidget(on) : nullptr;
+        if (inner) inner->setLayout(on->layout());
+        auto* root = new QVBoxLayout(on);
+        root->addWidget(all);
+        if (inner) root->addWidget(inner, 1);
+        else root->addStretch(1);
+    }
+    for (auto* view : w->findChildren<QAbstractItemView*>())
+        if (view->model()) QObject::connect(view->model(), &QAbstractItemModel::rowsInserted, note, [note, all] { note->hide(), all->hide(); });
 }
 
 QString stripQuotes(const std::optional<std::string>& prop) {
@@ -131,50 +201,15 @@ QRectF shapeBboxUm(const oadb::LayoutShape& s, double umPerDbu) {
     return QRectF(x0 - hw, y0 - hw, std::max(0.05, (x1 - x0) + 2.0 * hw), std::max(0.05, (y1 - y0) + 2.0 * hw));
 }
 
-PowerIntentModel derivePowerIntent(Session& session, const Shell& shell) {
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    PowerIntentModel m;
-    QStringList digCells, amsCells, sramCells;
-    auto& ws = session.workspace();
-    for (const auto& ln : ws.libraries()) {
-        if (!isUserLib(ln)) continue;
-        auto& lib = ws.library(ln);
-        for (const auto& cn : lib.cells()) {
-            if (isGeneratedPrimitiveCell(cn)) continue;
-            const QString q = QString::fromStdString(cn);
-            const QString lo = q.toLower();
-            if (lo.contains("pll") || lo.contains("adc") || lo.contains("lna") || lo.contains("vco") ||
-                lo.contains("lpf") || lo.contains("serdes") || lo.contains("opamp") || lo.contains("ota") ||
-                lo.contains("amp") || lo.contains("afe") || lo.contains("bias"))
-                amsCells << q;
-            else if (lo.contains("sram") || lo.contains("mem"))
-                sramCells << q;
-            else
-                digCells << q;
-        }
-    }
-    // Also add real digital RTL flow design name if present
-    const QJsonObject flowRep = latestDigitalFlowReport(session);
-    const QString flowDesign = flowRep.value("design").toString();
-    if (!flowDesign.isEmpty() && !digCells.contains(flowDesign)) digCells.prepend(flowDesign);
-
-    if (digCells.isEmpty() && amsCells.isEmpty())
-        digCells << (snap.activeCell.isEmpty() ? QStringLiteral("top_core") : snap.activeCell);
-    if (!digCells.isEmpty()) m.domains.append({"PD_CORE", "VDD_CORE", "VSS", digCells, false, "0", true});
-    if (!sramCells.isEmpty()) m.domains.append({"PD_SRAM", "VDD_SRAM", "VSS", sramCells, true, "0", true});
-    if (!amsCells.isEmpty()) m.domains.append({"PD_AMS", "AVDD", "AVSS", amsCells, true, "0", false});
-
-    QMap<QString, QString> onRow, sleepRow;
-    for (const auto& d : m.domains) {
-        onRow[d.supplyNet] = (d.name == "PD_AMS") ? "on_1v8" : "on_1v2";
-        sleepRow[d.supplyNet] = (d.name == "PD_CORE") ? "sleep_0v8" : "on_1v2";
-    }
-    m.pst.append({"ACTIVE", onRow, true});
-    m.pst.append({"SLEEP", sleepRow, true});
-    return m;
-}
-
 }  // namespace
+
+// The last implementation run that is done, or ""
+QString builtRun(Session& session) {
+    const QJsonArray runs = session.call("flow_list", {}).value.toArray();
+    for (qsizetype i = runs.size(); i-- > 0;)
+        if (const QJsonObject r = runs[i].toObject(); r["state"] == "done") return r["run"].toString();
+    return {};
+}
 
 WorkspaceSnapshot captureWorkspaceSnapshot(Session& session, const Shell& shell) {
     WorkspaceSnapshot s;
@@ -254,10 +289,7 @@ void hydratePanel(HierarchyBrowserWidget* w, Session& session, const Shell& shel
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
     QList<HierNode> nodes;
-    QList<PinConstraintRow> pins;
     auto& ws = session.workspace();
-    int pinOrd = 0;
-    const QStringList sides = {"west", "east", "north", "south"};
     for (const auto& ln : ws.libraries()) {
         if (!isUserLib(ln)) continue;
         auto& lib = ws.library(ln);
@@ -266,18 +298,14 @@ void hydratePanel(HierarchyBrowserWidget* w, Session& session, const Shell& shel
             for (const auto& vi : lib.views(cn)) {
                 if (vi.name == "schematic") {
                     count += static_cast<int>(lib.instances(cn, "schematic").size());
-                    for (const auto& p : lib.pins(cn, "schematic")) {
-                        pins.append({QString::fromStdString(cn + "." + p.name), sides[pinOrd % 4], "Metal3", pinOrd});
-                        ++pinOrd;
-                    }
                 } else if (vi.name == "layout") {
                     count += static_cast<int>(lib.layoutShapes(cn, "layout").size());
                 }
             }
-            nodes.append({QString::fromStdString(ln + "/" + cn), QString::fromStdString(cn), std::max(1, count)});
+            nodes.append({QString::fromStdString(ln + "/" + cn), QString::fromStdString(cn), count});
         }
     }
-    if (!nodes.isEmpty() || !pins.isEmpty()) w->setData(nodes, pins);
+    if (!nodes.isEmpty()) w->setData(nodes, {});
     else if (!snap.rtlFiles.isEmpty()) w->loadVerilogFile(snap.rtlFiles.first());
 }
 
@@ -376,254 +404,84 @@ void hydratePanel(FlylinesPanel* w, Session& session, const Shell& shell) {
                 }
             }
         }
-        // Fallback: schematic net connections between real placed instances
-        if (edges.isEmpty()) {
-            const cmd::Result erc = session.call("schematic_check", {{"library", snap.activeLib}, {"cell", snap.activeCell}, {"view", "schematic"}});
-            if (erc.ok) {
-                int idx = 0;
-                for (const auto& nv : erc.value.toObject().value("nets").toArray()) {
-                    const QJsonObject no = nv.toObject();
-                    const QJsonArray terms = no.value("terminals").toArray();
-                    if (terms.size() >= 2) {
-                        const QString s0 = terms[0].toObject().value("instance").toString();
-                        const QString s1 = terms[1].toObject().value("instance").toString();
-                        edges.append({FlylineKind::NetConnection, s0, s1, {double(idx) * 20.0, 0.0}, {double(idx) * 20.0 + 40.0, 30.0}, no.value("name").toString()});
-                        ++idx;
-                    }
-                }
-            }
-        }
     }
+    if (edges.isEmpty()) return nothingYet(w, "No unrouted nets to show: none in the layout in front, or no layout yet.");
     if (!edges.isEmpty()) w->setEdges(edges);
 }
 
 void hydratePanel(ChannelCongestionWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    QList<FloorplanBlock> blocks;
-    QList<BlockNet> nets;
-    if (!snap.activeLib.isEmpty() && !snap.activeCell.isEmpty()) {
-        try {
-            auto& lib = session.workspace().library(snap.activeLib.toStdString());
-            const auto shapes = lib.layoutShapes(snap.activeCell.toStdString(), "layout");
-            int idx = 0;
-            for (const auto& sh : shapes) {
-                if (sh.kind != "polygon" || sh.layer == 189) continue;
-                const QRectF r = shapeBboxUm(sh, 1e-3);
-                if (r.width() * r.height() >= 200.0 && blocks.size() < 24) {
-                    blocks.append({QStringLiteral("B%1_L%2").arg(idx++).arg(sh.layer), r});
-                }
-            }
-            if (blocks.size() < 2) {
-                blocks.clear();
-                idx = 0;
-                for (const auto& sh : shapes) {
-                    if (sh.kind != "polygon" || sh.layer == 189) continue;
-                    const QRectF r = shapeBboxUm(sh, 1e-3);
-                    if (r.width() * r.height() >= 0.05 && blocks.size() < 24) {
-                        blocks.append({QStringLiteral("S%1_L%2").arg(idx++).arg(sh.layer), r});
-                    }
-                }
-            }
-        } catch (...) {}
-    }
-    if (blocks.size() >= 2) {
-        for (int i = 0; i + 1 < blocks.size(); ++i)
-            nets.append({QStringLiteral("net_%1_%2").arg(i).arg(i + 1), {blocks[i].name, blocks[i + 1].name}});
-        w->setScene(blocks, nets, 2.0);
-    }
+    (void)session, (void)shell;
+    nothingYet(w, "Nothing to show yet: where the wires between the blocks of a floorplan are crowded.");
 }
 
 void hydratePanel(LocalDrcPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    if (snap.activeLib.isEmpty() || snap.activeCell.isEmpty()) return;
-    QList<LocalShape> shapes;
-    QStringList layers;
-    QRectF dirty;
-    try {
-        auto& lib = session.workspace().library(snap.activeLib.toStdString());
-        const auto lshapes = lib.layoutShapes(snap.activeCell.toStdString(), "layout");
-        for (size_t i = 0; i < lshapes.size() && i < 200; ++i) {
-            const auto& sh = lshapes[i];
-            if (sh.kind == "text" || sh.layer == 189) continue;
-            const QRectF r = shapeBboxUm(sh, 1e-3);
-            const QString lname = QStringLiteral("L%1").arg(sh.layer);
-            if (!layers.contains(lname)) layers << lname;
-            shapes.append({QStringLiteral("S%1").arg(i), lname, QStringLiteral("N%1").arg(i), r});
-            dirty = dirty.isEmpty() ? r : dirty.united(r);
-        }
-    } catch (...) {}
-    if (!shapes.isEmpty()) w->run(shapes, dirty, layers, 0.14);
+    (void)session, (void)shell;
+    nothingYet(w, "Checks the spacing about an edit while you draw. For the rules of the process itself, run Verify > DRC in the layout.");
 }
 
 void hydratePanel(PhysVerifyWorkbench* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
     QList<PhysVerifyCheck> checks;
-    const cmd::Result vr = session.call("verify_list", {});
-    bool sawDrc = false, sawLvs = false, sawExtract = false;
-    if (vr.ok) {
-        for (const auto& rv : vr.value.toArray()) {
-            const QJsonObject ro = rv.toObject();
-            const QString kind = ro.value("kind").toString("drc");
-            const QString run = ro.value("run").toString();
-            const int cnt = ro.value("violations").toInt(ro.value("mismatches").toInt(0));
-            const bool clean = ro.value("clean").toBool(ro.value("matched").toBool(cnt == 0));
-            checks.append({kind, clean ? "clean" : "violations", cnt, run});
-            if (kind == "drc") sawDrc = true;
-            if (kind == "lvs") sawLvs = true;
-            if (kind == "extract" || kind == "extraction") sawExtract = true;
-        }
+    bool drc = false, lvs = false;
+    for (const auto& v : session.call("verify_list", {}).value.toArray()) {
+        const QJsonObject r = v.toObject();
+        const QString kind = r["kind"].toString(), state = r["state"].toString();
+        if (kind != "drc" && kind != "lvs") continue;
+        const bool done = state == "done", good = done && r[kind == "drc" ? "clean" : "matched"].toBool();
+        checks.append({kind, good ? "clean" : done ? "violations" : state.isEmpty() ? "unreadable" : state, r["violations"].toInt(), r["run"].toString()});
+        (kind == "drc" ? drc : lvs) = true;
     }
-    // Also surface completed digital ORFS implementation runs (DRC/LVS status)
-    const cmd::Result fl = session.call("flow_list", {});
-    if (fl.ok && fl.value.isArray()) {
-        for (const auto& fv : fl.value.toArray()) {
-            const QString runId = fv.toObject().value("run").toString();
-            if (runId.isEmpty()) continue;
-            const cmd::Result fr = session.call("flow_report", {{"run", runId}});
-            if (!fr.ok || !fr.value.isObject()) continue;
-            const QJsonObject ro = fr.value.toObject();
-            if (ro.contains("drc_violations")) {
-                const int dv = ro.value("drc_violations").toInt(0);
-                checks.append({"flow_drc", dv == 0 ? "clean" : "violations", dv, runId});
-                sawDrc = true;
-            }
-            if (ro.contains("lvs_matched")) {
-                const bool lm = ro.value("lvs_matched").toBool();
-                checks.append({"flow_lvs", lm ? "clean" : "violations", lm ? 0 : 1, runId});
-                sawLvs = true;
-            }
-        }
+    for (const auto& f : session.call("flow_list", {}).value.toArray()) {
+        const QString run = f.toObject()["run"].toString();
+        const QJsonObject report = session.call("flow_report", {{"run", run}}).value.toObject(), d = metricsOf(report, "drc"), l = metricsOf(report, "lvs");
+        if (d["violations"].isDouble()) checks.append({"drc", d["violations"].toInt() == 0 ? "clean" : "violations", d["violations"].toInt(), run}), drc = true;
+        if (l["matched"].isBool()) checks.append({"lvs", l["matched"].toBool() ? "clean" : "violations", l["mismatches"].toInt(), run}), lvs = true;
     }
-    if (!sawDrc) checks.append({"drc", snap.totalLayouts > 0 ? "pending" : "clean", 0, snap.activeLib + "/" + snap.activeCell});
-    if (!sawLvs) checks.append({"lvs", snap.totalSchematics > 0 ? "pending" : "clean", 0, snap.activeLib + "/" + snap.activeCell});
-    if (!sawExtract) {
-        QString extractedCell;
-        auto& ws = session.workspace();
-        for (const auto& ln : ws.libraries()) {
-            if (!isUserLib(ln)) continue;
-            auto& lib = ws.library(ln);
-            for (const auto& cn : lib.cells()) {
-                for (const auto& vi : lib.views(cn)) {
-                    if (vi.name == "extracted" || vi.type == "extracted") {
-                        extractedCell = QString::fromStdString(ln + "/" + cn + "/" + vi.name);
-                        break;
-                    }
-                }
-                if (!extractedCell.isEmpty()) break;
-            }
-            if (!extractedCell.isEmpty()) break;
-        }
-        if (!extractedCell.isEmpty()) checks.append({"extraction", "clean", 0, extractedCell});
-        else checks.append({"extraction", snap.totalLayouts > 0 ? "pending" : "clean", 0, snap.activeTech});
-    }
+    const QString cell = snap.activeCell.isEmpty() ? QString() : snap.activeLib + "/" + snap.activeCell;
+    if (!drc) checks.append({"drc", "not run", 0, cell});
+    if (!lvs) checks.append({"lvs", "not run", 0, cell});
     w->setChecks(checks);
 }
 
 void hydratePanel(RuleDeckPanel* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
-    const QString tech = snap.activeTech.isEmpty() ? QStringLiteral("sg13g2") : snap.activeTech;
-    const QString deck = QString(
-        "# Active OpenVLSI Process Rules (%1)\n"
-        "M1.W.1  min_width  Metal1  0.16\n"
-        "M1.S.1  min_space  Metal1  0.18\n"
-        "M2.W.1  min_width  Metal2  0.20\n"
-        "M2.S.1  min_space  Metal2  0.21\n"
-        "M3.W.1  min_width  Metal3  0.20\n"
-        "M3.S.1  min_space  Metal3  0.21\n"
-        "V1.E.1  enclosure  Metal1/Via1  0.05\n"
-        "TM1.D.1 density    TopMetal1  0.25\n").arg(tech);
+    const layout::Tech* tech = snap.activeTech.isEmpty() ? nullptr : layout::findTech(snap.activeTech.toStdString());
+    if (!tech || tech->rules.empty()) return nothingYet(w, "No rules to show: the library in front has no process, or its kit lists none. Attach one with File > Install PDK…, or load a rule file.");
+    QString deck = "# " + snap.activeTech + ", as its kit gives its rules, in um\n";
+    for (const auto& r : tech->rules) {
+        const QString on = QString::fromStdString(r.layer + (r.other.empty() ? "" : "/" + r.other)), check = QString::fromStdString(r.check);
+        deck += QString("%1  %2  %3  %4\n").arg(QString::fromStdString(r.name).replace(' ', '_'), check == "width" || check == "space" || check == "area" ? "min_" + check : check, on.isEmpty() ? "-" : on).arg(r.value);
+    }
     w->loadDeck(deck);
 }
 
 void hydratePanel(PowerIntegrityPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
+    (void)shell;
+    const QString run = builtRun(session);
+    const QJsonObject report = run.isEmpty() ? QJsonObject() : session.call("power_report", {{"run", run}}).value.toObject();
     QList<ReliabilityRail> rails;
-    // 1. Prefer real power from active digital flow runs
-    const QJsonObject flowRep = latestDigitalFlowReport(session);
-    if (!flowRep.isEmpty()) {
-        const double pW = flowRep.value("power").toDouble(flowRep.value("power_w").toDouble(0.0));
-        const double vdd = 1.2;
-        const double iMa = (pW > 0.0) ? (pW / vdd) * 1e3 : 0.0;
-        if (iMa > 0.0) {
-            const QString des = flowRep.value("design").toString("digital");
-            const double irMv = std::clamp(iMa * 0.45, 0.2, 48.0);
-            rails.append({QString("VDD (%1)").arg(des), irMv, 50.0, iMa, iMa * 2.5, irMv * 0.12});
-            rails.append({QString("VSS (%1)").arg(des), irMv * 0.8, 50.0, iMa, iMa * 2.5, irMv * 0.10});
-        }
+    for (const auto& v : report["nets"].toArray()) {
+        const QJsonObject n = v.toObject(), worst = n["em"]["worst"].toObject();
+        // (held to a twentieth of the supply, as is usual; its heating is not computed)
+        rails.append({n["net"].toString() + ", " + run, n["worst_drop_mv"].toDouble(), 50.0 * report["supply_v"].toDouble(), worst["current_ma"].toDouble(), worst["limit_ma"].toDouble(), std::numeric_limits<double>::quiet_NaN()});
     }
-    // 2. Otherwise inspect actual supply nets in the active schematic (no fabricated VDD_SRAM/AVDD rails)
-    if (rails.isEmpty()) {
-        const auto snap = captureWorkspaceSnapshot(session, shell);
-        if (!snap.activeLib.isEmpty() && !snap.activeCell.isEmpty()) {
-            const cmd::Result erc = session.call("schematic_check", {{"library", snap.activeLib}, {"cell", snap.activeCell}, {"view", "schematic"}});
-            if (erc.ok) {
-                for (const auto& nv : erc.value.toObject().value("nets").toArray()) {
-                    const QString n = nv.toObject().value("name").toString();
-                    const QString lo = n.toLower();
-                    if (lo.contains("vdd") || lo.contains("vcc") || lo.contains("vss") || lo.contains("gnd")) {
-                        const int fanout = nv.toObject().value("terminals").toArray().size();
-                        const double iMa = std::max(0.1, double(fanout) * 0.05);
-                        rails.append({QString("%1 (%2)").arg(n, snap.activeCell), iMa * 1.2, 50.0, iMa, std::max(5.0, iMa * 5.0), iMa * 0.2});
-                    }
-                }
-            }
-        }
-    }
-    if (!rails.isEmpty()) w->setRails(rails);
+    if (rails.isEmpty()) return nothingYet(w, run.isEmpty() ? "No chip has been built here yet. Once one is, its power analysis gives the voltage drop and the electromigration of its supplies."
+                                                             : "The power grid of " + run + " has not been analyzed yet: Power in its Implement window does it (power_analyze).");
+    w->setRails(rails);
 }
 
 void hydratePanel(TimingBudgetWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    QList<BlockTimingBudget> budgets;
-    auto& ws = session.workspace();
-    for (const auto& ln : ws.libraries()) {
-        if (!isUserLib(ln)) continue;
-        auto& lib = ws.library(ln);
-        for (const auto& cn : lib.cells()) {
-            int n = 0;
-            for (const auto& vi : lib.views(cn)) {
-                try {
-                    if (vi.name == "layout") n += static_cast<int>(lib.layoutShapes(cn, "layout").size());
-                    else if (vi.name == "schematic") n += static_cast<int>(lib.instances(cn, "schematic").size());
-                } catch (...) {}
-            }
-            n = std::max(1, n);
-            budgets.append({QString::fromStdString(cn), 2.0, std::clamp(0.45 + 0.012 * n, 0.3, 1.85), "etm"});
-        }
-    }
-    (void)shell;
-    if (!budgets.isEmpty()) w->setBudgets(budgets);
+    (void)session, (void)shell;
+    nothingYet(w, "No budgets yet: how much of a clock period each block may use, and uses. They come from you, or from a timing model of each block.");
 }
 
 void hydratePanel(SiDelayPanel* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
-    if (!snap.spefFiles.isEmpty()) {
-        w->loadSpef(snap.spefFiles.first());
-        return;
-    }
-    QList<SiDelayRow> rows;
-    if (!snap.activeLib.isEmpty() && !snap.activeCell.isEmpty()) {
-        const cmd::Result erc = session.call("schematic_check", {{"library", snap.activeLib}, {"cell", snap.activeCell}, {"view", "schematic"}});
-        if (erc.ok) {
-            int idx = 1;
-            for (const auto& nv : erc.value.toObject().value("nets").toArray()) {
-                const QString net = nv.toObject().value("name").toString();
-                const int fanout = std::max(1, static_cast<int>(nv.toObject().value("terminals").toArray().size()));
-                rows.append({net, 18.0 * fanout, 19.2 * fanout, 2.5 * idx});
-                ++idx;
-            }
-        }
-    }
-    if (rows.isEmpty() && !snap.activeCell.isEmpty()) {
-        rows.append({snap.activeCell + "/clk", 42.0, 44.5, 4.1});
-        rows.append({snap.activeCell + "/data_bus", 68.0, 73.2, 9.8});
-    }
-    if (!rows.isEmpty()) w->setRows(rows);
+    if (!snap.spefFiles.isEmpty()) w->loadSpef(snap.spefFiles.first());
+    else nothingYet(w, "No extracted wires yet: what a neighbour's switching does to a net's delay is worked out from a SPEF file, which building a chip writes.");
 }
 
 void hydratePanel(StaticErcWidget* w, Session& session, const Shell& shell) {
@@ -656,24 +514,25 @@ void hydratePanel(IssueBrowserWidget* w, Session& session, const Shell& shell) {
                 issues.append({QString("ERC-%1").arg(id++), "erc", "SCH.WARN", "warning", wv.toString(), snap.activeLib + "/" + snap.activeCell});
         }
     }
-    if (issues.isEmpty()) {
-        issues.append({"INFO-1", "flow", "WORKSPACE.CLEAN", "info",
-                       QStringLiteral("Active workspace '%1' (%2 user cells, %3 shapes) has 0 open ERC/DRC blockers.")
-                           .arg(snap.activeLib.isEmpty() ? "workspace" : snap.activeLib).arg(snap.totalCells).arg(snap.totalShapes),
-                       snap.activeLib + "/" + snap.activeCell});
-    }
+    if (issues.isEmpty())
+        nothingYet(w, snap.activeCell.isEmpty() ? QString("No schematic to check yet.") : "The electrical check of " + snap.activeLib + "/" + snap.activeCell + " finds nothing. The layout's own checks are in Physical Verification.");
     w->setIssues(issues);
 }
 
 void hydratePanel(DesignAssistantWidget* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
+    bool drc = false, lvs = false;  // both, at least once, on some layout
+    for (const auto& v : session.call("verify_list", {}).value.toArray()) {
+        const QJsonObject r = v.toObject();
+        drc |= r["kind"] == "drc" && r["clean"].toBool(), lvs |= r["kind"] == "lvs" && r["matched"].toBool();
+    }
     w->setSteps({
         {"pdk",   "1. Attach PDK / Process Kit",           "kit_install",             "Install device symbols & rules (" + (snap.activeTech.isEmpty() ? "none yet" : snap.activeTech) + ")", !snap.activeTech.isEmpty()},
         {"sch",   "2. Capture Schematics & Run ERC",       "schematic_check",         QString("%1 schematic view(s) in workspace").arg(snap.totalSchematics), snap.totalSchematics > 0},
         {"sim",   "3. Simulate Pre-Layout in TreeSPICE",   "simulate",                QString("%1 .raw waveform(s) recorded").arg(snap.rawFiles.size()), !snap.rawFiles.isEmpty()},
         {"lay",   "4. Hand Layout / Manual P&R or Flow",   "ui_manual_soc_workbench", QString("%1 layout view(s), %2 shapes").arg(snap.totalLayouts).arg(snap.totalShapes), snap.totalShapes > 0},
-        {"ver",   "5. Run DRC, LVS & RCX/PEX Signoff",     "verify_drc",              "Verify layout rules, netlist match, and extracted parasitics", false},
+        {"ver",   "5. Run DRC, LVS & RCX/PEX Signoff",     "verify_drc",              "Verify layout rules, netlist match, and extracted parasitics", drc && lvs},
         {"ship",  "6. Tapeout Readiness & GDSII Export",   "ship_view",               "Complete Ship It checklist and stream out GDSII", false}
     });
 }
@@ -731,181 +590,123 @@ void hydratePanel(AtpgWorkbenchWidget* w, Session& session, const Shell& shell) 
         w->extractFaultsFromVerilog(snap.rtlFiles.first());
         return;
     }
-    w->setFaults({{snap.activeCell + "/clk", "sa0", true}, {snap.activeCell + "/rst_n", "sa1", true}});
+    nothingYet(w, "No Verilog here yet. The faults to test for are those of a design's gates; a chip built with scan chains gets its patterns from dft_patterns.");
 }
 
 void hydratePanel(EcoWorkbenchWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    if (!snap.activeSpiceNetlist.isEmpty()) {
-        const QStringList lines = snap.activeSpiceNetlist.split('\n', Qt::SkipEmptyParts);
-        w->compare(lines, lines);
-    }
+    (void)session, (void)shell;
+    nothingYet(w, "Nothing to compare yet: two netlists, before a change and after it.");
 }
 
 void hydratePanel(ScanDftViewWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    QList<ScanChainSpec> chains;
-    // Prefer real digital flow run register / scan chain data
-    const QJsonObject flowRep = latestDigitalFlowReport(session);
-    if (!flowRep.isEmpty()) {
-        const int nChains = std::max(1, flowRep.value("scan_chains").toInt(1));
-        const int nRegs = flowRep.value("registers").toInt(flowRep.value("sequential_cells").toInt(0));
-        const QString des = flowRep.value("design").toString("digital_top");
-        if (nRegs > 0) {
-            const int perChain = std::max(1, (nRegs + nChains - 1) / nChains);
-            for (int c = 0; c < nChains; ++c) {
-                QStringList fl;
-                const int lo = c * perChain;
-                const int hi = std::min(nRegs, lo + perChain);
-                for (int k = lo; k < hi; ++k) fl << QString("%1/reg_%2").arg(des).arg(k);
-                if (!fl.isEmpty())
-                    chains.append({QString("scan_chain_%1").arg(c), QString("scan_in_%1").arg(c), QString("scan_out_%1").arg(c), fl, 1});
-            }
-        }
-    }
-    if (chains.isEmpty()) {
-        QStringList flops;
-        auto& ws = session.workspace();
-        for (const auto& ln : ws.libraries()) {
-            if (!isUserLib(ln)) continue;
-            for (const auto& cn : ws.library(ln).cells()) {
-                if (isGeneratedPrimitiveCell(cn)) continue;
-                flops << QString::fromStdString(cn + "/ff_q");
-            }
-        }
-        if (flops.isEmpty()) flops << (snap.activeCell + "/ff0") << (snap.activeCell + "/ff1");
-        chains.append({"chain_0", "scan_in_0", "scan_out_0", flops, 1});
-    }
-    w->setChains(chains);
+    (void)session, (void)shell;
+    nothingYet(w, "No scan chains yet. A chip gets them when it is built with scan_chains above 0; Test Patterns… in its Implement window then makes its manufacturing test.");
 }
 
 void hydratePanel(ClockCrossingViewsWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
+    (void)shell;
+    const QString run = builtRun(session);
     QList<ClockDomainRow> domains;
-    QList<ClockCrossingRow> crossings;
-
-    // 1. Parse real clocks from workspace Verilog/SV RTL files (always_ff / always @(posedge <clk>))
-    std::map<QString, int> clkCounts;
-    const QRegularExpression reClk(QStringLiteral(R"(\b(?:posedge|negedge)\s+([A-Za-z_][A-Za-z0-9_]*))"));
-    for (const QString& fp : snap.rtlFiles) {
-        const QString base = QFileInfo(fp).fileName().toLower();
-        if (base.startsWith("tb_") || base.contains("harness")) continue;
-        QFile f(fp);
-        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-        const QString text = QString::fromUtf8(f.readAll());
-        auto it = reClk.globalMatch(text);
-        while (it.hasNext()) {
-            const QString sig = it.next().captured(1);
-            const QString lo = sig.toLower();
-            if (lo.contains("rst") || lo.contains("reset")) continue;
-            clkCounts[sig] += 1;
+    if (!run.isEmpty()) {
+        const double period = session.call("flow_status", {{"run", run}}).value.toObject()["clock_period_ns"].toDouble();
+        for (const auto& v : session.call("flow_clock_tree", {{"run", run}}).value.toObject()["clocks"].toArray()) {
+            const QJsonObject c = v.toObject(), root = c["nodes"][0].toObject();
+            domains.append({c["clock"].toString(), root["name"].toString(), int(domains.size()), root["sinks"].toInt(), period});
         }
     }
-    // 2. Also incorporate real clock tree info from digital flow run if present
-    const QJsonObject flowRep = latestDigitalFlowReport(session);
-    const double flowPeriodNs = flowRep.value("clock_period_ns").toDouble(10.0);
-    if (!flowRep.isEmpty()) {
-        const QString runId = flowRep.value("_run").toString();
-        const cmd::Result ct = session.call("flow_clock_tree", {{"run", runId}});
-        if (ct.ok && ct.value.isObject()) {
-            const int sinks = ct.value.toObject().value("sinks").toInt(0);
-            const QString clkName = ct.value.toObject().value("clock").toString("clk");
-            if (sinks > 0) clkCounts[clkName] = std::max(clkCounts[clkName], sinks);
-        }
-    }
-    int grp = 0;
-    QStringList clkNames;
-    for (const auto& [name, cnt] : clkCounts) {
-        domains.append({name, name, grp++, cnt, flowPeriodNs});
-        clkNames << name;
-    }
-    for (int i = 0; i + 1 < clkNames.size(); ++i) {
-        crossings.append({clkNames[i], clkNames[i + 1], 1, "2ff_sync_check"});
-    }
-    if (domains.isEmpty()) {
-        // Single-clock workspace fallback using actual design cell (no fabricated clk_core/clk_io)
-        const QString root = snap.activeCell.isEmpty() ? QStringLiteral("top") : snap.activeCell;
-        domains.append({root + "_clk", root, 0, std::max(1, snap.totalCells), 10.0});
-    }
-    w->setData(domains, crossings);
+    if (domains.isEmpty()) return nothingYet(w, "No clocks to show yet: they are read from the clock tree of a chip that is built.");
+    w->setData(domains, {});
+    if (domains.size() > 1) nothingYet(w, "What crosses from one clock to another is not listed here: it has not been checked.");
 }
 
 void hydratePanel(PowerIntentWidget* w, Session& session, const Shell& shell) {
-    if (w) w->setModel(derivePowerIntent(session, shell));
+    (void)session, (void)shell;
+    nothingYet(w, "No power intent yet: which parts of the chip have a supply of their own, and when each is off. Write it here, or load it as UPF.");
 }
 void hydratePanel(PowerDiagramWidget* w, Session& session, const Shell& shell) {
-    if (w) w->setModel(derivePowerIntent(session, shell));
+    (void)session, (void)shell;
+    nothingYet(w, "No power intent yet: which parts of the chip have a supply of their own, and when each is off. Load or write it as UPF in Power Intent.");
 }
 void hydratePanel(PowerDebugWidget* w, Session& session, const Shell& shell) {
-    if (w) w->setModel(derivePowerIntent(session, shell));
+    (void)session, (void)shell;
+    nothingYet(w, "No power intent yet: which parts of the chip have a supply of their own, and when each is off. Load or write it as UPF in Power Intent.");
 }
 void hydratePanel(UpfCheckerWindow* w, Session& session, const Shell& shell) {
-    if (w) w->setModel(derivePowerIntent(session, shell));
+    (void)session, (void)shell;
+    nothingYet(w, "No power intent yet: which parts of the chip have a supply of their own, and when each is off. Load or write it as UPF in Power Intent.");
 }
 void hydratePanel(UpfAnalyzeWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto intent = derivePowerIntent(session, shell);
-    QStringList pins, nets;
-    for (const auto& d : intent.domains) {
-        nets << d.supplyNet << d.groundNet;
-        for (const auto& el : d.elements) pins << el + "/in" << el + "/out";
-    }
-    w->setCandidates(pins, nets);
+    (void)session, (void)shell;
+    nothingYet(w, "No power intent yet: which parts of the chip have a supply of their own, and when each is off. Load or write it as UPF in Power Intent.");
 }
 void hydratePanel(VoltageAreasWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto intent = derivePowerIntent(session, shell);
-    QList<VoltageArea> areas;
-    int ord = 0;
-    for (const auto& d : intent.domains) {
-        areas.append({d.name, {QRectF(ord * 300.0, 0.0, 260.0, 240.0)}, ord});
-        ++ord;
-    }
-    w->setAreas(areas);
+    (void)session, (void)shell;
+    nothingYet(w, "No voltage areas yet: where on the die each supply of its own reaches. They belong to a power intent (UPF).");
 }
 void hydratePanel(LowPowerCellsWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setCells({
-        {"ISO_CLAMP0_X2", "isolation", "PD_CORE", "A EN Z VDD VSS"},
-        {"LVL_UP_X1",     "level_shifter", "PD_AMS", "A Z VDDL VDDH VSS"},
-        {"RET_DFF_X1",    "retention", "PD_SRAM", "D CLK SAVE RESTORE Q VDD_AON VSS"},
-        {"HDR_SW_X8",     "power_switch", "PD_CORE", "SLEEP VDD_IN VDD_OUT"}
-    });
+    (void)shell;
+    QList<LowPowerCellEntry> cells;
+    static const QRegularExpression isolation("iso(buf|lat|and|or)|inputiso"), shifter("lsbuf|level_?shift|lvl"), retention("retention|_ret_|dfret"), gate("header|footer|pwr_?switch|power_?switch|sleep");
+    for (const auto& ln : session.workspace().libraries()) {
+        auto& lib = session.workspace().library(ln);
+        for (const auto& cn : lib.cells()) {
+            const QString name = QString::fromStdString(cn);
+            const char* role = name.contains(isolation) ? "isolation" : name.contains(shifter) ? "level_shifter" : name.contains(retention) ? "retention" : name.contains(gate) ? "power_switch" : nullptr;
+            if (!role) continue;
+            QStringList pins;
+            for (const auto& v : lib.views(cn)) if (v.type == "symbol") for (const auto& p : lib.pins(cn, v.name)) pins << QString::fromStdString(p.name);
+            cells.append({name, role, QString::fromStdString(ln), pins.join(' ')});
+        }
+    }
+    if (cells.isEmpty()) return nothingYet(w, "No cells for switching parts of a chip off are in this workspace. SkyWater's standard cells have some; IHP's SG13G2 has none.");
+    w->setCells(cells);
 }
 void hydratePanel(PgPatternDiagramWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    w->setData({
-        {"VDD_CORE", "TopMetal1", 5.0, 38.0, true},
-        {"VSS",      "TopMetal1", 5.0, 38.0, false},
-        {"VDD_CORE", "Metal5",    2.0, 24.0, true},
-        {"VSS",      "Metal5",    2.0, 24.0, false}
-    }, derivePowerIntent(session, shell));
+    (void)session, (void)shell;
+    nothingYet(w, "No power grid pattern yet. A chip gets its grid as it is built; its Implement window shows it drawn, and Power what it loses.");
 }
 
 void hydratePanel(FlowGatesWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    w->setData(
-        {{"drc_errors", 0.0, false, GateMode::Gating, false, {}},
-         {"lvs_mismatches", 0.0, false, GateMode::Gating, false, {}},
-         {"wns_ns", 0.0, true, GateMode::Gating, false, {}}},
-        {{"drc_errors", 0.0}, {"lvs_mismatches", 0.0}, {"wns_ns", 0.12}},
-        {{"workspace_audit", "OpenVLSI", "1.0", "workspace:" + snap.activeLib, {}, {{"cells", QString::number(snap.totalCells)}}, {}}});
+    (void)shell;
+    const QString run = builtRun(session);
+    if (run.isEmpty()) return nothingYet(w, "No chip has been built here yet, so there is nothing to pass or fail. Implement builds one.");
+    const QJsonObject report = session.call("flow_report", {{"run", run}}).value.toObject(), status = session.call("flow_status", {{"run", run}}).value.toObject();
+    const QJsonObject finish = metricsOf(report, "finish"), drc = metricsOf(report, "drc"), lvs = metricsOf(report, "lvs");
+    QMap<QString, double> got;  // (one that is missing fails)
+    if (drc["violations"].isDouble()) got["drc_errors"] = drc["violations"].toDouble();
+    if (lvs["matched"].isBool()) got["lvs_mismatches"] = lvs["matched"].toBool() ? 0 : std::max(1, lvs["mismatches"].toInt());
+    if (finish["setup_slack_ns"].isDouble()) got["setup_slack_ns"] = finish["setup_slack_ns"].toDouble();
+    if (finish["hold_slack_ns"].isDouble()) got["hold_slack_ns"] = finish["hold_slack_ns"].toDouble();
+    QList<StepProvenance> steps;
+    for (const auto& v : status["stages"].toArray()) {
+        const QJsonObject o = v.toObject();
+        StepProvenance step;
+        const QString name = o["name"].toString();
+        step.stepId = name, step.toolName = name == "synth" ? "Yosys" : name == "drc" || name == "lvs" ? "KLayout" : "OpenROAD", step.stdoutLog = "Of " + run + ": " + o["state"].toString(), step.runtimeSec = o["elapsed_s"].toDouble();
+        steps.append(step);
+    }
+    w->setData({{"drc_errors", 0.0, false, GateMode::Gating, false, {}}, {"lvs_mismatches", 0.0, false, GateMode::Gating, false, {}}, {"setup_slack_ns", 0.0, true, GateMode::Gating, false, {}}, {"hold_slack_ns", 0.0, true, GateMode::Gating, false, {}}}, got, steps);
 }
 
 void hydratePanel(CornerPerfWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setData(
-        {{"tt_27c", "tt", 1.2, 27.0, true}, {"ss_125c", "ss", 1.08, 125.0, true}, {"ff_m40c", "ff", 1.32, -40.0, true}},
-        {{"tpd_ps", std::nullopt, std::nullopt, 120.0}, {"power_mw", std::nullopt, std::nullopt, 250.0}},
-        {{"tt_27c", {{"tpd_ps", 62.0}, {"power_mw", 110.0}}},
-         {"ss_125c", {{"tpd_ps", 98.0}, {"power_mw", 92.0}}},
-         {"ff_m40c", {{"tpd_ps", 44.0}, {"power_mw", 148.0}}}});
+    (void)shell;
+    const QString run = builtRun(session);
+    const QJsonArray corners = run.isEmpty() ? QJsonArray() : session.call("timing_report", {{"run", run}}).value.toObject()["corners"].toArray();
+    if (corners.isEmpty()) return nothingYet(w, run.isEmpty() ? "No chip has been built here yet. Once one is, its timing at every corner of the process is listed here; a circuit's corners are in its simulation view."
+                                                               : "The timing of " + run + " has not been analyzed at its corners yet: Timing in its Implement window does it (timing_analyze).");
+    QList<CornerDef> defs;
+    QMap<QString, QMap<QString, double>> values;
+    for (const auto& v : corners) {
+        const QJsonObject c = v.toObject();
+        const QString name = c["corner"].toString() + (corners[0].toObject()["mode"] == c["mode"] ? QString() : " " + c["mode"].toString()), file = c["liberty"][0].toString();
+        // its voltage and temperature, as the foundry's file is named: ..._slow_1p08V_125C.lib, ...__ss_n40C_1v60.lib
+        static const QRegularExpression volts("(\\d)[pv](\\d+)V?"), heat("([mn]?)(\\d+)C");
+        const auto u = volts.match(file), t = heat.match(file);
+        const double none = std::numeric_limits<double>::quiet_NaN();
+        defs.append({name, c["corner"].toString(), u.hasMatch() ? (u.captured(1) + "." + u.captured(2)).toDouble() : none, t.hasMatch() ? (t.captured(1).isEmpty() ? 1 : -1) * t.captured(2).toDouble() : none, true});
+        values[name] = {{"setup_slack_ns", c["setup_slack_ns"].toDouble()}, {"hold_slack_ns", c["hold_slack_ns"].toDouble()}};
+    }
+    w->setData(defs, {{"setup_slack_ns", std::nullopt, 0.0, std::nullopt}, {"hold_slack_ns", std::nullopt, 0.0, std::nullopt}}, values);
 }
 
 void hydratePanel(WaveTableWidget* w, Session& session, const Shell& shell) {
@@ -955,78 +756,85 @@ void hydratePanel(TraceInfoWidget* w, Session& session, const Shell& shell) {
 }
 
 void hydratePanel(PathCompareWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    // Bind ONLY to real digital flow timing runs (never label an analog op-amp as reg2reg!)
-    const QJsonObject flowRep = latestDigitalFlowReport(session);
-    if (!flowRep.isEmpty()) {
-        const QString des = flowRep.value("design").toString("digital_top");
-        const double setupSlack = flowRep.value("setup_slack").toDouble(flowRep.value("wns").toDouble(0.0));
-        const double period = flowRep.value("clock_period_ns").toDouble(10.0);
-        const double arr = std::max(0.1, period - setupSlack);
-        w->setComparison(des + "/critical_reg2reg", setupSlack, setupSlack + 0.02,
-                         {{"launch_ff", arr * 0.18, arr * 0.18},
-                          {"comb_logic", arr * 0.56, arr * 0.54},
-                          {"interconnect_rc", arr * 0.26, arr * 0.26}});
-        return;
-    }
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    if (!snap.rtlFiles.isEmpty()) {
-        const QString mod = QFileInfo(snap.rtlFiles.first()).completeBaseName();
-        w->setComparison(mod + " (run flow_run / timing_analyze for post-PnR STA)", 0.0, 0.0,
-                         {{"pending_sta", 0.0, 0.0}});
-    }
+    (void)session, (void)shell;
+    nothingYet(w, "Nothing to compare yet: one path as two analyses see it.");
 }
 
 void hydratePanel(PathDelayProfileWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setStages({{"u_launch_ff", 0.12, 0.04}, {"u_mux", 0.09, 0.06}, {"u_mac_add", 0.24, 0.11}, {"u_cap_ff", 0.06, 0.03}});
+    (void)shell;
+    const QString run = builtRun(session);
+    const QJsonArray steps = run.isEmpty() ? QJsonArray() : session.call("flow_slacks", {{"run", run}, {"most", 1}}).value.toObject()["paths"][0]["steps"].toArray();
+    QList<DelayStage> stages;
+    for (qsizetype k = 1; k < steps.size(); ++k) {
+        const QJsonObject from = steps[k - 1].toObject(), to = steps[k].toObject();
+        const double took = to["arrival_ns"].toDouble() - from["arrival_ns"].toDouble();
+        const QString at = to["instance"].toString().isEmpty() ? to["pin"].toString() : to["instance"].toString();
+        if (stages.isEmpty() || stages.last().label != at) stages.append({at, 0.0, 0.0});
+        (from["instance"] == to["instance"] && !to["instance"].toString().isEmpty() ? stages.last().cellDelayNs : stages.last().netDelayNs) += took;
+    }
+    if (stages.isEmpty()) return nothingYet(w, "No chip has been built here yet: its paths are read from its routed layout.");
+    w->setWindowTitle("Path Delay Profile: the slowest path of " + run);
+    w->setStages(stages);
 }
 
 void hydratePanel(MetricHistogramWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setData("Setup Slack", "ns", {0.04, 0.08, 0.12, 0.15, 0.18, 0.21, 0.24, 0.29, 0.35, 0.42}, 6);
+    (void)shell;
+    const QString run = builtRun(session);
+    std::vector<double> slacks;
+    if (!run.isEmpty()) for (const auto& p : session.call("flow_slacks", {{"run", run}, {"most", 2000}}).value.toObject()["paths"].toArray()) slacks.push_back(p.toObject()["slack_ns"].toDouble());
+    if (slacks.empty()) return nothingYet(w, "No chip has been built here yet: its paths are read from its routed layout.");
+    w->setData("Setup slack of " + run, "ns", slacks, 20);
 }
 
 void hydratePanel(TimingDriverWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    const QString top = snap.activeCell.isEmpty() ? "soc_top" : snap.activeCell;
-    w->setPaths({
-        {0.14, top + "/u_reg_a/Q", top + "/u_reg_b/D", "clk_core", "route", 0.015},
-        {0.31, top + "/in_bus[0]", top + "/u_reg_a/D", "in2reg",   "route", 0.010}
-    });
+    (void)shell;
+    const QString run = builtRun(session);
+    QList<TimingDriverPath> paths;
+    if (!run.isEmpty()) {
+        const QJsonObject got = session.call("flow_slacks", {{"run", run}}).value.toObject();
+        for (const auto& v : got["paths"].toArray()) {
+            const QJsonObject p = v.toObject();
+            paths.append({p["slack_ns"].toDouble(), p["startpoint"].toString(), p["endpoint"].toString(), p["group"].toString(), got["stage"].toString(), std::numeric_limits<double>::quiet_NaN()});
+        }
+    }
+    if (paths.isEmpty()) return nothingYet(w, "No chip has been built here yet: its paths are read from its routed layout.");
+    w->setPaths(paths);
 }
 
 void hydratePanel(FuncSafetyPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setItems({
-        {"FMEDA-CPU", "fmeda", 97.4, 90.0},
-        {"FAULT-SIM", "fault_campaign", 93.2, 90.0},
-        {"LIB-QUAL",  "lib_validation", 99.1, 95.0}
-    });
+    (void)session, (void)shell;
+    nothingYet(w, "No safety analysis here. OpenVLSI does not compute one: figures from a fault campaign or an FMEDA of yours can be listed here.");
 }
 
 void hydratePanel(VerifManagerWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    w->setSessions({
-        {"ERC & Netlist", snap.totalSchematics, 0, snap.totalSchematics > 0 ? "passed" : "pending"},
-        {"RTL Lint / Synth", static_cast<int>(snap.rtlFiles.size()), 0, snap.rtlFiles.isEmpty() ? "pending" : "passed"},
-        {"Layout / Signoff", snap.totalLayouts, 0, snap.totalLayouts > 0 ? "ready" : "pending"}
-    });
+    (void)shell;
+    // Every test, proof and check that ran, by name: how many of its runs passed, and how the last one ended
+    QList<RegressionSession> sessions;
+    const auto count = [&](const QString& name, bool over, bool good, const QString& state) {
+        auto at = std::find_if(sessions.begin(), sessions.end(), [&](const auto& x) { return x.name == name; });
+        if (at == sessions.end()) at = sessions.insert(sessions.end(), {name, 0, 0, {}});
+        if (over) ++(good ? at->passed : at->failed);
+        at->status = !over ? state : good ? "passed" : "failed";
+    };
+    for (const auto& v : session.call("test_list", {}).value.toArray()) { const QJsonObject r = v.toObject(); count("Test " + r["name"].toString(), r["state"] == "done", r["passed"].toBool(), r["state"].toString()); }
+    for (const auto& v : session.call("flow_list", {}).value.toArray()) { const QJsonObject r = v.toObject(); count("Build " + r["design"].toString(), r["state"] == "done", r["clean"].toBool(), r["state"].toString()); }
+    for (const auto& v : session.call("formal_list", {}).value.toArray()) {
+        const QJsonObject r = v.toObject();
+        const bool said = r["passed"].isBool() || r["equivalent"].isBool() || r["proven"].isBool();
+        count("Proof " + r["run"].toString().section('/', 0, 0), r["state"] == "done" && said, r["passed"].toBool() || r["equivalent"].toBool() || r["proven"].toBool(), r["state"].toString());
+    }
+    for (const auto& v : session.call("verify_list", {}).value.toArray()) {
+        const QJsonObject r = v.toObject();
+        if (const QString kind = r["kind"].toString(); kind == "drc" || kind == "lvs")
+            count(kind.toUpper() + " " + r["library"].toString() + "/" + r["cell"].toString(), r["state"] == "done", r[kind == "drc" ? "clean" : "matched"].toBool(), r["state"].toString());
+    }
+    if (sessions.isEmpty()) return nothingYet(w, "Nothing has been tested, proven or checked here yet. Each test bench, build, proof, DRC and LVS that runs is counted here.");
+    w->setSessions(sessions);
 }
 
 void hydratePanel(VplanWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    w->setSections({
-        {"Analog / Mixed-Signal ERC & Sim", snap.totalSchematics > 0 ? 100.0 : 0.0, 0},
-        {"RTL Lint, Synth & VCD Sim", snap.rtlFiles.isEmpty() ? 0.0 : 96.0, 0},
-        {"Physical Layout, DRC/LVS & GDS", snap.totalLayouts > 0 ? 92.0 : 0.0, 0}
-    });
+    (void)session, (void)shell;
+    nothingYet(w, "No plan yet: what has to be shown to work, and how far that is. What has run already is in Verification Management.");
 }
 
 void hydratePanel(RfEmCodesignWidget* w, Session& session, const Shell& shell) {
@@ -1037,117 +845,105 @@ void hydratePanel(RfEmCodesignWidget* w, Session& session, const Shell& shell) {
 }
 
 void hydratePanel(RfKitCheckPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    RfKitSpec spec;
-    spec.kitName = snap.activeTech.isEmpty() ? QStringLiteral("sg13g2") : snap.activeTech;
-    spec.requiredDevices = {"nmos", "pmos", "res", "cap"};
-    spec.availableDevices = {"nmos", "pmos", "res", "cap", "inductor"};
-    spec.maxFreqGhz = 60.0;
-    spec.minViaDensity = 0.05;
-    spec.actualViaDensity = 0.08;
-    w->evaluate(spec);
+    (void)session, (void)shell;
+    nothingYet(w, "Nothing to check yet: a kit, with the devices it has and those a design needs.");
 }
 
 void hydratePanel(ThreeDicWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setData(
-        {{"Die0_Logic", "passivation_front", {0, 0, 1600, 1200}}, {"Die1_HBM", "obs", {100, 100, 600, 900}}},
-        {{"TSV_VDD", "Die0_Logic", "Die1_HBM", 350.0, 500.0}, {"TSV_DQ0", "Die0_Logic", "Die1_HBM", 420.0, 500.0}});
+    (void)session, (void)shell;
+    nothingYet(w, "No stacked dies here: each die, where nothing may be placed on it, and what joins them.");
 }
 
 void hydratePanel(RetimingViewWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setMoves({{"u_mac_pipe_r1", "EX1", "EX2", -12.4, -38.0}});
+    (void)session, (void)shell;
+    nothingYet(w, "No register has been moved here: the flow does not retime. What another tool reports can be loaded.");
 }
 
 void hydratePanel(BusAliasPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setAliases({{"AXI_WDATA", "wdata[31:0]"}, {"CORE_PWR", "{VDD_CORE, VSS}"}});
+    (void)session, (void)shell;
+    nothingYet(w, "No aliases yet: a short name for a group of nets.");
 }
 
 void hydratePanel(PythonHooksPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setHooks({
-        {"Auto-Export GDS after Clean DRC", "ov.layout_export_gds(library=lib, cell=cell, file='out.gds')", "post_drc"},
-        {"Forward MoM R/C to SI Eye",       "ov.ui_layout_3d(sendToSiLengthUm=1000.0)", "post_route"}
-    });
+    (void)session, (void)shell;
+    nothingYet(w, "No hooks yet: a few lines of Python for after a step. They are listed here and not run by themselves.");
 }
 
 void hydratePanel(ScriptParityPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->registerExtension({"menu", "Manual Full-Custom SoC Builder", "ui_manual_soc_workbench"});
-    w->registerExtension({"toolbar", "2.5D/3D Layout & MoM E-Field", "ui_layout_3d"});
-    w->registerExtension({"menu", "Run Custom Workflow JSON", "workflow_run"});
+    (void)session, (void)shell;
+    nothingYet(w, "No menus or buttons of your own yet. A script adds them.");
 }
 
 void hydratePanel(EquivGateManagerWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setPairs({{"u_gold_alu/y0", "u_rev_alu/y0", {"a[0]", "b[0]"}, {"a[0]", "b[0]"}, true}});
+    (void)session, (void)shell;
+    nothingYet(w, "No gates to compare yet. Formal equivalence of a built chip and its Verilog is in its Implement window (formal_equivalence).");
 }
 
 void hydratePanel(FaultOverlayPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
-    w->setFaults({{"FLT-0", snap.activeCell.isEmpty() ? "top" : snap.activeCell, "vdd", "drc", "0 active schematic faults"}});
+    QList<SchematicFault> faults;
+    if (!snap.activeCell.isEmpty()) {
+        const cmd::Result r = session.call("schematic_check", {{"library", snap.activeLib}, {"cell", snap.activeCell}, {"view", "schematic"}});
+        for (const auto& e : r.value.toObject()["errors"].toArray()) faults.append({QString("ERC-%1").arg(faults.size() + 1), snap.activeCell, {}, "erc", e.toString()});
+    }
+    if (faults.isEmpty()) return nothingYet(w, snap.activeCell.isEmpty() ? QString("No schematic to check yet.") : "The electrical check of " + snap.activeLib + "/" + snap.activeCell + " finds no fault.");
+    w->setFaults(faults);
 }
 
 void hydratePanel(TxnAnalyzerWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setRecords({
-        {0, 0.0,  10.0, "AXI_AWADDR 0x4000", 0, "AXI4"},
-        {1, 10.0, 25.0, "AXI_WDATA 0x1A08",  0, "AXI4"},
-        {2, 25.0, 32.0, "AXI_BRESP OKAY",    0, "AXI4"}
-    });
+    (void)session, (void)shell;
+    nothingYet(w, "No transactions yet: what goes over a bus, each from its start to its end.");
 }
 
 void hydratePanel(EcoBufferWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    const auto snap = captureWorkspaceSnapshot(session, shell);
-    w->setLibraryBuffers({"sg13g2_buf_1", "sg13g2_buf_2", "sg13g2_buf_4", "sg13g2_buf_8", "sg13g2_inv_2"});
-    w->validateSelection(snap.activeCell.isEmpty() ? QStringLiteral("clk") : (snap.activeCell + "/out"), {12.0, 12.0});
+    (void)shell;
+    QStringList buffers;
+    for (const auto& ln : session.workspace().libraries())
+        for (const auto& cn : session.workspace().library(ln).cells())
+            if (const QString name = QString::fromStdString(cn); name.contains(QRegularExpression("_(buf|inv)_\\d+$"))) buffers << name;
+    if (buffers.isEmpty()) return nothingYet(w, "No buffers in this workspace yet: a process's standard cells bring them (pdk_install_cells).");
+    w->setLibraryBuffers(buffers);
 }
 
 void hydratePanel(ClockLcmView* w, Session& session, const Shell& shell) {
+    (void)session, (void)shell;
     if (!w || !w->canvas()) return;
-    (void)session; (void)shell;
-    w->canvas()->setCustomPair({"clk_core", 1.0, 0.0, 0.5, 0.08, QColor("#38bdf8")},
-                               {"clk_io",   4.0, 0.0, 0.5, 0.12, QColor("#f59e0b")});
+    w->canvas()->setCustomPair({"clk_core", 1.0, 0.0, 0.5, 0.08, QColor("#38bdf8")}, {"clk_io", 4.0, 0.0, 0.5, 0.12, QColor("#f59e0b")});
+    nothingYet(w, "An example: a clock of 1 ns and one of 4 ns. Open it from a clock graph for clocks of your own.");
 }
 
 void hydratePanel(TestbenchSummaryWidget* w, Session& session, const Shell& shell) {
     if (!w) return;
     const auto snap = captureWorkspaceSnapshot(session, shell);
     TestbenchConfig cfg;
-    cfg.library = snap.activeLib.isEmpty() ? "work" : snap.activeLib;
-    cfg.cell = snap.activeCell.isEmpty() ? "top_tb" : snap.activeCell;
-    cfg.view = "schematic";
-    cfg.simulator = "treespice";
-    cfg.analyses = {{"op", "", true}, {"ac", "dec 20 1k 1G", true}, {"tran", "10p 10n", true}};
-    cfg.variables = {{"VDD", "1.2"}, {"CLOAD", "20f"}};
-    cfg.outputs = {{"Vout", "v(out)", "", true, true, false}};
+    cfg.library = snap.activeLib, cfg.cell = snap.activeCell, cfg.view = "schematic", cfg.simulator = "treespice";
+    QString setup;
+    if (!snap.activeCell.isEmpty())
+        for (const auto& v : session.workspace().library(snap.activeLib.toStdString()).views(snap.activeCell.toStdString())) if (v.type == "maestro") setup = QString::fromStdString(v.name);
+    if (!setup.isEmpty()) {
+        const QJsonObject all = session.call("ade_setup_get", {{"library", snap.activeLib}, {"cell", snap.activeCell}, {"view", setup}}).value.toObject();
+        for (const auto& v : all["tests"][0]["analyses"].toArray()) {
+            const QJsonObject a = v.toObject();
+            QStringList rest;
+            for (auto it = a.begin(); it != a.end(); ++it) if (it.key() != "type" && it.key() != "enabled") rest << it.key() + "=" + it->toVariant().toString();
+            cfg.analyses.append({a["type"].toString(), rest.join(' '), a["enabled"].toBool(true)});
+        }
+        const QJsonObject variables = all["variables"].toObject();
+        for (auto it = variables.begin(); it != variables.end(); ++it) cfg.variables.append({it.key(), it->toVariant().toString()});
+        for (const auto& v : all["outputs"].toArray()) cfg.outputs.append({v.toObject()["name"].toString(), v.toObject()["expression"].toString(), "", true, true, false});
+    }
     w->setConfig(cfg);
+    if (cfg.analyses.isEmpty()) nothingYet(w, snap.activeCell.isEmpty() ? QString("No cell to simulate yet.") : snap.activeLib + "/" + snap.activeCell + " has no simulation set up yet: Simulate on its schematic starts one.");
 }
 
 void hydratePanel(OptimizerPanel* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setProblem(
-        {{"W_nmos_um", 0.5, 10.0, 2.0}, {"W_pmos_um", 1.0, 20.0, 4.0}},
-        {{"tpd_ps", 80.0, false}, {"power_uW", 150.0, false}});
+    (void)session, (void)shell;
+    nothingYet(w, "Nothing to optimize yet. Optimize in a simulation view does it, with its own variables and outputs.");
 }
 
 void hydratePanel(ExplorationFormWidget* w, Session& session, const Shell& shell) {
-    if (!w) return;
-    (void)session; (void)shell;
-    w->setParams({{"VDD", 1.08, 1.32, 3}, {"TEMP", -40.0, 125.0, 3}}, 50);
+    (void)session, (void)shell;
+    nothingYet(w, "No parameters yet. Sweeps and Monte Carlo are set up in a simulation view, with its own variables.");
 }
 
 void hydratePanel(DirectPlotDialog* w, Session& session, const Shell& shell) {
@@ -1155,8 +951,6 @@ void hydratePanel(DirectPlotDialog* w, Session& session, const Shell& shell) {
     const auto snap = captureWorkspaceSnapshot(session, shell);
     DirectPlotContext ctx;
     ctx.availableAnalyses = {"tran", "ac", "dc", "op", "sp"};
-    ctx.nodes = {"out", "in", "vctrl", "vdd"};
-    ctx.sources = {"Vin", "Vdd"};
     if (!snap.activeLib.isEmpty() && !snap.activeCell.isEmpty()) {
         const cmd::Result erc = session.call("schematic_check", {{"library", snap.activeLib}, {"cell", snap.activeCell}, {"view", "schematic"}});
         if (erc.ok) {

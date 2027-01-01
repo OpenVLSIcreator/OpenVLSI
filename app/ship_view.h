@@ -18,6 +18,8 @@ class QTreeWidget;
 
 namespace app {
 
+class TtCheck;
+
 class ShipView : public QMainWindow {
     Q_OBJECT
 public:
@@ -27,6 +29,7 @@ public:
     QString name() const;                        // "first/chip", "gcd/run.1"
     bool chooseShuttle(const QString& name);     // false: it does not take this chip's process
     void showPage(bool project);
+    TtCheck* shuttleCheck();                     // shows the page of Tiny Tapeout's own check; null for another shuttle
     bool mend(const QString& id, bool explain = false);  // what the line's button does; false, and why in message
     bool write(bool draft);                      // the folder; where it is, or why there is none, in message
     void check();                                // reads all reports again
@@ -54,6 +57,7 @@ private:
     QTabWidget* pages_;
     QTreeWidget* lines_;
     QScrollArea* project_;
+    TtCheck* check_;
     QTimer *poll_, *once_;
 };
 

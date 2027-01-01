@@ -2,7 +2,7 @@
 // browser's private storage (OPFS), so nothing leaves this computer and a reload finds it again.
 /* global importScripts, createOpenVLSI, createKLayout, createOpenROAD, createYosys, icarusOn, toolOn, makeOn */
 const WORK = '/work', FILE = `${WORK}/openvlsi.libs`, KEPT = 'openvlsi-project';
-let m = null, folder = null, kept = new Map(), saving = null, again = false;
+let gpuReady = { gpu: false, why: 'this browser has no WebGPU' }, m = null, folder = null, kept = new Map(), saving = null, again = false;
 
 // Text goes in by the heap: Emscripten's own way is the stack, which a command with a big drawing in it overflows
 function text(f, ...a) {
@@ -37,17 +37,33 @@ async function restore(dir = folder, at = WORK) {
     else put(`${at}/${name}`, new Uint8Array(await (await h.getFile()).arrayBuffer()));
   }
 }
+// A file's handle stays open for the next save: Chrome sometimes never answers when one is asked for again just after it was closed, and a project's databases
+// are written at every step. The 64 written last are kept; one the last page still holds (Stop restarts the engine) is asked for again.
+const handles = new Map();
+async function handle(path) {
+  let h = handles.get(path);
+  handles.delete(path);
+  if (!h) {
+    const [d, name] = await place(path, true), file = await d.getFileHandle(name, { create: true });
+    for (let k = 0; !h; ++k) h = await file.createSyncAccessHandle().catch(async (e) => { if (k > 20) throw e; await new Promise((f) => setTimeout(f, 100)); });
+  }
+  handles.set(path, h);
+  if (handles.size > 64) release(handles.keys().next().value);
+  return h;
+}
+const release = (path) => { handles.get(path)?.close(); handles.delete(path); };
+// The list of the project's libraries goes after the libraries, and before what it no longer names goes: whoever leaves halfway finds a project that opens
 async function writeThrough() {
   const now = new Map([...files()].map((f) => [f.path, f.stamp]));
-  for (const [path, stamp] of now) {
+  for (const [path, stamp] of [...now].sort(([a], [b]) => (a === FILE) - (b === FILE))) {
     if (kept.get(path) === stamp) continue;
-    const bytes = m.FS.readFile(path), [d, name] = await place(path, true);
-    const h = await (await d.getFileHandle(name, { create: true })).createSyncAccessHandle();
-    try { h.truncate(0); h.write(bytes, { at: 0 }); h.flush(); } finally { h.close(); }
+    const bytes = m.FS.readFile(path), h = await handle(path);
+    h.write(bytes, { at: 0 }); h.truncate(bytes.length); h.flush();
     kept.set(path, stamp);
   }
   for (const path of [...kept.keys()]) {
     if (now.has(path)) continue;
+    release(path);
     const [d, name] = await place(path, false).catch(() => []);
     if (d) await d.removeEntry(name).catch(() => {});
     kept.delete(path);
@@ -89,19 +105,23 @@ const fetchFor = (kits) => { ready = ready.then(() => Promise.all([...new Set(ki
 // ---- KLayout, which runs a process's own rule decks (web/klayout): a program beside the engine, fetched with the first check. The engine starts it as the
 // desktop app does (flow/subprocess_web.cpp), and it reads and writes the engine's files.
 const KLAYOUT = new Set(['lesson_do', 'verify_drc', 'verify_lvs', 'verify_lvs_report', 'verify_erc', 'verify_extract', 'verify_markers', 'layout_fill']);
-let klayout = null, lessonChecks = false;  // the lesson being done checks a layout
+let klayout = null, lessonChecks = false, lessonBuilds = false;  // the lesson being done checks a layout; builds a chip
 function fetchKlayout() {
   return klayout ??= (async () => {
     postMessage({ event: 'fetching', what: 'KLayout, which checks layouts' });
     importScripts('/engine/klayout.js');
     const program = await WebAssembly.compileStreaming(fetch('/engine/klayout.wasm'));
-    (m.tools ??= {}).klayout = (args, dir) => runKlayout(program, args, dir);
+    (m.tools ??= {}).klayout = (args, dir) => {
+      const check = /report(?:_file)?=\S*\/6_(drc|lvs)\./.exec(args.join(' '))?.[1];
+      if (check) postMessage({ event: 'flow', what: check });
+      return runKlayout(program, args, dir);
+    };
     m.FS.mkdirTree('/tools'); m.FS.writeFile('/tools/klayout', 'in the page\n'); m.FS.chmod('/tools/klayout', 0o755);
     postMessage({ event: 'fetched', what: 'KLayout' });
   })().catch((e) => { klayout = null; throw new Error(`KLayout did not load: ${e.message ?? e}`); });
 }
 // ---- Icarus Verilog, which runs testbenches (web/icarus): four small programs, fetched with the first test, that start one another as on a desktop
-const ICARUS = new Set(['rtl_lint', 'test_run']);
+const ICARUS = new Set(['rtl_lint', 'test_run', 'flow_test_chip']);
 let icarus = null;
 function fetchIcarus() {
   return icarus ??= (async () => {
@@ -117,24 +137,74 @@ function fetchIcarus() {
 }
 // ---- From Verilog to a layout (web/openroad): Yosys and OpenROAD, by OpenROAD-flow-scripts' own scripts, and what stands in for the make that starts them.
 // Fetched with the first run, and with it the process's cells.
-const FLOW = /^(flow_(run|continue|stage|eco|explore|slacks|clock_tree|heat_map|inspect|modules|stage_layout|cell_alternatives|floorplan)|timing_analyze|power_analyze)$/, cells = new Map();
+const FLOW = /^(flow_(run|continue|make_chip|make_macro|stage|eco|explore|slacks|clock_tree|heat_map|inspect|modules|stage_layout|cell_alternatives|floorplan)|timing_analyze|power_analyze)$/, cells = new Map();
 let flow = null;
 const unpack = async (name, to) => { const { unzip } = await import('/studio/zip.js'), r = await fetch(`/engine/packs/${name}.zip`); if (!r.ok) throw new Error(`${name} did not load (${r.status})`); for (const [f, bytes] of Object.entries(await unzip(await r.arrayBuffer()))) if (!f.endsWith('/')) put(to(f), bytes); };
-function fetchFlow(kit) {
-  if (PACKS.includes(kit) && !cells.has(kit)) { cells.set(kit, unpack(`${kit}-flow`, (f) => `/flow/platforms/${kit}/${f.replace(/^flow\//, '')}`)); cells.get(kit).catch(() => cells.delete(kit)); }
+function fetchCells(kit) {
+  if (PACKS.includes(kit) && !cells.has(kit)) { cells.set(kit, unpack(`${kit}-flow`, (f) => (f.startsWith('home/') ? `/home/web_user/${f.slice(5)}` : `/flow/platforms/${kit}/${f.replace(/^flow\//, '')}`))); cells.get(kit).catch(() => cells.delete(kit)); }
+  return Promise.all([cells.get(kit), pack(kit)]);
+}
+// What only some designs use, such as a memory, comes from the open project that publishes it, at the version and with the checksum assets.json has; the browser
+// keeps it. Nothing of it is in this site.
+const things = new Map();
+async function fetchThings(kit, paths, more = []) {  // those the files name, and more by name
+  const list = (await (things.list ??= fetch('/studio/assets.json').then((r) => r.json())))[kit];
+  if (!list) return;
+  const text = paths.map((f) => { try { return m.FS.readFile(f, { encoding: 'utf8' }); } catch { return ''; } }).join('\n');
+  await Promise.all(Object.entries(list.things).filter(([name]) => more.includes(name) || new RegExp(`\\b${name}\\b`).test(text)).map(([name, files]) => {
+    if (!things.has(name)) things.set(name, (async () => {
+      postMessage({ event: 'fetching', what: `${name} (${(files.reduce((a, f) => a + f[1], 0) / 1e6).toFixed(1)} MB, once): ${list.whose}` });
+      const kept = await caches?.open('openvlsi-assets').catch(() => null);
+      await Promise.all(files.map(async ([f, , sum]) => {
+        const url = list.from + f, r = await kept?.match(url) ?? await fetch(url);
+        if (!r.ok) throw new Error(`${f} did not load (${r.status})`);
+        const copy = r.clone(), bytes = new Uint8Array(await r.arrayBuffer()), got = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('');
+        if (got !== sum) { await kept?.delete(url); throw new Error(`${f} is not the file it should be`); }
+        await kept?.put(url, copy).catch(() => {});
+        put(`/flow/platforms/${kit}/${f}`, bytes);
+      }));
+      put('/flow/Makefile', new Uint8Array());  // by which the engine knows the folder: a memory is also simulated with no flow here
+      postMessage({ event: 'fetched', what: name });
+    })().catch((e) => { things.delete(name); throw e; }));
+    return things.get(name);
+  }));
+}
+// Detailed routing's threads, which have to be there before the flow takes this one (web/openroad/thread.js)
+const HELPERS = Math.min(8, navigator.hardwareConcurrency) - 1;
+const hands = { free: [], busy: [], size: () => Math.min(HELPERS, hands.free.length), take() { hands.busy.push(hands.free.pop()); return hands.busy.at(-1); }, done() { for (const w of hands.busy.splice(0)) w.terminate(); } };
+// builds: how many will route before this thread is free again (an exploration's), each with helpers of its own; from the fourth on they route on one
+const readyHands = (builds = 1) => Promise.all(Array.from({ length: Math.max(0, HELPERS * Math.min(3, builds) - hands.free.length) }, () => new Promise((yes) => {
+  const w = new Worker('/engine/openroad/thread.js', { name: 'em-pthread' });
+  w.onmessage = () => { hands.free.push(w); yes(); }; w.onerror = yes;
+})));
+const get = async (f) => { const r = await fetch(`/engine/openroad/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; };
+const program = async (name) => WebAssembly.compile(await new Response((await get(`${name}.wasm.gz`)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+const given = (name) => { m.FS.writeFile(`/tools/${name}`, 'in the page\n'); m.FS.chmod(`/tools/${name}`, 0o755); };
+const stopper = () => { const stop = m.ccall('ov_stop', 'number'); return () => Atomics.load(new Uint8Array(m.HEAPF32.buffer), stop) === 1; };
+let yosys = null;  // by itself it makes gates of a design, to count or to run
+function fetchYosys() {
+  return yosys ??= (async () => {
+    postMessage({ event: 'fetching', what: 'Yosys, which makes gates of Verilog (10 MB, once)' });
+    const module = await program('yosys');  // (first: a script can be loaded but once, should this be tried again)
+    importScripts('/engine/openroad/flow.js', '/engine/openroad/yosys.js');
+    (m.tools ??= {}).yosys = toolOn(m.FS, 'yosys', { create: createYosys, module }, stopper());
+    given('yosys');
+    postMessage({ event: 'fetched', what: 'Yosys' });
+  })().catch((e) => { yosys = null; throw new Error(`Yosys did not load: ${e.message ?? e}`); });
+}
+function fetchFlow(kit, builds) {
   flow ??= (async () => {
-    postMessage({ event: 'fetching', what: 'Yosys and OpenROAD, which build chips (about 25 MB, once)' });
-    importScripts('/engine/openroad/flow.js', '/engine/openroad/openroad.js', '/engine/openroad/yosys.js');
-    const get = async (f) => { const r = await fetch(`/engine/openroad/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; };
-    const program = async (name) => WebAssembly.compile(await new Response((await get(`${name}.wasm.gz`)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-    const [openroad, yosys, merge] = await Promise.all([program('openroad'), program('yosys'), get('merge.rb').then((r) => r.text()), unpack('flow', (f) => `/flow/${f}`), fetchKlayout()]);
-    put('/tools/merge.rb', new TextEncoder().encode(merge)); put('/flow/Makefile', new Uint8Array());
-    const tools = { openroad: toolOn(m.FS, 'openroad', { create: createOpenROAD, module: openroad }), yosys: toolOn(m.FS, 'yosys', { create: createYosys, module: yosys }), klayout: m.tools.klayout };
+    await fetchYosys();
+    postMessage({ event: 'fetching', what: 'OpenROAD, which builds chips (about 18 MB, once)' });
+    importScripts('/engine/openroad/openroad.js');
+    const [openroad, merge, macros] = await Promise.all([program('openroad'), get('merge.rb').then((r) => r.text()), get('macros.tcl').then((r) => r.text()), unpack('flow', (f) => `/flow/${f}`), fetchKlayout()]);
+    put('/tools/merge.rb', new TextEncoder().encode(merge)); put('/tools/macros.tcl', new TextEncoder().encode(macros)); put('/flow/Makefile', new Uint8Array());
+    const tools = { openroad: toolOn(m.FS, 'openroad', { create: createOpenROAD, module: openroad, hands }, stopper()), yosys: m.tools.yosys, klayout: m.tools.klayout };
     Object.assign(m.tools, tools, { gmake: makeOn(m.FS, tools, (what) => postMessage({ event: 'flow', what })) });
-    for (const n of ['openroad', 'yosys', 'gmake']) { m.FS.writeFile(`/tools/${n}`, 'in the page\n'); m.FS.chmod(`/tools/${n}`, 0o755); }
-    postMessage({ event: 'fetched', what: 'Yosys and OpenROAD' });
+    given('openroad'); given('gmake');
+    postMessage({ event: 'fetched', what: 'OpenROAD' });
   })().catch((e) => { flow = null; throw new Error(`the tools that build chips did not load: ${e.message ?? e}`); });
-  return Promise.all([flow, cells.get(kit), pack(kit)]);
+  return Promise.all([flow.then(() => readyHands(builds)), fetchCells(kit)]);
 }
 // A run of KLayout is an instance of its own, started and gone within this call: -rd name=value sets what the script -r reads as $name
 function runKlayout(program, args, dir) {
@@ -159,6 +229,12 @@ const asks = {
       locateFile: (f) => `/engine/${f}`, mainScriptUrlOrBlob: '/engine/openvlsi_core.js',
       print: (l) => l.trim() && postMessage({ event: 'log', line: l }), printErr: (l) => l.trim() && !l.startsWith('QCoreApplication') && postMessage({ event: 'log', line: l }),
     });
+    // Large transistor circuits run on this browser's GPU, where it has one: a worker of its own, which the engine reaches through shared memory
+    if (self.navigator.gpu) {
+      const gpu = new Worker('/studio/gpu-worker.js');
+      gpuReady = new Promise((f) => { gpu.onmessage = ({ data }) => f(data); gpu.onerror = (e) => f({ gpu: false, why: e.message }); });
+      gpu.postMessage({ memory: m.wasmMemory, at: m._ov_gpu_mailbox() });
+    }
     step('finding your project');
     m.FS.mkdirTree(WORK);
     let storage = 'kept';
@@ -186,20 +262,30 @@ const asks = {
     return { storage, commands, stop: { memory: m.HEAPF32.buffer, at: m.ccall('ov_stop', 'number') } };
   },
   async call({ name, args }) {
-    if (name === 'lesson_start') { const l = text('ov_call', 'lesson_list', '{}').value?.find((x) => x.lesson === args.lesson); lessonChecks = !!l?.needs.some((n) => n.endsWith('-checks')); }
+    if (name === 'lesson_start') { const l = text('ov_call', 'lesson_list', '{}').value?.find((x) => x.lesson === args.lesson); lessonChecks = !!l?.needs.some((n) => n.endsWith('-checks')); lessonBuilds = !!l?.needs.some((n) => n.endsWith('-flow')); }
+    if (lessonBuilds && /^lesson_(start|do)$/.test(name)) await Promise.all([fetchIcarus(), fetchFlow('ihp-sg13g2')]);
     const checks = KLAYOUT.has(name) && (name !== 'lesson_do' || lessonChecks);
     if (name === 'kit_install' && args?.kit) fetchFor([args.kit]);
     if (checks || (name === 'lesson_start' && lessonChecks)) await Promise.all([ready, fetchKlayout()]);
     else if (!reads.has(name)) await ready;
     if (ICARUS.has(name)) await fetchIcarus();
-    if (FLOW.test(name)) await fetchFlow(args.platform ?? (args.run && text('ov_call', 'flow_status', JSON.stringify({ run: args.run })).value?.platform));
-    if (!reads.has(name) || checks || name === 'test_run' || FLOW.test(name)) while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
+    if (name === 'rtl_gates' || (name === 'rtl_run' && args.design)) await fetchYosys();
+    if (FLOW.test(name)) await fetchFlow(args.platform ?? (args.run && text('ov_call', 'flow_status', JSON.stringify({ run: args.run })).value?.platform), Object.values(args.sweep ?? {}).reduce((n, v) => n * v.length, 1));
+    if (name === 'flow_make_chip' || name === 'flow_make_macro' || name === 'flow_test_chip') {  // the memories its design has, and the pads
+      const run = text('ov_call', 'flow_status', JSON.stringify({ run: args.run })).value, record = run && JSON.parse(m.FS.readFile(`/work/implementation/${args.run}/run.json`, { encoding: 'utf8' }));
+      await Promise.all([fetchFor([run?.platform]), fetchCells(run?.platform), fetchThings(run?.platform, record?.verilog ?? [], name === 'flow_make_macro' ? [] : ['sg13g2_io'])]);
+    }
+    if (name === 'pdk_install_cells') { const kit = args.kit ?? 'ihp-sg13g2'; await Promise.all([fetchCells(kit), args.set === 'io' && fetchThings(kit, [], ['sg13g2_io'])]); put('/flow/Makefile', new Uint8Array()); }
+    if (name === 'lib_characterize') await fetchCells(/^sky130/.test(args.library) ? 'sky130hd' : 'ihp-sg13g2');  // the foundry's own numbers
+    if (name === 'flow_run' || name === 'test_run' || name === 'rtl_lint') await fetchThings(args.platform ?? 'ihp-sg13g2', args.verilog ?? []);
+    if (args?.flow_run && /^test_/.test(name)) await fetchCells(text('ov_call', 'flow_status', JSON.stringify({ run: args.flow_run })).value?.platform);  // the chip's cells, as models and as transistors
+    if (!reads.has(name) || checks || name === 'test_run' || name === 'flow_test_chip' || name === 'test_spice' || FLOW.test(name)) while (saving) await saving;  // all before it is kept, should this one be stopped (core.js)
     const r = text('ov_call', name, JSON.stringify(args ?? {}));
     if (!r.ok) throw new Error(r.error);
     return r.value;
   },
   changed() { save(); },
-  plots: ({ plots }) => must(text('ov_plots', JSON.stringify(plots))),
+  window: (now) => must(text('ov_window', JSON.stringify({ plots: now.plots, tabs: now.tabs, benches: now.benches }))),
   scene: ({ library, cell, view }) => must(text('ov_scene', library, cell, view)),
   hit: ({ library, cell, view, x, y, tolerance }) => must(text('ov_hit', library, cell, view, x, y, tolerance)),
   placed: ({ library, cell, view, orient }) => must(text('ov_placed', library, cell, view, 0, 0, orient)),
@@ -217,6 +303,8 @@ const asks = {
   },
   layoutHit: ({ library, cell, view, x, y, tolerance }) => must(text('ov_layout_hit', library, cell, view, x, y, tolerance)),
   read: ({ path }) => m.FS.readFile(path),
+  // From how many transistors a fast simulation goes to the GPU, and whether there is one (check-gpu.mjs)
+  async gpu({ from }) { const r = await gpuReady; if (from !== undefined) m._ov_gpu_from(from); return { ...r, runs: new Uint32Array(m.wasmMemory.buffer, m._ov_gpu_mailbox() + 172, 1)[0], said: m.UTF8ToString(m._ov_gpu_mailbox() + 192) }; },
   write({ path, bytes }) { put(path, bytes); save(); return path; },
   list: () => [...files()].map((f) => ({ path: f.path, size: Number(f.stamp.split(':').pop()) })),
   // The whole project replaced by these files ({name: bytes}); {} starts afresh

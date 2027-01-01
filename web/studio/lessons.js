@@ -1,5 +1,5 @@
 // The desktop app's lessons beside the work (docs/lessons.md): the engine reads them, looks at the design and ticks what is done; this shows where one is.
-import { ask, call, look, on } from './core.js';
+import { ask, call, going, look, on } from './core.js';
 import { el, renew } from './ui.js';
 
 // Where this window does a thing by another name than the desktop's, which the lessons were written for. web/studio/check.mjs sees that nothing is left over
@@ -17,6 +17,43 @@ export const HERE = [
   ['**Check > Design Rules (DRC)**, and wait some seconds', '**DRC** (**D**). KLayout, which runs the factory\'s rules, is fetched the first time'], ['**Check > Against the Schematic (LVS)**, and wait some seconds', '**LVS** (**V**), and wait some seconds'],
   ['**Verify**, on the rail at the left, lists each check. This one comes back clean.', 'The panel at the right says what was found. This one comes back clean.'], ['from the menu **Check**: the design rules, then the comparison with the schematic. When it has ended, double-click the last `lvs` in **Verify**.', 'the design rules (**D**), then the comparison with the schematic (**V**).'],
   ['In the menu **Check**: **Design Rules (DRC)**, and **Against the Schematic (LVS)**.', 'In the layout: **DRC** (**D**), and **LVS** (**V**).'], ['In **Verify**, on the rail at the left: clean', 'Clean'],
+  ['Open **Help > Physics Visualizer…**', 'Open **Project > A transistor to try…**'], ['Use Help > Physics Visualizer… from the top menu bar.', 'Project is at the top left.'], ['Open Help > Physics Visualizer… and click the SoC PPACT Explorer tab (5th tab).', 'Open Project > A transistor to try… and click A whole chip, its last tab.'],
+  ['Open **Help > SI Eye & PEX…** on the **Eye Diagram** tab', 'Open **Project > A fast link to try…** on the tab **The eye**'], ['**Smith Chart & S21** tab', '**What comes back** tab'],
+  ['Open **Help > 2.5D / 3D Layout & EM…**, select **M1-M3 Crossing Bus + Vias**, and switch to the **A-A\' E-Field & MoM Parasitics** tab', 'Open **Project > Wires and their field…**, choose **Crossing wires**, and go to the tab **The field**'],
+  ['**2.5D / 3D HBM & Interposer** tab with mode **2.5D HBM on Silicon Interposer** and use **Take Apart**', '**Chips put together** tab, choose **Memory beside logic** and move **Taken apart**'],
+  ['Open **Help > Virtual FPGA Workbench…**', 'Open **Project > A board to try…**'], ['go on by **8 Edges**', 'go on by **8 edges**'],
+  ['The cycle in which the `ADD` stands still and an empty step (a bubble) goes ahead of it; and the one after, in which it gets `x1` handed on.', 'The cycle in which the `ADD` waits, and the one after, in which it gets `x1` handed on. Take the tick away, so that nothing is handed on, and count the cycles again.'],
+  ['Go to the **States & Pipeline** tab', 'Go to the tab **A pipeline**'],
+  ['Open **Tools > Physical & Floorplan > Manual Full-Custom SoC Builder…**, leave its policy at manual only, and scaffold', 'Open **Project > A chip by hand…** and **Write it as a layout…**:'],
+  ['**Manual vs. Auto Stages** tab', '**By hand or by a tool** tab'],
+  ['Cyan (Pre-Layout) and orange (Post-RC PEX) eyes overlay on the same axes', 'The eyes without the wiring (grey) and with it (coloured) lie over each other'], [', alongside the live capacitance and Elmore RC table', ', above a table of each wire\'s capacitance and resistance'],
+  ['The Manual Full-Custom SoC Builder shows **8 blocks** with both `schematic` and `layout` views ready, and all auto-PnR buttons explicitly locked.', 'The library has a cell for each of the **8 blocks**, with a schematic and a layout, and `soc_top` with all of them in place.'],
+  ['Stage 3 (ERC/TreeSPICE), Stage 6 (DRC/LVS), Stage 7 (PEX/3D EM/SI), and Stage 8 (Tapeout/GDS) remain **Verification Only (Always Active)**.', 'Simulation, rules and schematic, the wires\' own effects, and shipping are checks: always on, whoever drew the chip.'],
+  // What a step still wants
+  ['Check > Check finds something wrong in the drawing.', 'Check finds something wrong in the drawing.'],
+  ['open Help > Virtual FPGA Workbench…', 'open Project > A board to try…'],
+  ['open Help > 2.5D / 3D Layout & EM…', 'open Project > Wires and their field…'],
+  ['switch to the A-A\' E-Field & MoM Parasitics tab.', 'go to the tab The field.'],
+  ['ensure the A-A\' cut intersects conductors so C_gnd > 0.', 'move the cut until it meets a wire.'],
+  ['open the 2.5D / 3D HBM & Interposer tab.', 'go to the tab Chips put together.'],
+  ['select 2.5D HBM on Silicon Interposer mode.', 'choose Memory beside logic.'],
+  ['open the Manual vs. Auto Stages tab.', 'go to the tab By hand or by a tool.'],
+  ['open the Physics Visualizer first (Help > Physics Visualizer…).', 'open Project > A transistor to try…'],
+  ['open the Energy Bands & DIBL tab.', 'go to the tab Energy bands.'],
+  ['open the Fab Process Stackup tab.', 'go to the tab How it is made.'],
+  ['open Help > SI Eye & PEX…', 'open Project > A fast link to try…'],
+  ['view the Eye Diagram tab.', 'go to the tab The eye.'],
+  ['open the Smith Chart & S21 tab.', 'go to the tab What comes back.'],
+  ['switch to the SoC PPACT Explorer tab.', 'go to the tab A whole chip.'],
+  ['switch to the I-V, gm/Id & C-V tab.', 'go to the tab Its curves.'],
+  ['open the SoC PPACT Explorer tab.', 'go to the tab A whole chip.'],
+  ['go to the States & Pipeline tab.', 'go to the tab A pipeline.'],
+  ['**Planar Bulk MOSFET**', '**Planar**'], ['**GAA Nanosheet**', '**Nanosheets**'], ['**Energy Bands & DIBL** tab', '**Energy bands** tab'], ['**Fab Process Stackup** tab and advance the Fab Step slider', '**How it is made** tab and move its slider'],
+  ['**SoC PPACT Explorer** tab', '**A whole chip** tab'], ['**I-V, gm/Id & C-V** tab', '**Its curves** tab'], ['The 5-axis PPACT radar plots Power, Perf, Area, Cost, and Traffic scores', 'The bars score its speed, power, area, cost and memory traffic'], ['the PPACT radar rebalance', 'the bars rebalance'],
+  ['Increase the Vds spinbox in the Physics Visualizer', 'Move the drain voltage'], ['the status bar reports', 'the line below it says'], ['the white dot on the I-V tab', 'the dot on the curves'], ['Switch the Physics Visualizer to', 'Switch to'],
+  ['choose **RTL**, press **New design…**, and call it', 'choose **Digital**, press **New design**, and call it'], ['Press **Simulate…** above', 'Press **Run the testbench** above'], ['press **Simulate…** again', 'press **Run the testbench** again'], ['and simulate once more', 'and run the testbench once more'],
+  ['press **Implement**. It takes about a minute.', 'press **Build a chip…**, and **Build**. It takes half a minute, and the first time the tools are fetched.'], ['it says **Clean: timing met, DRC clean, LVS matched**', 'it says **Clean: it meets its clock and the checks**'],
+  ["In the run's tab, press **Open layout**", "In the run's tab, press **Open the layout**"], ['press **Timing**', 'press **Timing and power**'],
   [' \u2014 either from the Library tree or by typing `cell_create library {library} cell rc_lpf type schematic` in the Tcl Console (or `ov.cell_create(library=\'{library}\', cell=\'rc_lpf\', type=\'schematic\')` in Python).', ', from the library\'s menu or as a command: open **Commands** at the lower left and type `cell_create {"library": "{library}", "cell": "rc_lpf"}`, then `view_create {"library": "{library}", "cell": "rc_lpf", "type": "schematic"}`.'],
   ['Open Window > Tcl Console or Python Console, or right-click', 'Open Commands at the lower left, or right-click'], ['New Schematic…', 'New cell…'],
 ];
@@ -76,7 +113,7 @@ export class Lessons {
     ask('changed');  // how far it has gone is kept with the project
     if (this.checked) { this.checked = false; const v = this.shell.active, run = v?.verify && (await look('verify_list')).filter((r) => r.library === v.where.library && r.cell === v.where.cell).at(-1); if (run) v.verify(`verify_${run.kind}`, run); }
   }
-  async plots() { await ask('plots', { plots: this.shell.tabs.filter((t) => t.type === 'wave').map((t) => ({ run: t.view.run, traces: t.view.traces.map((x) => ({ expression: x.expression })) })) }); }
+  async plots() { await ask('window', { tabs: this.shell.tabs.map((t) => t.title), benches: Object.fromEntries(this.shell.tabs.filter((t) => t.view.trial?.()).map((t) => [t.view.what, t.view.trial()])), plots: this.shell.tabs.filter((t) => t.view.traces).map((t) => ({ run: t.view.run, traces: t.view.traces.map((x) => ({ expression: x.expression })) })) }); }
   async do() {
     this.doing.disabled = true; this.doing.textContent = 'Doing it…';
     let why = '';
@@ -87,6 +124,10 @@ export class Lessons {
   // What a lesson's own commands do in the window (web/core/window.cpp)
   async window({ what, args }) {
     const { shell } = this, { library, cell, view } = args;
+    if (what === 'stage' && args.stage === 'rtl') { shell.stage = 'rtl'; return shell.navigator(); }
+    if (['device', 'eye', 'field', 'board', 'soc'].includes(what)) { const had = shell.tabs.find((t) => t.view.what === what), v = had ? had.view : await shell.bench(what); if (had) shell.pick(had); await v.ready; return v.set(args); }
+    if (what === 'rtl') { const v = shell.source(args.file); await v.ready; return v.load?.(); }
+    if (what === 'test' || what === 'flow' || what === 'timing') return this.show(what, args.run);
     if (what === 'stage') { this.checked = args.stage === 'verify'; return; }  // what it finds is shown once it has ended
     if (what === 'plot') {
       let t = shell.tabs.find((x) => x.type === 'wave' && x.view.run === args.run);
@@ -103,6 +144,16 @@ export class Lessons {
     if (what !== 'ran') open?.fit?.();
   }
 
+  // A test or a build, which may still be going on: shown when it has ended
+  async show(what, run) {
+    const { shell } = this, name = run.split('/')[0];
+    if (what === 'timing') { const { TimingView } = await import('./timing.js'); return shell.show(new TimingView(run, shell), 'wave', `${name} timing`); }
+    await going(what === 'test' ? 'test_run' : 'flow_run', { run }, `${what === 'test' ? 'testing' : 'implementation'}/${run}`).done;
+    if (what === 'flow') { const { ChipView } = await import('./chip.js'); return shell.show(new ChipView(run, shell), 'rtl', `${run} chip`); }
+    const { TestView } = await import('./test.js'), r = await look('test_status', { run }), had = shell.tabs.find((t) => t.view instanceof TestView && t.view.run.run.split('/')[0] === name), now = { ...r, run, log: r.log_tail };
+    if (had) { await had.view.load(now); shell.pick(had); } else shell.show(new TestView(now, shell), 'wave', `${name} test`);
+  }
+
   head(title) { return el('div', { class: 'head' }, el('h2', {}, title), el('button', { class: 'quiet', 'aria-label': 'Leave the lesson', title: 'Leave the lesson; it can be gone on with later', onclick: () => this.stop() }, '×')); }
   draw(why = '') {
     const s = this.state, n = s.now, step = async (k) => { this.state = await look('lesson_step', { step: k }); this.draw(); };
@@ -114,7 +165,7 @@ export class Lessons {
     if (n) {
       const tell = (t) => told(t, s.library, n.words), now = n.index === s.step, more = (title, body) => body && [el('h4', {}, title), ...[body].flat()];
       out.push(el('h3', {}, n.title), ...tell(n.do));
-      if (now) out.push(el('div', { class: 'acts' }, this.doing = el('button', { class: 'primary', onclick: () => this.do() }, 'Do it for me'), el('button', { class: 'plain', onclick: () => look('lesson_show') }, 'Show me where')), el('p', { class: why ? 'fail' : 'about', role: 'status' }, why || (s.not_yet ? `Not yet: ${s.not_yet.replaceAll('{library}', s.library)}` : '')));
+      if (now) out.push(el('div', { class: 'acts' }, this.doing = el('button', { class: 'primary', onclick: () => this.do() }, 'Do it for me'), el('button', { class: 'plain', onclick: () => look('lesson_show') }, 'Show me where')), el('p', { class: why ? 'fail' : 'about', role: 'status' }, here(why) || (s.not_yet ? `Not yet: ${here(s.not_yet).replaceAll('{library}', s.library)}` : '')));
       else out.push(el('button', { class: 'plain', onclick: () => step(-1) }, 'Back to the step you are on'));
       out.push(...[more('Why', tell(n.why)), more('What to look for', n.look && tell(n.look)), more('The arithmetic', n.math && el('p', { class: 'math' }, n.math)), more('In the industry', n.industry && tell(n.industry)),
         n.hints && el('details', {}, el('summary', {}, 'Hints'), el('ul', {}, n.hints.map((h) => el('li', {}, ...told(h, s.library, n.words))))), n.quiz && this.quiz(n.quiz),

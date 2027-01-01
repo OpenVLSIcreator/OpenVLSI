@@ -148,6 +148,13 @@ T* findOpenTool(const Shell& shell) {
     return nullptr;
 }
 
+// What kind of view a command's parameter names; "": any
+static QString viewType(const QString& command, const QString& param) {
+    if (param == "schematic") return "schematic";
+    if (param != "view") return {};
+    return command.startsWith("verify_") || command.startsWith("layout_") ? "layout" : command.startsWith("schematic_") ? "schematic" : command.startsWith("lib_") ? "extracted" : QString();
+}
+
 class LayoutViewTarget final : public ViewSettingsTarget {
 public:
     explicit LayoutViewTarget(Shell& shell) : shell_(shell) {}
@@ -317,10 +324,11 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     auto* rail = new QWidget(this);
     rail->setObjectName("rail");
     rail->setAttribute(Qt::WA_StyledBackground);
-    rail->setFixedWidth(46);
+    rail->setFixedWidth(64);
     auto* railLayout = new QVBoxLayout(rail);
     railLayout->setContentsMargins(0, 6, 0, 6);
     railLayout->setSpacing(0);
+    const QString named[] = {"Design", "Verilog", "Simulate", "Implement", "Verify", "Test"};
     const std::pair<QString, QString> stages[] = {{"design", "Design: libraries, cells and views"},
                                                   {"rtl", "RTL: digital designs and their Verilog"},
                                                   {"maestro", "Simulate: tests and their runs"},
@@ -335,7 +343,9 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         b->setToolTip(stages[k].second);
         b->setAccessibleName(stages[k].second);
         b->setProperty("glyph", stages[k].first);
-        b->setFixedWidth(46);
+        b->setText(named[k]);
+        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        b->setFixedWidth(64);
         connect(b, &QToolButton::clicked, this, [this, k] { showStage(k); });
         railLayout->addWidget(b);
         stages_.push_back(b);
@@ -348,7 +358,9 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     consoleButton_->setToolTip("Command window (Ctrl+J)");
     consoleButton_->setAccessibleName("Command window");
     consoleButton_->setProperty("glyph", "console");
-    consoleButton_->setFixedWidth(46);
+    consoleButton_->setText("Commands");
+    consoleButton_->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    consoleButton_->setFixedWidth(64);
     connect(consoleButton_, &QToolButton::clicked, this, [this](bool on) { showConsole(on); });
     railLayout->addWidget(consoleButton_);
 
@@ -661,7 +673,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     toolsMenu_->addSeparator();
     // Core views promoted to the top of Tools; specialized workbenches stay organized under More Workbenches.
     const auto addCoreTool = [this](const char* label, const char* cmd) {
-        QAction* a = toolsMenu_->addAction(QString::fromLatin1(label), this, [this, cmd] { session_.call(cmd); });
+        QAction* a = toolsMenu_->addAction(QString::fromUtf8(label).replace("&", "&&"), this, [this, cmd] { session_.call(cmd); });
         a->setProperty("api", cmd);
     };
     addCoreTool("Simulator Launcher (TreeSPICE)…", "ui_sim_launcher");
@@ -677,10 +689,10 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     toolsMenu_->addSeparator();
     QMenu* moreWorkbenches = toolsMenu_->addMenu("More Workbenches");
     const auto addToolSubmenu = [this, moreWorkbenches](const char* title, std::initializer_list<std::pair<const char*, const char*>> items) {
-        QMenu* sub = moreWorkbenches->addMenu(QString::fromLatin1(title));
+        QMenu* sub = moreWorkbenches->addMenu(QString::fromUtf8(title).replace("&", "&&"));
         for (const auto& [label, cmdName] : items) {
             const char* cmd = cmdName;
-            QAction* a = sub->addAction(QString::fromLatin1(label), this, [this, cmd] { session_.call(cmd); });
+            QAction* a = sub->addAction(QString::fromUtf8(label).replace("&", "&&"), this, [this, cmd] { session_.call(cmd); });
             a->setProperty("api", cmd);
         }
     };
@@ -759,7 +771,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         {"ATPG Workbench…", "ui_atpg_workbench"},
         {"ECO Workbench…", "ui_eco_workbench"},
         {"RTL Debug Cockpit…", "ui_rtl_debug_cockpit"},
-        {"Virtual FPGA & Glass-Box Workbench…", "ui_fpga_workbench"},
+        {"Virtual FPGA Workbench…", "ui_fpga_workbench"},
         {"Lint Cockpit…", "ui_lint_cockpit"},
         {"Transaction Analyzer…", "ui_txn_analyzer"},
         {"Protocol Decoders…", "ui_protocol_decoder"},
@@ -996,7 +1008,9 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         doc->setObjectName("document:" + title);
         doc->setOpenExternalLinks(true);
         doc->setMarkdown(markdown);
-        tabs_->setCurrentIndex(tabs_->addTab(doc, title));
+        const int at = tabs_->addTab(doc, icons::get("view"), title);
+        wireTabCloseButton(tabs_, at, doc);
+        tabs_->setCurrentIndex(at);
     };
     session_.addCommand({"ui_help", "Shows a document in a tab: the user guide, the command reference (every command and its parameters), about (the "
                                     "version and the EDA tools it found) or tools (the tools alone, where each was found). Returns its title.",
@@ -1011,10 +1025,10 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                              } else if (topic == "api") {
                                  title = "Command Reference", text = apiReference(session_);
                              } else {
-                                 QString tools = "| Tool | Found at |\n|---|---|\n";
-                                 for (const auto& t : session_.call("flow_tools").value.toArray()) {
+                                 QString tools = "| Tool | What it does | Version | Found at |\n|---|---|---|---|\n";
+                                 for (const auto& t : session_.call("flow_tools", {{"testing", true}}).value.toArray()) {
                                      const QJsonObject o = t.toObject();
-                                     tools += "| " + o["name"].toString() + " | " + (o["found"].toBool() ? "`" + o["path"].toString() + "`" : QString("not found")) + " |\n";
+                                     tools += "| " + o["name"].toString() + " | " + o["about"].toString() + " | " + o["version"].toString().section('\n', 0, 0).left(40) + " | " + (o["found"].toBool() ? "`" + o["path"].toString() + "`" : QString("**not found**")) + " |\n";
                                  }
                                  title = topic == "about" ? "About OpenVLSI" : "EDA Tools";
                                  text = topic == "about" ? "# OpenVLSI v" + Updater::currentVersion() + "\n\nOpen-source analog, digital, and mixed-signal VLSI CAD suite: TreeSPICE simulates, and Yosys, OpenROAD, "
@@ -1154,7 +1168,9 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
         } else if ((param == "view" || param == "masterView" || param == "master_view" || param == "schematic") && !cur["cell"].toString().isEmpty()) {
             const QString l = param.startsWith("master") ? lib({"masterLibrary", "master_library", "library"}) : lib({"library"});
             const QString c = param.startsWith("master") ? cur[param == "masterView" ? "master" : "master_cell"].toString() : cur["cell"].toString();
-            for (const auto& v : session_.call("library_views", {{"library", l}}).value.toObject()[c].toArray()) out.values << v.toObject()["view"].toString();
+            const QString type = viewType(command, param);
+            for (const auto& v : session_.call("library_views", {{"library", l}}).value.toObject()[c].toArray())
+                if (const QJsonObject o = v.toObject(); type.isEmpty() || o["type"] == type) out.values << o["view"].toString();
         } else if (param == "design") {
             out.values = names(session_.call("rtl_design_list"), "design");
         } else if (param == "flow_run") {
@@ -1218,10 +1234,15 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
                          },
                          true});
 
-    session_.addCommand({"ui_grab", "Saves a picture of the window to a PNG file, or of the dialog open in front of it, with the menu that is open; returns its size in pixels.",
-                         cmd::object({{"path", cmd::param("string", "the PNG file to write")}}),
+    session_.addCommand({"ui_grab", "Saves a picture of the window to a PNG file, or of the dialog open in front of it, with the menu that is open; or of another window of the app's. Returns its size in pixels.",
+                         cmd::object({{"path", cmd::param("string", "the PNG file to write")}}, {{"window", cmd::param("string", "part of that window's title")}}),
                          [this](cmd::Context&, const QJsonObject& a) {
                              QWidget* dialog = QApplication::activeModalWidget();
+                             if (a.contains("window")) {
+                                 dialog = nullptr;
+                                 for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowTitle().contains(a["window"].toString(), Qt::CaseInsensitive)) dialog = w;
+                                 if (!dialog) throw std::invalid_argument("no window called " + a["window"].toString().toStdString());
+                             }
                              QPixmap shot = dialog ? dialog->grab() : grab();
                              if (QWidget* menu = QApplication::activePopupWidget()) {  // an open menu is a window of its own, over it
                                  QPainter p(&shot);
@@ -1256,7 +1277,7 @@ Shell::Shell(Session& session, QWidget* parent) : QMainWindow(parent), session_(
     const QSize avail = QGuiApplication::platformName() == QLatin1String("offscreen") || !screen() ? QSize(1440, 900) : screen()->availableSize();
     resize(std::min(1360, avail.width()), std::min(860, avail.height()));
     showStage(0);
-    showConsole(QSettings().value("console", true).toBool());
+    showConsole(QSettings().value("console", false).toBool());  // (its button is on the rail; a first look at the app is not of a console)
     restoreLayout();
     refreshIcons();
     refreshStart();
@@ -1339,7 +1360,7 @@ void Shell::wireTabCloseButton(QTabWidget* bar, int index, QWidget* tool) {
     close->setIcon(icons::get("close"));
     close->setIconSize({12, 12});
     close->setToolTip("Close this tab");
-    close->setAccessibleName("Close " + tabTitle(tool));
+    close->setAccessibleName("Close " + bar->tabText(index));
     connect(close, &QToolButton::clicked, this, [this, bar, tool] { closeTabIn(bar, bar->indexOf(tool)); });
     bar->tabBar()->setTabButton(index, QTabBar::RightSide, close);
 }
@@ -1818,9 +1839,25 @@ void Shell::newView(const QString& type, const QJsonObject& where) {
     session_.call("editor_open", {{"library", lib}, {"cell", cell}, {"view", type}});
 }
 
-bool Shell::runForm(const QString& command, const QJsonObject& prefill) {
+bool Shell::runForm(const QString& command, const QJsonObject& offered) {
     const cmd::Command* c = session_.registry().find(command);
     if (!c) return false;
+    QJsonObject prefill = offered;
+    // The view in front may not be of the kind this works on (a check runs on a layout, asked for from the schematic): the cell's that is
+    if (const QString type = viewType(command, "view"); prefill.contains("view") && !type.isEmpty()) {
+        QStringList like;
+        for (const auto& v : session_.call("library_views", {{"library", prefill["library"]}}).value.toObject()[prefill["cell"].toString()].toArray())
+            if (const QJsonObject o = v.toObject(); o["type"] == type) like << o["view"].toString();
+        if (!like.contains(prefill["view"].toString())) prefill["view"] = like.value(0);
+    }
+    // The workspace's only digital design, and its only built run, where one is asked for
+    for (const auto& [param, list, key] : {std::tuple{"design", "rtl_design_list", "design"}, {"flow_run", "flow_list", "run"}}) {
+        if (!c->readOnly && c->params["properties"].toObject().contains(param) && !prefill.contains(param) && !command.startsWith("rtl_design"))
+            if (const QJsonArray all = session_.call(list).value.toArray(); all.size() == 1) {
+                prefill[param] = all[0].toObject()[key];
+                break;  // (one or the other)
+            }
+    }
     QJsonObject args;
     if (!c->params["properties"].toObject().isEmpty()) {
         CommandForm form(*c, prefill, this);

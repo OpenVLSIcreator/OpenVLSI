@@ -17,6 +17,7 @@
 #include "app/netlist_view.h"
 #include "app/verifier.h"
 #include "app/ship_view.h"
+#include "app/tt_check.h"
 #include "flow/tinytapeout.h"
 #include "app/view_editor.h"
 #include "app/waveform_viewer.h"
@@ -481,10 +482,14 @@ Ciw::Ciw(Session& session, QWidget* parent) : QMainWindow(parent), session_(sess
     };
     session_.addCommand({"ship_view", "Opens Ship It as a tab on a layout or a run (the GUI's command): what a shuttle asks of it, line by line, the project's facts, and the folder to hand in. shuttle chooses which run it is to go on, page which side is seen. "
                                       "Returns what it shows: the shuttle, the verdict, each line's state and what was found.",
-                         shipWith({{"shuttle", QJsonObject{{"type", "string"}, {"x-choices", true}, {"description", "the shuttle's name (shuttle_list)"}}}, {"page", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"checklist", "project"}}, {"description", "the checklist, or the project's facts"}}}}),
+                         shipWith({{"shuttle", QJsonObject{{"type", "string"}, {"x-choices", true}, {"description", "the shuttle's name (shuttle_list)"}}}, {"page", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"checklist", "project", "check"}}, {"description", "the checklist, the project's facts, or Tiny Tapeout's own check"}}}}),
                          [ship](cmd::Context&, const QJsonObject& a) {
                              ShipView* view = ship(a, true);
                              if (a.contains("shuttle") && !view->chooseShuttle(a["shuttle"].toString())) throw std::runtime_error(view->shown()["message"].toString().toStdString());
+                             if (a["page"] == "check") {
+                                 if (!view->shuttleCheck()) throw std::invalid_argument("that check is for Tiny Tapeout's runs (shuttle)");
+                                 return QJsonValue(view->shown());
+                             }
                              if (a.contains("page")) view->showPage(a["page"] == "project");
                              if (a["page"] != "project") view->check();
                              return QJsonValue(view->shown());
@@ -496,6 +501,23 @@ Ciw::Ciw(Session& session, QWidget* parent) : QMainWindow(parent), session_(sess
                              ShipView* view = ship(a, false);
                              if (!view->mend(a["line"].toString(), a["explain"].toBool())) throw std::runtime_error(view->shown()["message"].toString().toStdString());
                              return QJsonValue(view->shown());
+                         },
+                         true});
+    session_.addCommand({"ship_view_check", "Runs Tiny Tapeout's own check (tt-support-tools, precheck.py) in the window, step by step: this computer, the project, the shuttle's checks. It goes on while this returns: "
+                                            "ship_view with page check says how far it is, and each check's verdict. What is not given is looked for; stop ends it.",
+                         shipWith({{"project_dir", cmd::param("string", "the project's folder, with info.yaml (default: the chip itself, as Ship It writes it)")},
+                                   {"tt_tools_dir", cmd::param("string", "the tt-support-tools folder")},
+                                   {"python", cmd::param("string", "a Python with precheck/requirements.txt installed")},
+                                   {"pdk_root", cmd::param("string", "the folder that holds sky130A or ihp-sg13g2")},
+                                   {"programs", cmd::param("string", "a folder with klayout and magic")},
+                                   {"stop", cmd::param("boolean", "end the one that runs (default false)")}}),
+                         [ship](cmd::Context&, const QJsonObject& a) {
+                             ShipView* view = ship(a, false);
+                             TtCheck* check = view->shuttleCheck();
+                             if (!check) throw std::invalid_argument("that check is for Tiny Tapeout's runs: choose one (ship_view, shuttle)");
+                             if (a["stop"].toBool()) check->stop();
+                             else check->start(a);
+                             return QJsonValue(view->shown()["check"]);
                          },
                          true});
     session_.addCommand({"tt_env", "Detects external Tiny Tapeout-compatible tools (tt-support-tools, docker, git, python3). Returns paths and Apache-2.0 metadata.",
@@ -517,12 +539,16 @@ Ciw::Ciw(Session& session, QWidget* parent) : QMainWindow(parent), session_(sess
                              {"docker", cmd::param("boolean", "run inside LibreLane Docker container (default false)")},
                              {"dry_run", cmd::param("boolean", "validate info.yaml and return command plan without running (default true)")},
                              {"docker_image", cmd::param("string", "optional Docker image override")},
+                             {"python", cmd::param("string", "a Python with precheck/requirements.txt installed (default: looked for)")},
+                             {"pdk_root", cmd::param("string", "the folder that holds sky130A or ihp-sg13g2 (default: looked for)")},
+                             {"programs", cmd::param("string", "a folder with klayout and magic (default: the PATH)")},
                          }),
                          [](cmd::Context&, const QJsonObject& a) {
                              const bool dry = !a.contains("dry_run") || a["dry_run"].toBool();
                              const QString pdk = a["pdk"].toString().isEmpty() ? QStringLiteral("sky130A") : a["pdk"].toString();
                              return QJsonValue(flow::runTtPipeline(a["project_dir"].toString(), pdk, a["tt_tools_dir"].toString(),
-                                                                   a["harden"].toBool(), a["docker"].toBool(), dry, a["docker_image"].toString()).toJson());
+                                                                   a["harden"].toBool(), a["docker"].toBool(), dry, a["docker_image"].toString(), 600000,
+                                                                   {a["tt_tools_dir"].toString(), a["python"].toString(), a["pdk_root"].toString(), a["programs"].toString()}).toJson());
                          },
                          true});
     session_.addCommand({"tt_export_workflow", "Writes a free .github/workflows/gds.yaml referencing TinyTapeout/tt-gds-action (Apache-2.0) so public repos run GDS and precheck at $0.",

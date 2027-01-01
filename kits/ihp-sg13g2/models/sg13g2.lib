@@ -4,43 +4,87 @@
 * transistors, the resistors and the capacitor at their least and their most.
 
 .lib tt
+.param mc_mismatch=0
 .lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
 .lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
 .lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
 .endl
 
 .lib ss
+.param mc_mismatch=0
 .lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_ss
 .lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
 .lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
 .endl
 
 .lib ff
+.param mc_mismatch=0
 .lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_ff
 .lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
 .lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
 .endl
 
 .lib sf
+.param mc_mismatch=0
 .lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_sf
 .lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
 .lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
 .endl
 
 .lib fs
+.param mc_mismatch=0
 .lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_fs
 .lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ
 .lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ
 .endl
 
 .lib lo
+.param mc_mismatch=0
 .lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
 .lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_bcs
 .lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_bcs
 .endl
 
 .lib hi
+.param mc_mismatch=0
 .lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
 .lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_wcs
 .lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_wcs
+.endl
+
+* For Monte Carlo: mc_process, every device of a chip moved together; mc_mismatch, each by itself; mc, both. IHP has the transistors' two apart, so mc is
+* made of the parts of both: the middle values of its mos_tt_stat, their spread, and the transistor that differs from its neighbour. (Its res_stat draws for
+* each resistor anew, which is no process; res_stat_mismatch draws once for all, and mc_mismatch=0 leaves it at that.)
+.lib mc_process
+.param mc_mismatch=0
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt_stat
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_stat_mismatch
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ_stat
+.endl
+
+.lib mc_mismatch
+.param mc_mismatch=1
+.lib "$MODELS/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt_mismatch
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_typ_mismatch
+.lib "$MODELS/libs.tech/ngspice/models/cornerCAP.lib" cap_typ_mismatch
+.endl
+
+.lib mc
+.param mc_mismatch=1
+.param
++ sg13g2_lv_nmos_vfbo_norm=1.0 sg13g2_lv_nmos_ctl_norm=1.2080 sg13g2_lv_nmos_rsw1_norm=0.7200 sg13g2_lv_nmos_muew_norm=0.8500 sg13g2_lv_nmos_dphibo_norm=0.9915
++ sg13g2_lv_nmos_dphibl_norm=0.9693 sg13g2_lv_nmos_dphibw_norm=0.9749 sg13g2_lv_nmos_dphiblw_norm=0.9754 sg13g2_lv_nmos_themuo_norm=0.8757 sg13g2_lv_nmos_thesatl_norm=0.7850
++ sg13g2_lv_nmos_thesatw_norm=1.5000 sg13g2_lv_nmos_thesatlw_norm=0.6127 sg13g2_lv_nmos_toxo_norm=1.0000 sg13g2_lv_nmos_toxovo_norm=1.0000 sg13g2_lv_nmos_cjorbot_norm=1.0000
++ sg13g2_lv_nmos_cjorsti_norm=1.0000 sg13g2_lv_nmos_cjorgat_norm=1.0000 sg13g2_lv_pmos_vfbo_norm=1.0 sg13g2_lv_pmos_ctl_norm=1.9570 sg13g2_lv_pmos_rsw1_norm=0.7720
++ sg13g2_lv_pmos_muew_norm=1.0520 sg13g2_lv_pmos_dphibo_norm=0.9050 sg13g2_lv_pmos_dphibl_norm=0.8550 sg13g2_lv_pmos_dphibw_norm=-1.5800 sg13g2_lv_pmos_dphiblw_norm=1.0000
++ sg13g2_lv_pmos_themuo_norm=0.9580 sg13g2_lv_pmos_thesatl_norm=0.5510 sg13g2_lv_pmos_thesatw_norm=1.0800 sg13g2_lv_pmos_thesatlw_norm=1.0000 sg13g2_lv_pmos_toxo_norm=1.0000
++ sg13g2_lv_pmos_toxovo_norm=1.0000 sg13g2_lv_pmos_cjorbot_norm=1.0000 sg13g2_lv_pmos_cjorsti_norm=1.0000 sg13g2_lv_pmos_cjorgat_norm=1.0000 sg13g2_lv_svaricap_lap=1.082
++ sg13g2_lv_svaricap_toxo=1
+.include "$MODELS/libs.tech/ngspice/models/sg13g2_moslv_stat.lib"
+.include "$MODELS/libs.tech/ngspice/models/sg13g2_moslv_mismatch.lib"
+.include "$MODELS/libs.tech/ngspice/models/sg13g2_moslv_mod_mismatch.lib"
+.lib "$MODELS/libs.tech/ngspice/models/cornerRES.lib" res_stat_mismatch
+.param cap_carea_norm=1.5E-15 cap_cpara_norm=1.0
+.include "$MODELS/libs.tech/ngspice/models/capacitors_stat.lib"
+.include "$MODELS/libs.tech/ngspice/models/capacitors_mod_mismatch.lib"
 .endl

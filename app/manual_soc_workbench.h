@@ -9,6 +9,7 @@
 //     * Bottom Dock: RVE Live DRC & Ratsnest Navigator (click-to-zoom), 8-Stage Manual vs Auto Matrix, Signoff Log
 //   - Commits the entire hand-built floorplan, guard rings, power grid, clock tree, pins, and wires directly
 //     into real oadb::Workspace layout geometry (openable in LayoutViewer, 3D MoM Visualizer, DRC/LVS, GDSII).
+#include "layout/hand_soc.h"
 #include "oadb/oadb.h"
 
 #include <QColor>
@@ -37,10 +38,26 @@ namespace app {
 
 class Session;
 
-enum class SocFlowPolicy {
-    ManualOnly = 0,     // 100% Manual Build; OpenROAD/Auto-PnR Locked OFF; Verification Engines Active
-    HybridPerStage = 1  // Per-stage Manual vs. Auto opt-in; Verification Always Active
-};
+using layout::SocFlowPolicy;
+using layout::LswLayerSpec;
+using layout::ManualMacroBlock;
+using layout::ManualWireRoute;
+using layout::ManualPinMarker;
+using layout::ManualRatsnestEdge;
+using layout::ManualLocalDrcIssue;
+using layout::SocStageSpec;
+using layout::ManualSocDesignState;
+using layout::ManualSocFlowConfig;
+using layout::SocBlockStatus;
+using layout::blockFootprint;
+using layout::defaultLswLayers;
+using layout::defaultManualSocStages;
+using layout::buildDefaultManualSocFloorplan;
+using layout::recomputeManualSocMetricsAndDrc;
+using layout::isStageAutomationAllowed;
+using layout::scaffoldManualSocHierarchy;
+using layout::inspectWorkspaceSocBlocks;
+using layout::commitManualSocToWorkspace;
 
 enum class ManualCadTool {
     SelectMove = 0,
@@ -49,130 +66,6 @@ enum class ManualCadTool {
     PlacePin = 3,
     Ruler = 4
 };
-
-struct LswLayerSpec {
-    QString name;
-    int gdsLayer = 8;
-    int gdsDatatype = 0;
-    QString prefDir;      // "H", "V", "VIA", "WELL", "PG"
-    double minWidthUm = 0.2;
-    double pitchUm = 0.4;
-    QColor color;
-    bool visible = true;
-    bool selectable = true;
-};
-
-struct ManualMacroBlock {
-    QString name;
-    QString role;
-    QString domain;       // "Digital", "SRAM", "Analog", "IO"
-    QString powerDomain;  // "VDD_CORE", "VDD_SRAM", "AVDD", "VDD_IO"
-    double xUm = 0.0;
-    double yUm = 0.0;
-    double wUm = 200.0;
-    double hUm = 160.0;
-    int rotDeg = 0;       // 0, 90, 180, 270
-    double haloUm = 15.0;
-    bool hasGuardRing = false;
-    QColor color;
-    bool hasSchematic = false;
-    bool hasLayout = false;
-};
-
-struct ManualWireRoute {
-    QString net;
-    QString layerName;
-    int gdsLayer = 8;
-    double widthUm = 4.0;
-    int busBits = 1;
-    bool shielded = false;
-    std::vector<QPointF> pointsUm;
-    std::vector<QPointF> viaPointsUm;
-};
-
-struct ManualPinMarker {
-    QString name;
-    QString layerName;
-    int gdsLayer = 30;
-    QPointF atUm;
-};
-
-struct ManualRatsnestEdge {
-    QString net;
-    QString fromBlock;
-    QString toBlock;
-    QPointF p0Um;
-    QPointF p1Um;
-    bool routed = false;
-};
-
-struct ManualLocalDrcIssue {
-    QString rule;
-    QString severity;     // "ERROR", "WARN"
-    QString target;
-    QString message;
-    QRectF boxUm;
-};
-
-struct SocStageSpec {
-    QString id;
-    QString title;
-    bool verificationOnly = false;
-    bool manual = true;
-    QString toolHint;
-};
-
-struct ManualSocDesignState {
-    double dieWidthUm = 1600.0;
-    double dieHeightUm = 1200.0;
-    double coreMarginUm = 90.0;
-    double snapUm = 10.0;
-    double pgPitchUm = 160.0;
-    double pgWidthUm = 10.0;
-    std::vector<LswLayerSpec> layers;
-    std::vector<ManualMacroBlock> blocks;
-    std::vector<ManualWireRoute> wires;
-    std::vector<ManualPinMarker> pins;
-    std::vector<ManualRatsnestEdge> ratsnest;
-    std::vector<ManualLocalDrcIssue> drcIssues;
-    double totalHpwlMm = 0.0;
-    double macroUtilPct = 0.0;
-    double estIrDropMv = 0.0;
-    double estClkSkewPs = 0.0;
-    int routedNets = 0;
-};
-
-struct ManualSocFlowConfig {
-    SocFlowPolicy policy = SocFlowPolicy::ManualOnly;
-    QString library = QStringLiteral("manual_soc");
-    QString topCell = QStringLiteral("soc_top");
-    std::vector<SocStageSpec> stages;
-};
-
-struct SocBlockStatus {
-    QString cell;
-    QString role;
-    bool hasSchematic = false;
-    bool hasLayout = false;
-};
-
-// Pure geometry / DRC / HPWL / OADB helpers (unit-testable)
-std::vector<LswLayerSpec> defaultLswLayers();
-std::vector<SocStageSpec> defaultManualSocStages();
-ManualSocDesignState buildDefaultManualSocFloorplan();
-void recomputeManualSocMetricsAndDrc(ManualSocDesignState& ds);
-bool isStageAutomationAllowed(const ManualSocFlowConfig& cfg, const QString& stageId);
-bool scaffoldManualSocHierarchy(oadb::Workspace& ws,
-                                const std::string& libraryName,
-                                const QStringList& extraBlocks = {},
-                                QString* summaryOut = nullptr);
-std::vector<SocBlockStatus> inspectWorkspaceSocBlocks(oadb::Workspace& ws, const std::string& libraryName);
-bool commitManualSocToWorkspace(oadb::Workspace& ws,
-                                const std::string& libraryName,
-                                const std::string& topCell,
-                                const ManualSocDesignState& ds,
-                                int* shapesWrittenOut = nullptr,
-                                QString* summaryOut = nullptr);
 
 class ManualSocCanvas;
 

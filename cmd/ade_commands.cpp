@@ -6,6 +6,8 @@
 #include "sim/ade.h"
 #include "sim/analyses.h"
 #include "sim/calc.h"
+#include "sim/channel_eye.h"
+#include "sim/device_physics.h"
 #include "sim/high_sigma.h"
 #include "sim/hints.h"
 #include "sim/netlist.h"
@@ -13,6 +15,7 @@
 #include "sim/parts.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QJsonDocument>
 #include <QRegularExpression>
 
@@ -164,6 +167,39 @@ std::vector<Bench> benchesOf(Context& c, const std::string& library, const std::
 }
 std::string called(const Bench& b) { return b.lib + "/" + b.cell + "/" + b.view; }
 
+// What the sources at a deck's top are made for: one that changes with time a transient over two of its periods, one with an AC magnitude a sweep; neither, an
+// operating point
+QJsonArray analysesFor(const std::string& deck) {
+    static const QRegularExpression wave("\\b(pulse|sin|sffm|am|exp|pwl)\\s*\\(([^)]*)\\)", QRegularExpression::CaseInsensitiveOption), ac("\\bac\\s+([^\\s(]+)", QRegularExpression::CaseInsensitiveOption);
+    double stop = 0;
+    bool sweep = false;
+    int inside = 0;
+    for (const QString& line : QString::fromStdString(deck).split('\n')) {
+        inside += line.startsWith(".subckt ") ? 1 : line.startsWith(".ends") ? -1 : 0;
+        if (inside || line.isEmpty() || !QString("VI").contains(line[0].toUpper())) continue;
+        if (const auto m = ac.match(line); m.hasMatch() && m.captured(1) != "0") sweep = true;
+        const auto m = wave.match(line);
+        if (!m.hasMatch()) continue;
+        std::vector<double> v;  // (a design variable among them: a guess from the others, or none)
+        for (const QString& w : m.captured(2).split(QRegularExpression("[\\s,]+"), Qt::SkipEmptyParts))
+            try { v.push_back(sim::siNumber(w.toStdString())); } catch (const std::runtime_error&) { v.push_back(0); }
+        const QString kind = m.captured(1).toLower();
+        const auto at = [&](size_t k) { return k < v.size() ? v[k] : 0.0; };
+        double until = 0;
+        if (kind == "pulse") until = at(6) > 0 ? at(2) + 2 * at(6) : 2 * (at(2) + at(3) + at(4) + at(5));
+        else if (kind == "sin" || kind == "sffm") until = at(2) > 0 ? 3 / at(2) : 0;
+        else if (kind == "am") until = at(2) > 0 ? 2 / at(2) : 0;
+        else if (kind == "exp") until = 2 * (at(4) + 3 * at(5));
+        else if (v.size() > 2) until = 1.1 * v[(v.size() - 1) / 2 * 2];
+        stop = std::max(stop, until > 0 ? until : 1e-6);
+    }
+    QJsonArray out;
+    if (stop > 0) out.append(QJsonObject{{"type", "tran"}, {"step", QString::fromStdString(sim::si(stop / 500, 2))}, {"stop", QString::fromStdString(sim::si(stop, 3))}});
+    if (sweep) out.append(QJsonObject{{"type", "ac"}, {"sweep", "dec"}, {"points", "20"}, {"start", "1"}, {"stop", "10G"}});
+    if (out.isEmpty()) out.append(QJsonObject{{"type", "op"}});
+    return out;
+}
+
 }  // namespace
 
 void addAdeCommands(Registry& r) {
@@ -179,8 +215,8 @@ void addAdeCommands(Registry& r) {
     r.add({"analysis_card", "The SPICE card an analysis {type, field: \"value\", ...} will run as, or what is wrong with it.",
            object({{"analysis", param("object", "as in a test's analyses")}}),
            [](Context&, const QJsonObject& a) { return QJsonValue(QString::fromStdString(sim::analysisCard(a["analysis"].toObject(), "analysis"))); }, true});
-    r.add({"ade_setup_suggest", "What a new simulation of an ADE view starts with: one test named as the cell, its design the cell's schematic (or config) view, an operating point, and the model files its "
-                                "parts come with, at their typical sections. notice says why there is no test (no schematic). Nothing is written: ade_setup_set does that.",
+    r.add({"ade_setup_suggest", "What a new simulation of an ADE view starts with: one test named as the cell, its design the cell's schematic (or config) view, the analyses its sources are made for (a transient for one that changes with time, a sweep for one with an AC magnitude, else an operating point), and the model files its "
+                                "parts come with, at their typical sections; and a Monte Carlo run of 100 samples where a model file has a section for that (mc, else mc_mismatch). notice says why there is no test (no schematic). Nothing is written: ade_setup_set does that.",
            object({{"library", kLib}, {"cell", kCell}, {"view", kView}}),
            [](Context& c, const QJsonObject& a) {
                auto& l = maestro(c, a);
@@ -193,8 +229,10 @@ void addAdeCommands(Registry& r) {
                    return QJsonValue(QJsonObject{{"setup", QJsonObject()}, {"notice", QString::fromStdString(lib + "/" + cell + " has no schematic yet: draw one and open this again, or make a test of another design with Analyses…")}});
                // the model files of the parts in the design, from the cells that were placed (as the netlist itself takes them)
                std::vector<sim::Model> models;
+               QJsonArray analyses{QJsonObject{{"type", "op"}}};
                try {
-                   models = sim::deck(c.workspace, lib, cell, design).models;
+                   const sim::Deck d = sim::deck(c.workspace, lib, cell, design);
+                   models = d.models, analyses = analysesFor(d.text);
                } catch (const std::exception&) {  // a drawing still unfinished: its own parts, not those further down
                    if (l.viewType(cell, design) == "schematic")
                        for (const auto& i : l.instances(cell, design)) {
@@ -207,15 +245,23 @@ void addAdeCommands(Registry& r) {
                }
                QString name = QString::fromStdString(cell).replace(QRegularExpression("[^A-Za-z0-9_]"), "_");
                if (name.isEmpty() || name[0].isDigit()) name.prepend('t');
-               QJsonObject test{{"name", name}, {"design", QString::fromStdString(lib + "/" + cell + "/" + design)}, {"enabled", true}, {"analyses", QJsonArray{QJsonObject{{"type", "op"}}}}};
-               QJsonArray ms;
+               QJsonObject test{{"name", name}, {"design", QString::fromStdString(lib + "/" + cell + "/" + design)}, {"enabled", true}, {"analyses", analyses}};
+               QJsonArray ms, mc;
+               static const QRegularExpression statistics("^\\s*\\.lib\\s+(mc|mc_mismatch)\\s*$", QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
                for (const auto& m : models) {
                    QJsonObject o{{"file", QString::fromStdString(m.file)}};
                    if (!m.section.empty()) o["section"] = QString::fromStdString(m.section);
                    ms.append(o);
+                   if (QFile f(QString::fromStdString(m.file)); !m.section.empty() && f.open(QIODevice::ReadOnly)) {
+                       QStringList has;
+                       for (auto it = statistics.globalMatch(QString::fromUtf8(f.readAll())); it.hasNext();) has << it.next().captured(1).toLower();
+                       if (!has.isEmpty()) mc.append(QJsonObject{{"file", o["file"]}, {"section", has.contains("mc") ? "mc" : "mc_mismatch"}});
+                   }
                }
                if (!ms.isEmpty()) test["models"] = ms;
-               return QJsonValue(QJsonObject{{"setup", QJsonObject{{"tests", QJsonArray{test}}}}, {"notice", ""}});
+               QJsonObject setup{{"tests", QJsonArray{test}}};
+               if (!mc.isEmpty()) setup["montecarlo"] = QJsonObject{{"samples", 100}, {"models", mc}};
+               return QJsonValue(QJsonObject{{"setup", setup}, {"notice", ""}});
            },
            true});
     r.add({"analysis_names", "What an analysis's fields can name in a design (a schematic or config): its nets (0 is ground), its voltage sources, current sources and resistors by their element names, and each part's pin with its net.",
@@ -241,6 +287,70 @@ void addAdeCommands(Registry& r) {
                    for (const auto& [pin, net] : pins)
                        if (net != "gnd!") terminals.append(QJsonObject{{"terminal", QString::fromStdString(inst + "." + pin)}, {"net", QString::fromStdString(net)}});
                return QJsonValue(QJsonObject{{"nets", nets}, {"vsources", v}, {"isources", i}, {"resistors", res}, {"terminals", terminals}});
+           },
+           true});
+    const QJsonObject kVolts = param("number", "volts");
+    r.add({"device_physics", "A transistor by its formulas, to learn from: at a bias and a size its threshold, region, current, gain, swing and what the drain does to its barrier (DIBL); and its curves: current over the drain's voltage "
+                             "at four gate voltages and over the gate's, and the gate's capacitance, slow and fast. arch 0 is planar, 1 a fin, 2 nanosheets, 3 stacked n and p, 4 a diode. steps: how it is made.",
+           object({}, {{"arch", param("integer", "0 to 4 (default 0)")}, {"vgs", kVolts}, {"vds", kVolts}, {"vbs", kVolts}, {"lgNm", param("number", "the gate's length")}, {"toxNm", param("number", "its oxide's thickness")},
+                       {"naLog10", param("number", "the body's doping, as a power of ten per cm3")}, {"tempK", param("number", "kelvin")}}),
+           [](Context&, const QJsonObject& a) {
+               sim::DeviceParams p;
+               const int arch = a["arch"].toInt(0);
+               if (arch < 0 || arch > 4) throw std::invalid_argument("arch is 0 to 4");
+               p.arch = static_cast<sim::DeviceArch>(arch);
+               for (const auto& [key, to] : {std::pair{"vgs", &p.vgs}, {"vds", &p.vds}, {"vbs", &p.vbs}, {"lgNm", &p.lgNm}, {"toxNm", &p.toxNm}, {"naLog10", &p.naLog10}, {"tempK", &p.tempK}})
+                   if (a.contains(key)) *to = a[key].toDouble();
+               if (!(p.lgNm > 0 && p.toxNm > 0 && p.tempK > 0)) throw std::invalid_argument("lengths and temperature are above 0");
+               QJsonObject out = sim::deviceJson(p, sim::solveDevicePhysics(p));
+               const auto curve = [](double from, double to, auto&& f) {
+                   QJsonArray x, y;
+                   for (int k = 0; k <= 60; ++k) { const double v = from + (to - from) * k / 60; x.append(v), y.append(f(v)); }
+                   return QJsonObject{{"x", x}, {"y", y}};
+               };
+               QJsonArray family, steps;
+               for (const double vg : {0.45, 0.70, 0.95, 1.20}) {
+                   QJsonObject one = curve(0, 1.5, [&](double vd) { return sim::solveDrainCurrentMa(p, vg, vd); });
+                   one["vgs"] = vg;
+                   family.append(one);
+               }
+               for (const auto& s : sim::kProcessSteps) steps.append(QJsonObject{{"title", QString::fromUtf8(s.title)}, {"about", QString::fromUtf8(s.summary)}});
+               out["curves"] = QJsonObject{{"output", family}, {"transfer", curve(-0.2, 1.5, [&](double vg) { return sim::solveDrainCurrentMa(p, vg, std::max(0.05, p.vds)); })},
+                                           {"slow", curve(-0.8, 1.5, [&](double vg) { return sim::solveGateCapNorm(p, vg, false); })}, {"fast", curve(-0.8, 1.5, [&](double vg) { return sim::solveGateCapNorm(p, vg, true); })}};
+               out["steps"] = steps;
+               return QJsonValue(out);
+           },
+           true});
+    const QJsonObject kOf = param("number", "see the description");
+    r.add({"channel_eye", "A fast link by its formulas, to learn from: at bitRateGbps through a channel that loses lossDb at half that rate, with the capacitance (pexCapFf), resistance (pexResOhm, unless enablePostRc is false) and crosstalk "
+                          "(crosstalkPct) its wiring adds, into zLoadOhm: how far the eye is open before and after the wiring, in mV and ps; its jitter, delay and hits of the mask; and the waves, the line's impedance along its length, "
+                          "what comes back (s11) and what gets through (s21).",
+           object({}, {{"bitRateGbps", kOf}, {"lossDb", kOf}, {"pexCapFf", kOf}, {"pexResOhm", kOf}, {"crosstalkPct", kOf}, {"zLoadOhm", kOf}, {"enablePostRc", param("boolean", "count the wiring's resistance (default true)")}}),
+           [](Context&, const QJsonObject& a) {
+               sim::SiChannelParams p;
+               for (const auto& [key, to] : {std::pair{"bitRateGbps", &p.bitRateGbps}, {"lossDb", &p.lossDbAtNyquist}, {"pexCapFf", &p.pexExtraCapFf}, {"pexResOhm", &p.pexExtraResOhm}, {"crosstalkPct", &p.crosstalkPct}, {"zLoadOhm", &p.zLoadOhm}})
+                   if (a.contains(key)) *to = a[key].toDouble();
+               p.enablePostRc = a["enablePostRc"].toBool(true);
+               if (!(p.bitRateGbps > 0 && p.zLoadOhm > 0 && p.pexExtraCapFf >= 0 && p.pexExtraResOhm >= 0)) throw std::invalid_argument("the rate and the load are above 0, what the wiring adds is not below it");
+               const sim::EyeMetrics m = sim::simulateSiChannelAndEye(p);
+               const auto list = [](const std::vector<double>& v) { QJsonArray out; for (const double x : v) out.append(x); return out; };
+               QJsonArray s11;
+               for (const auto& z : m.s11Trace) s11.append(QJsonArray{z.real(), z.imag()});
+               return QJsonValue(QJsonObject{{"bitRateGbps", p.bitRateGbps}, {"uiPs", m.uiPs}, {"preEyeHeightMv", m.preEyeHeightMv}, {"postEyeHeightMv", m.postEyeHeightMv}, {"preEyeWidthPs", m.preEyeWidthPs}, {"postEyeWidthPs", m.postEyeWidthPs},
+                                             {"postTiePpPs", m.postTiePpPs}, {"postClockPs", m.postClockPs}, {"delayDeltaPs", m.delayDeltaPs}, {"preMaskHits", m.preMaskHits}, {"postMaskHits", m.postMaskHits}, {"enablePostRc", p.enablePostRc},
+                                             {"waves", QJsonObject{{"time_ps", list(m.timePs)}, {"before", list(m.preWaveV)}, {"after", list(m.postWaveV)}, {"crosstalk_mv", list(m.nextNoiseMv)}}},
+                                             {"along_ohm", list(m.tdrOhm)}, {"s11", s11}, {"s21_db", list(m.s21DbTrace)}, {"ghz", list(m.freqGhz)}});
+           },
+           true});
+    r.add({"soc_budget", "A whole chip roughly, to learn from: with so many processor cores, a matrix unit of so many rows, graphics cores, a clock and a memory's bandwidth, in a process (0: 130 nm, 1: 28 nm, 2: 7 nm, 3: 3 nm), its power, "
+                         "speed, area and cost, how busy its memory is, and what holds it back.",
+           object({}, {{"nodeIndex", param("integer", "0 to 3 (default 0)")}, {"cpuCores", param("integer", "default 4")}, {"npuDim", param("integer", "default 16")}, {"gpuCores", param("integer", "default 4")},
+                       {"clockGhz", param("number", "default 1")}, {"memBwGbs", param("number", "GB/s (default 64)")}}),
+           [](Context&, const QJsonObject& a) {
+               sim::PpactParams p;
+               p.nodeIndex = a["nodeIndex"].toInt(p.nodeIndex), p.cpuCores = a["cpuCores"].toInt(p.cpuCores), p.npuDim = a["npuDim"].toInt(p.npuDim), p.gpuCores = a["gpuCores"].toInt(p.gpuCores);
+               p.clockGhz = a["clockGhz"].toDouble(p.clockGhz), p.memBwGbs = a["memBwGbs"].toDouble(p.memBwGbs);
+               return QJsonValue(sim::ppactJson(sim::solveSocPpact(p)));
            },
            true});
     r.add({"part_parameters", "analogLib's sources and parts: each one's title, what it is, and its parameters (name, title, unit, kind, standard value, a sentence, choices); wave says it changes with time.",

@@ -1,3 +1,4 @@
+#include <cmath>
 #include "app/si_eye_panel.h"
 
 #include <QApplication>
@@ -38,6 +39,36 @@ int main(int argc, char** argv) {
           "Heavy Post-RC PEX + crosstalk measurably closes eye and increases delay");
     check(!mHeavy.tdrOhm.empty() && !mHeavy.s11Trace.empty() && mHeavy.s21DbTrace.back() < mHeavy.s21DbTrace.front(),
           "TDR profile, Smith S11 trajectory, and monotonically decaying S21 dB generated");
+
+    // The receiver's clock comes from the wave's edges: a wave that only arrives later has the same eye
+    {
+        const auto& before = mClean.preWaveV;
+        std::vector<double> later(before.size());
+        for (size_t i = 0; i < later.size(); ++i) later[i] = before[i < 13 ? 0 : i - 13];
+        double h0, w0, t0, h1, w1, t1, c0, c1;
+        int m0, m1;
+        sim::measureEye(before, 32, mClean.uiPs, 1.0, h0, w0, t0, m0, &c0);
+        sim::measureEye(later, 32, mClean.uiPs, 1.0, h1, w1, t1, m1, &c1);
+        std::printf("  [info] eye %.1f mV %.1f ps, 13 samples later %.1f mV %.1f ps\n", h0, w0, h1, w1);
+        check(std::abs(h0 - h1) < 25.0 && std::abs(w0 - w1) < 2.0 && std::abs(std::remainder(c1 - c0 - 13.0 / 32 * mClean.uiPs, mClean.uiPs)) < 2.0, "A wave that arrives later has the same eye, and a later clock");
+        QTemporaryDir dir;
+        const QString raw = dir.filePath("link.raw");
+        QFile f(raw);
+        f.open(QIODevice::WriteOnly);
+        QTextStream out(&f);
+        out << "Title: link\nDate: now\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: " << later.size() << "\nVariables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nBinary:\n";
+        out.flush();
+        for (size_t i = 0; i < later.size(); ++i) {
+            const double row[2] = {double(i) * mClean.uiPs / 32 * 1e-12, 0.6 + later[i]};
+            f.write(reinterpret_cast<const char*>(row), sizeof row);
+        }
+        f.close();
+        sim::EyeMetrics read;
+        QString why;
+        const bool ok = app::computeEyeFromSpiceRaw(raw, {}, "out", 4.0, read, nullptr, &why);
+        std::printf("  [info] from its file %.1f mV %.1f ps %s\n", read.postEyeHeightMv, read.postEyeWidthPs, qPrintable(why));
+        check(ok && std::abs(read.postEyeHeightMv - h1) < 40.0 && std::abs(read.postEyeWidthPs - w1) < 2.0, "A simulated wave is measured the same way, whatever level it rides on");
+    }
 
     // 2. Widget state round-trip
     app::SiEyeAnalyzerWidget w;

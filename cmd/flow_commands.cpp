@@ -827,7 +827,7 @@ void addVersion(QJsonObject& entry, const std::string& exe, const std::vector<st
 
 void addFlowCommands(Registry& r) {
     addInspectCommands(r);
-    r.add({"flow_tools", "Returns each tool a flow run needs: found or missing, its path and version, and the variable that overrides it. testing adds what test_run runs on.",
+    r.add({"flow_tools", "Returns each tool a flow run needs: what it does, found or missing, its path and version, and the variable that overrides it. testing adds what test_run runs on.",
            object({}, {{"testing", param("boolean", "Icarus Verilog and Verilator too (default false)")}}),
            [](Context&, const QJsonObject& a) {
                const RtlFlowTools tools = RtlFlowTools::detect();
@@ -835,12 +835,16 @@ void addFlowCommands(Registry& r) {
                    {"gmake", {"MAKE_EXE", {"--version"}}}, {"yosys", {"YOSYS_EXE", {"-V"}}},
                    {"openroad", {"OPENROAD_EXE", {"-version"}}}, {"klayout", {"KLAYOUT_CMD", {"-v"}}},
                    {"OpenROAD-flow-scripts", {"ORFS_FLOW_HOME", {}}}, {"iverilog", {"IVERILOG_EXE", {"-V"}}}, {"vvp", {"VVP_EXE", {"-V"}}}, {"verilator", {"VERILATOR_EXE", {"--version"}}}};
+               static const std::map<std::string, const char*> about = {
+                   {"OpenROAD-flow-scripts", "The steps from Verilog to a layout, and the files of each process"}, {"gmake", "Runs those steps in order"}, {"yosys", "Turns Verilog into gates"},
+                   {"openroad", "Places the gates, spreads the clock and draws the wires"}, {"klayout", "Checks a layout against the foundry's rules and its schematic"},
+                   {"iverilog", "Compiles a testbench"}, {"vvp", "Runs it"}, {"verilator", "Runs long tests faster, and counts what they cover"}};
                QJsonArray out;
                auto wanted = tools.flowTools();
                if (a["testing"].toBool()) wanted.insert(wanted.end(), {{"iverilog", tools.iverilog}, {"vvp", tools.vvp}, {"verilator", tools.verilator}});
                for (const auto& [name, path] : wanted) {
                    const auto& [env, args] = how.at(name);
-                   QJsonObject e{{"name", q(name)}, {"found", !path.empty()}, {"path", q(path)}, {"override", env}};
+                   QJsonObject e{{"name", q(name)}, {"found", !path.empty()}, {"path", q(path)}, {"override", env}, {"about", about.at(name)}};
                    if (const char* set = std::getenv(env)) e["override_value"] = set;
                    if (!path.empty() && !args.empty()) addVersion(e, path, args);
                    if (!path.empty() && args.empty()) addVersion(e, "git", {"-C", path, "rev-parse", "--short", "HEAD"});

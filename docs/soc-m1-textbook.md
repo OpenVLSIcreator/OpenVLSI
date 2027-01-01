@@ -1,6 +1,6 @@
 # Building an M1-Class Heterogeneous SoC Step-by-Step
 
-*OpenVLSI Academy Track 2 textbook accompanying `examples/open_m1_soc/`, `Help > Physics Visualizer...`, `Help > Virtual FPGA & Glass-Box...`, and the Manual Full-Custom SoC Workbench.*
+*OpenVLSI Academy Track 2 textbook accompanying `examples/open_m1_soc/`, `Help > Physics Visualizer...`, `Help > Virtual FPGA Workbench...`, and the Manual Full-Custom SoC Workbench.*
 
 ## 1. Architecture & PPACT Budgeting
 A unified-memory heterogeneous SoC integrates CPU cores, an INT8 systolic AI NPU, a tiled GPU, audio/video media engines, and mixed-signal power/clock/I/O blocks around a coherent memory fabric. Use **Physics Visualizer > SoC PPACT Explorer** to balance:
@@ -31,5 +31,5 @@ A unified-memory heterogeneous SoC integrates CPU cores, an INT8 systolic AI NPU
 
 ## 5. Verification, FPGA Prototyping & ASIC Signoff
 1. **Bit-True Co-Verification:** Run `python3 examples/open_m1_soc/golden_verify.py` (Python golden models and Verilator `-Wall`).
-2. **Glass-Box Virtual FPGA:** Step switches, LEDs, 7-seg, OLED, and UART, load real `.vcd` traces into the live FSM canvas in **Help > Virtual FPGA & Glass-Box...**, and export Arty S7-25 `.xdc`/Vivado TCL or Lattice ECP5 Yosys+`nextpnr` scripts.
+2. **Virtual FPGA:** In **Help > Virtual FPGA Workbench...**, run a design of your own gate by gate (**Try on a Board** beside its source), with its inputs as switches and its outputs as lights; see its states and registers, load a simulation's `.vcd`, and export Arty S7-25 `.xdc`/Vivado TCL or Lattice ECP5 Yosys+`nextpnr` scripts.
 3. **ASIC Tapeout Flow:** Yosys synthesis, OpenROAD floorplan/PDN/PnR, OpenSTA PBA-SI timing closure, TreeSPICE `--pdn-spx` dynamic IR drop, DFT EDT/LBIST (`dft/compress_bist.cpp`), and KLayout SVRF DRC/LVS (`layout/rule_compiler.cpp`).

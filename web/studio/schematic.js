@@ -15,7 +15,7 @@ export class SchematicView {
     this.status = el('span', { class: 'said', role: 'status' });
     this.bar = el('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Schematic tools' });
     this.element = el('div', { class: 'editor' }, this.bar, this.surface.box, el('div', { class: 'foot' }, this.status, this.where_ = el('span', { class: 'coords' })));
-    this.off = on('changed', () => this.load());
+    this.off = on('changed', () => this.load().catch((e) => this.say(`✗ ${e.message}`)));
     this.listen();
     this.ready = this.load(true);
   }

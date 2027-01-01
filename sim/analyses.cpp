@@ -169,7 +169,8 @@ std::string analysisCard(const QJsonObject& a, const std::string& where) {
         if (items.isEmpty()) bad(where + "." + f.name, "a space-separated list");
         for (const QString& item : items)
             if (const std::string w = wrong(f, item); !w.empty()) bad(where + "." + f.name, w);
-        values[f.name] = items.join(' ');
+        const bool names = QStringList{"voltage", "output", "node", "source", "vsource"}.contains(f.kind);
+        values[f.name] = names ? items.join(' ') : QString::fromStdString(toSpice(items.join(' ').toStdString()));
     }
 
     // what holds between fields

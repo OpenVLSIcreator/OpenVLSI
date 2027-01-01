@@ -95,6 +95,7 @@ WaveformViewer::WaveformViewer(Session& session, const QString& run, QWidget* pa
       readout_(grid(this, {"Trace", "A", "B", "B − A"})), markerTable_(grid(this, {"Name", "Kind", "Trace", "X", "Y", "dX", "dY", "Slope", "Note"})),
       valueTable_(grid(this, {})), panels_(new QTabWidget(this)), filter_(new QLineEdit(this)), tree_(new QTreeWidget(this)), calc_(new QLineEdit(this)),
       status_(new QLabel(this)), derivation_(new QPlainTextEdit(this)) {
+    plot_->setHint("Double-click a signal on the left to plot it");
     namespace fs = std::filesystem;
     setAttribute(Qt::WA_DeleteOnClose);
     runs_.push_back({run, QFileInfo(run).fileName(), sim::readRaw((fs::path(run.toStdString()) / "out.raw").string())});

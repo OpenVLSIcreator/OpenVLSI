@@ -68,6 +68,10 @@ Opens the ATPG workbench (DRC, ATPG, Fault Sim, Diagnosis, coverage).
 
 Opens the hierarchical schematic bus alias expander panel.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON {alias: nets}, such as {"AXI_WDATA": "wdata[31:0]"} |
+
 ### `ui_calculator`
 
 Opens the standalone Calculator form with stack, memories, templates, and searchable sim::functions().
@@ -83,6 +87,10 @@ Opens the clock domains tree and crossing analysis views.
 ### `ui_channel_congestion`
 
 Opens the what-if channel congestion and hierarchy push/pop explorer.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON {blocks: [{name, x, y, w, h}], nets: [{name, blocks: []}], capacity}, in um |
 
 ### `ui_clock_graph`
 
@@ -133,6 +141,10 @@ Opens the SDC constraint spreadsheet, browser tree, and inline adder window; opt
 
 Opens the corner analysis and performance-measurements window.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON {corners: [{name, process, voltage, tempC}], specs: [{metric, lower, upper}], values: [{corner, metric, value}]} |
+
 ### `ui_design_assistant`
 
 Opens the guided task / design assistant step checklist.
@@ -169,6 +181,10 @@ Opens the sweep exploration and Monte Carlo variation-block form.
 
 Opens the schematic DRC violation and fault overlay panel (show-named, show-block, hide buffers).
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: lines of name, block, net, kind, message |
+
 ### `ui_flow_config`
 
 Opens the declarative open PDK flow-config interop viewer.
@@ -183,18 +199,21 @@ Opens the flylines toggle panel (net connections, path analyzer, data flow, regi
 
 ### `ui_fpga_workbench`
 
-Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, OLED, UART, animated FSM, RV32I pipeline trace, real VCD loader, Verilator co-sim, Arty S7-25 / ECP5 export).
+Opens a board on which a design runs gate by gate: an example (demoProgram) or one of the workspace's own (design), its inputs as switches, its outputs as lights, with its states, its registers and a screen where it has pixels. Also loads a simulation's recording (vcdPath), and exports a design for an Arty S7-25 or an ECP5.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
-| `buttons` | integer |  | 4-bit pushbutton state (0..15). |
-| `demoProgram` | integer |  | 0=MMIO LED/7Seg, 1=AXI4 FSM, 2=M1 NPU+GPU Tile. |
+| `buttons` | integer |  | The input btn, 0 to 15 in the examples. |
+| `demoProgram` | integer |  | An example in place of a design: 0 a counter, 1 a write over a bus, 2 a triangle on a screen (board_examples). |
+| `design` | string |  | One of the workspace's digital designs to run on the board: Yosys makes gates of its Verilog. |
 | `exportDir` | string |  | Optional output directory to export FPGA constraints & bitstream build script. |
-| `reset` | boolean |  | If true, resets the virtual board cycle counter and UART log. |
+| `reset` | boolean |  | Begin again first; the switches stay. |
 | `rtlFiles` | array |  | Optional list of RTL .sv/.v source file paths. |
-| `stepCycles` | integer |  | Number of clock cycles to step. |
-| `switches` | integer |  | 4-bit switch state (0..15). |
-| `tab` | integer |  | Active tab: 0=Virtual Board, 1=Glass-Box FSM & Pipeline, 2=FPGA Export. |
+| `run` | boolean |  | Let the clock go on by itself (true) or stop it. |
+| `set` | object |  | What its inputs are set to, by name: {input: number}. |
+| `stepCycles` | integer |  | Clock edges to go on by. |
+| `switches` | integer |  | The input sw, 0 to 15 in the examples. |
+| `tab` | integer |  | The tab shown: 0 the board, 1 its state machine and a pipeline, 2 export to an FPGA, 3 what its registers held. |
 | `targetBoard` | string |  | FPGA target for exportDir: 'arty_s7_25' (default) or 'ecp5_ulx3s'. |
 | `topModule` | string |  | Optional active RTL top module name for Verilator co-sim and FPGA export. |
 | `vcdPath` | string |  | Optional path to a real RTL simulation .vcd waveform file to load into Glass-Box. |
@@ -205,13 +224,18 @@ Opens the Digital Glass-Box and Virtual FPGA Workbench (switches, LEDs, 7-seg, O
 
 Opens the functional safety and technology library verification panel.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: lines of id, category, metric in percent, target in percent |
+
 ### `ui_grab`
 
-Saves a picture of the window to a PNG file, or of the dialog open in front of it, with the menu that is open; returns its size in pixels.
+Saves a picture of the window to a PNG file, or of the dialog open in front of it, with the menu that is open; or of another window of the app's. Returns its size in pixels.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `path` | string | yes | the PNG file to write |
+| `window` | string |  | part of that window's title |
 
 ### `ui_help`
 
@@ -227,7 +251,7 @@ Opens the hierarchy browser, name filter, and topological pin constraints table.
 
 ### `ui_input`
 
-Delivers input through the window system's queue, as the platform does, at global points (ui_locate): action move, press, release, click, double_click, drag (to x2, y2), wheel (delta) or key (key as in a shortcut, \"Ctrl+K\" or \"Esc\"; text types). It returns at once: poll ui_input_pending.
+Delivers input through the window system's queue, as the platform does, at global points (ui_locate): action move, press, release, click, double_click, drag (to x2, y2), wheel (delta) or key (key as in a shortcut, \"Ctrl+K\" or \"Esc\"; type sends text). It returns at once: poll ui_input_pending.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -321,6 +345,10 @@ Where a control is on the screen, in global points, with its centre: kind rail (
 
 Opens the low-power cell kit catalog (level shifter, isolation, retention, always-on, power switch).
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: a Liberty file (.lib) |
+
 ### `ui_lp_opt`
 
 Opens the low-power optimization form (clock-gating style, stages, integrated cell).
@@ -391,13 +419,25 @@ Opens the timing path categories/collections rule panel.
 
 Opens the recalculated (PBA) vs normal (GBA) timing path comparison table.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: lines of pin, delay in one analysis, delay in the other, in ns |
+
 ### `ui_path_delay_profile`
 
 Opens the cell vs net path delay stacked profile widget.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: lines of label, cell delay in ns, net delay in ns |
+
 ### `ui_pg_pattern`
 
 Opens the PG pattern viewer and UPF intent diagram panel.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON {stripes: [{net, layer, widthUm, pitchUm, isPower}], domains: [{name, supplyNet, groundNet}]} |
 
 ### `ui_phys_verify_wb`
 
@@ -453,9 +493,17 @@ Opens the placement assistant form (pin placement, style, density, spacing).
 
 Opens the power-aware debug cockpit (domains, states, UPF source).
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: a UPF file |
+
 ### `ui_power_diagram`
 
 Opens the power-intent diagram widget with SVG export.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: a UPF file |
 
 ### `ui_power_integrity`
 
@@ -477,6 +525,10 @@ Opens the pluggable protocol decoder lanes panel (SPI, I2C, custom).
 
 Opens the Python-first API and automation hooks registry.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON [{name, pythonSnippet, trigger}] |
+
 ### `ui_query_panel`
 
 Opens the attribute Query Panel and Attribute Group Manager.
@@ -497,6 +549,10 @@ Brings the window to the front, for input from outside the app.
 
 Opens the retiming and boundary optimization summary view.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: lines of register, from stage, to stage, area in um2, delay in ps (or the same as JSON) |
+
 ### `ui_rf_em_codesign`
 
 Opens the RF / high-speed / EM co-design setup panel.
@@ -508,6 +564,10 @@ Opens the RF / high-speed / EM co-design setup panel.
 ### `ui_rf_kit_check`
 
 Opens the kit-driven BiCMOS / RF PDK kit validator panel.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON {kitName, requiredDevices: [], availableDevices: [], maxFreqGhz, minViaDensity, actualViaDensity} |
 
 ### `ui_rtl_debug_cockpit`
 
@@ -521,13 +581,25 @@ Opens the RTL cross-probing hub linking hierarchy, schematic, layout, source, an
 
 Opens the DRC rule-deck editor and equivalence diff checker.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: lines of rule, kind, layers, value |
+
 ### `ui_scan_dft_view`
 
 Opens the scan/DFT chain visualization panel.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: a DEF file with its SCANCHAINS |
+
 ### `ui_script_parity`
 
 Opens the scripting API parity extension registry.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON [{kind: menu or toolbar, name, command}] |
 
 ### `ui_script_search`
 
@@ -665,9 +737,17 @@ Sets the app's appearance: auto follows the system, or light or dark; returns th
 
 Opens the 3D-IC stacking, passivation keep-outs, and cross-die TSV link view.
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON {keepouts: [{die, kind, x0, y0, x1, y1}], links: [{net, fromDie, toDie, x, y}]}, in um |
+
 ### `ui_timing_budget`
 
 Opens the hierarchical timing budgeting and closure panel.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: a timing report of OpenSTA, as text |
 
 ### `ui_timing_diagram`
 
@@ -681,6 +761,10 @@ Opens a live timing diagram widget from schema v1 JSON (or a setup-check illustr
 ### `ui_timing_driver`
 
 Opens the Timing Analysis Driver path table window.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: a timing report of OpenSTA, or lines of slack in ns, start point, end point, group |
 
 ### `ui_trace_info`
 
@@ -697,6 +781,10 @@ Opens the transient accuracy presets and initial-condition matrix panel.
 ### `ui_txn_analyzer`
 
 Opens the transaction / message analyzer spreadsheet.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: lines of index, begin in ns, end in ns, label, row, stream (or the same as JSON) |
 
 ### `ui_update_check`
 
@@ -727,6 +815,10 @@ Opens the reusable User Tables viewer/exporter.
 
 Opens the verification management cockpit (regression sessions and pass rate).
 
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON [{name, passed, failed, status}] |
+
 ### `ui_visual_modes`
 
 Opens the layout visual modes selector (cell slack, clock tree, scan chain, hierarchy, RP groups, net connections).
@@ -738,6 +830,10 @@ Opens the layout visual modes selector (cell slack, clock tree, scan chain, hier
 ### `ui_voltage_areas`
 
 Opens the voltage areas / power domains stacking and overlap checker.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `file` | string |  | one to show: JSON [{domain, stackOrder, rects: [[x0, y0, x1, y1]]}], in um |
 
 ### `ui_vplan`
 
@@ -1405,6 +1501,21 @@ Draws a wire (a polyline) in a schematic; returns its id.
 | `library` | string | yes | library name |
 | `points` | array | yes | points [[x, y], ...], in database units |
 | `view` | string | yes | view name |
+
+### `wire_field`
+
+The wires a cut meets and the electric field about them, with one of them at 1 V and all else at 0 V: solved in two dimensions, for twelve conductors at most (more says how many others the cut meets). Of a layout (library, cell), or of an example (preset: 0 crossing wires, 1 a spiral inductor, 2 a capacitor of fingers, 3 a pair of wires over a shield). In um, fF per um of length, and V per um; cap[i][i] is a conductor's capacitance to the silicon, cap[i][j] the one between two.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `along_x` | boolean |  | the cut runs along x (default true), or along y |
+| `cell` | string |  | of the layout |
+| `conductor` | integer |  | which is at 1 V, of those the cut meets; the first where not given |
+| `cut` | number |  | where to cut, from one side of it (0) to the other (1); the middle where not given |
+| `library` | string |  | of the layout |
+| `permittivity` | number |  | of what is between the wires; the process's, or 3.9 |
+| `preset` | integer |  | an example, 0 to 3; 0 where no layout is given |
+| `view` | string |  | layout where not given |
 
 ## Editors (*app*)
 
@@ -2586,7 +2697,7 @@ Replaces an ADE view's setup (validated first; one undo step). See sim/ade.h for
 
 ### `ade_setup_suggest`
 
-What a new simulation of an ADE view starts with: one test named as the cell, its design the cell's schematic (or config) view, an operating point, and the model files its parts come with, at their typical sections. notice says why there is no test (no schematic). Nothing is written: ade_setup_set does that.
+What a new simulation of an ADE view starts with: one test named as the cell, its design the cell's schematic (or config) view, the analyses its sources are made for (a transient for one that changes with time, a sweep for one with an AC magnitude, else an operating point), and the model files its parts come with, at their typical sections; and a Monte Carlo run of 100 samples where a model file has a section for that (mc, else mc_mismatch). notice says why there is no test (no schematic). Nothing is written: ade_setup_set does that.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -2766,9 +2877,26 @@ Opens Ship It as a tab on a layout or a run (the GUI's command): what a shuttle 
 |---|---|---|---|
 | `cell` | string |  | its top cell |
 | `library` | string |  | library name, of a layout drawn here |
-| `page` | string |  | the checklist, or the project's facts |
+| `page` | string |  | the checklist, the project's facts, or Tiny Tapeout's own check |
 | `run` | string |  | or a finished run of the flow: <design>/run.N |
 | `shuttle` | string |  | the shuttle's name (shuttle_list) |
+| `view` | string |  | its layout view (default "layout") |
+
+### `ship_view_check`
+
+Runs Tiny Tapeout's own check (tt-support-tools, precheck.py) in the window, step by step: this computer, the project, the shuttle's checks. It goes on while this returns: ship_view with page check says how far it is, and each check's verdict. What is not given is looked for; stop ends it.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `cell` | string |  | its top cell |
+| `library` | string |  | library name, of a layout drawn here |
+| `pdk_root` | string |  | the folder that holds sky130A or ihp-sg13g2 |
+| `programs` | string |  | a folder with klayout and magic |
+| `project_dir` | string |  | the project's folder, with info.yaml (default: the chip itself, as Ship It writes it) |
+| `python` | string |  | a Python with precheck/requirements.txt installed |
+| `run` | string |  | or a finished run of the flow: <design>/run.N |
+| `stop` | boolean |  | end the one that runs (default false) |
+| `tt_tools_dir` | string |  | the tt-support-tools folder |
 | `view` | string |  | its layout view (default "layout") |
 
 ### `ship_view_mend`
@@ -4047,7 +4175,7 @@ Moves the vertices of the given shapes that lie in a window by dx, dy: an edge o
 
 ### `layout_tech_get`
 
-A library's process with its metals, vias and layers; without a library, the processes known.
+A library's process with its metals, vias, layers and stack (each layer that has a thickness: from z0_um to z1_um above the silicon); without a library, the processes known.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -4272,9 +4400,22 @@ Lists the runs on disk, per design oldest first: each one's run, design, platfor
 |---|---|---|---|
 | `design` | string |  | only this design's runs |
 
+### `flow_make_chip`
+
+Makes a whole chip of a design the flow built, with nothing drawn by hand: the design as a block (flow_make_macro), a schematic with a pad for each of its ports and for the supplies (schematic_pads_add), a pad ring on the least die that holds them, the block in it, every wire, the seal ring, the fill its foundry wants, and then LVS and DRC of the whole. For a process whose kit has pads (chip.pads); its IO cells are brought in the first time. Each step can be done alone by its own command, and what this made changed afterwards. Returns the chip's library and cell, its die, pads and wires, and what the checks say: rules, each with its count.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `cell` | string |  | the chip's name (default: <design>_chip) |
+| `check` | boolean |  | LVS and DRC (default true) |
+| `fill` | boolean |  | fill it, which takes a minute for a millimetre (default true). Without, its density is not checked |
+| `kinds` | object |  | a port's pad where its direction does not say it, as in schematic_pads_add |
+| `library` | string |  | the library to put it in, made if need be (default: the design's name) |
+| `run` | string | yes | an implementation run that is done: <design>/run.N |
+
 ### `flow_make_macro`
 
-Makes a design the flow built into a cell to place by hand (a hard macro): its layout from the run's final GDS, placing the process's standard cells (brought in by pdk_install_cells the first time) rather than copies, its own via and fill cells named <cell>__<name>; a symbol from its Verilog ports; its CDL as LVS's reference; a netlist on the standard cells' for simulation. Returns the library and cell, its pins and how many standard cells it places.
+Makes a design the flow built into a cell to place by hand (a hard macro): its layout from the run's final GDS, placing the process's standard cells and memories (brought in by pdk_install_cells the first time) rather than copies, its own via and fill cells named <cell>__<name>; a symbol from its Verilog ports; its CDL as LVS's reference; a netlist on the standard cells' for simulation. Returns the library and cell, its pins and how many standard cells it places.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -4389,9 +4530,20 @@ Stops a background run this session started, killing its tools' process group; t
 |---|---|---|---|
 | `run` | string | yes | a run: <design>/run.N |
 
+### `flow_test_chip`
+
+Runs a design's own testbench on the chip flow_make_chip made of it, from outside, at its pads: a module with the design's ports that hands each signal to its pad stands where the testbench placed the design, which is otherwise as it is. The pads, the routed cells and the memories run by the process's models, without the wires' delays. Returns what test_run does.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `cell` | string |  | the chip's cell (default: <design>_chip) |
+| `library` | string |  | the chip's library (default: the design's name) |
+| `run` | string | yes | the implementation run the chip was made of: <design>/run.N |
+| `time_limit_ns` | number |  | simulated time before it counts as hung (default 1e6) |
+
 ### `flow_tools`
 
-Returns each tool a flow run needs: found or missing, its path and version, and the variable that overrides it. testing adds what test_run runs on.
+Returns each tool a flow run needs: what it does, found or missing, its path and version, and the variable that overrides it. testing adds what test_run runs on.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -4599,7 +4751,7 @@ A formal run's record: its state and, once done, what formal_equivalence or form
 
 ### `lib_characterize`
 
-Characterizes a standard cell on TreeSPICE (Liberate's job): a gate's function from a DC truth table, or a flip-flop's, latch's or clock gate's setup, hold, recovery, removal and shortest pulses; then its power and each timing arc's delay and output transition over input transitions and output loads, as an NLDM Liberty file. The indices are the reference Liberty's for the cell (the platform's at the corner, by default), and every value is compared with it. Returns the file, the function, the arcs with their tables and their differences from the reference, and the pins' capacitance.
+Characterizes a standard cell on TreeSPICE (Liberate's job): a gate's function from a DC truth table, or a flip-flop's, latch's or clock gate's setup, hold, recovery, removal and shortest pulses; then its power and each timing arc's delay and output transition over input transitions and output loads, as an NLDM Liberty file. The indices are the reference Liberty's for the cell (the platform's at the corner, by default), and every value is compared with it. Returns the file, the function, the tables' slews (ns) and loads (pF), the arcs with their tables and their differences from the reference, and the pins' capacitance.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -4836,6 +4988,7 @@ Runs the routed chip at transistor level on TreeSPICE: its layout's netlist with
 | `coupling` | boolean |  | what the SPEF has between two nets, between them (default true); false puts it to ground |
 | `device_library` | string |  | the library holding the transistors (default: the first with the process's) |
 | `dut` | string | yes | the design's instance in the recording, as tb.dut |
+| `fast` | boolean |  | TreeSPICE's fast transient, on the GPU or every core (default true); false runs the general solver, some ten times slower here and the reference |
 | `flow_run` | string | yes | an implementation run: <design>/run.N |
 | `name` | string | yes | the test's name |
 | `parasitics` | boolean |  | add the SPEF's parasitics (default true) |
@@ -4900,6 +5053,32 @@ What an analysis's fields can name in a design (a schematic or config): its nets
 | `cell` | string | yes | cell name |
 | `library` | string | yes | library name |
 | `view` | string | yes | a schematic, or a config naming one |
+
+### `board_examples`
+
+The small designs to try on a board: each one's title, what it does, its Verilog, and its gates as Yosys made them.
+
+### `channel_eye`
+
+A fast link by its formulas, to learn from: at bitRateGbps through a channel that loses lossDb at half that rate, with the capacitance (pexCapFf), resistance (pexResOhm, unless enablePostRc is false) and crosstalk (crosstalkPct) its wiring adds, into zLoadOhm: how far the eye is open before and after the wiring, in mV and ps; its jitter, delay and hits of the mask; and the waves, the line's impedance along its length, what comes back (s11) and what gets through (s21).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `bitRateGbps` | number |  | see the description |
+| `crosstalkPct` | number |  | see the description |
+| `enablePostRc` | boolean |  | count the wiring's resistance (default true) |
+| `lossDb` | number |  | see the description |
+| `pexCapFf` | number |  | see the description |
+| `pexResOhm` | number |  | see the description |
+| `zLoadOhm` | number |  | see the description |
+
+### `chip_package`
+
+How chips are put together, as blocks to draw, in no particular unit: kind 0 a die on its package, 1 memory beside logic on a slab of silicon, 2 a stack of memory, 3 two dies face to face.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | integer | yes | 0 to 3 |
 
 ### `config_get`
 
@@ -4969,6 +5148,21 @@ An instance's form, filled in: {title, cell, fields: [{name, title, unit, kind, 
 | `library` | string | yes | library name |
 | `view` | string | yes | view name |
 
+### `device_physics`
+
+A transistor by its formulas, to learn from: at a bias and a size its threshold, region, current, gain, swing and what the drain does to its barrier (DIBL); and its curves: current over the drain's voltage at four gate voltages and over the gate's, and the gate's capacitance, slow and fast. arch 0 is planar, 1 a fin, 2 nanosheets, 3 stacked n and p, 4 a diode. steps: how it is made.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `arch` | integer |  | 0 to 4 (default 0) |
+| `lgNm` | number |  | the gate's length |
+| `naLog10` | number |  | the body's doping, as a power of ten per cm3 |
+| `tempK` | number |  | kelvin |
+| `toxNm` | number |  | its oxide's thickness |
+| `vbs` | number |  | volts |
+| `vds` | number |  | volts |
+| `vgs` | number |  | volts |
+
 ### `device_table`
 
 All of a schematic's devices: {columns: [{name, title, unit}], groups: [{device, title, rows: [{instance, values: {name: {value, standard, fixed}}}]}]}.
@@ -4993,7 +5187,25 @@ Writes a schematic's table of devices to a CSV file: a row an instance, a column
 
 ### `fpga_workbench_state`
 
-Reads the live Virtual FPGA Board, animated FSM, and Glass-Box pipeline trace state without changing focus.
+The board as it is: its clock edges so far, every port (ports, in hexadecimal), what it sent, how many gates run, and why it cannot run where it cannot. It changes nothing.
+
+### `hand_soc`
+
+A chip put together by hand: the plan given, or one to start from, with which blocks are to be joined and are (links), what lies wrong (wrong: over the edge, over another, too near, an analog block with no guard ring, wires that touch), how long the links are together and how much of the die is filled.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `plan` | object |  | {die: [w, h], margin_um, blocks: [{name, role, kind: Digital, SRAM or Analog, at: [x, y] (its lower left), size: [w, h], turned: 0 to 270, halo_um, guard_ring, color}], wires: [{net, layer, width_um, bits, shielded, points}], pins: [{name, layer, at}]}, in um; what is not given is as in the plan to start from |
+
+### `hand_soc_write`
+
+Writes a chip put together by hand (plan, as hand_soc has it) as a library: a cell with a schematic and a layout for each block, and top's layout with the blocks, wires, guard rings, power ring and pins in place. Top's layout is replaced; a block's cell that has shapes keeps them.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `library` | string | yes | made where there is none |
+| `plan` | object |  | {die: [w, h], margin_um, blocks: [{name, role, kind: Digital, SRAM or Analog, at: [x, y] (its lower left), size: [w, h], turned: 0 to 270, halo_um, guard_ring, color}], wires: [{net, layer, width_um, bits, shielded, points}], pins: [{name, layer, at}]}, in um; what is not given is as in the plan to start from |
+| `top` | string |  | soc_top where not given |
 
 ### `instances_set_params`
 
@@ -5130,11 +5342,12 @@ The digital designs recorded in this workspace.
 
 ### `rtl_design_new`
 
-Starts a digital design from nothing: a small working one (a counter) and a testbench that checks it, in rtl/<design>/ beside the workspace, recorded as a design. Returns the record. Files that are there are never written over.
+Starts a digital design from nothing: a small working one (a counter) and a testbench that checks it, in rtl/<design>/ beside the workspace, recorded as a design. Or one of rtl_examples. Returns the record. Files that are there are never written over.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `design` | string | yes | the design's name: letters, digits, _ |
+| `example` | string |  | an example of rtl_examples (default: the counter) |
 | `platform` | string |  | a platform of flow_platforms (default ihp-sg13g2) |
 
 ### `rtl_design_remove`
@@ -5159,6 +5372,20 @@ Records a digital design: its Verilog, its top module, its testbenches and clock
 | `testbenches` | array |  | absolute paths |
 | `top` | string | yes | the top module |
 | `verilog` | array | yes | absolute paths |
+
+### `rtl_examples`
+
+The digital designs rtl_design_new can start from beside its counter: each one's name, title, what it is and whose.
+
+### `rtl_gates`
+
+Has Yosys make simple gates of a design (or of the files given, with top): netlist, as Yosys writes a module, its cells by type, how many of them are flip-flops, and all Yosys said (log).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `design` | string |  | the design's name: letters, digits, _ |
+| `top` | string |  | the top module of the files |
+| `verilog` | array |  | absolute paths |
 
 ### `rtl_lint`
 
@@ -5195,6 +5422,25 @@ A source file's text.
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `file` | string | yes | an absolute path |
+
+### `rtl_run`
+
+Runs a design's own gates: Yosys makes them of its Verilog, its reset is let go of, its inputs are set (by port, a number or hexadecimal text), and its clock goes on by edges. What comes of it: each output and, for the last sixteen edges, what its registers held (past: the edge's number, then each of registers); said is what it sent as letters, where it has outputs ..valid and ..data. What it does, not how fast.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `design` | string |  | the design's name: letters, digits, _ |
+| `edges` | integer |  | clock edges, 16 where not given |
+| `example` | integer |  | one of board_examples in place of a design, from 0 |
+| `set` | object |  | input: value |
+
+### `rtl_testbench_new`
+
+Writes a first testbench for a design that has none, beside its top module, and records it: the clock runs, the reset is held and let go, the other inputs change at random, and an output that is unknown after that is a FAIL. To be added to: it knows nothing of what the design should do. Returns the design.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `design` | string | yes | the design's name: letters, digits, _ |
 
 ### `rtl_view_check`
 
@@ -5293,6 +5539,19 @@ Synthesizes low-pass and high-pass L-section matching networks for (rs, rl, freq
 | `rl` | number | yes | load resistance (ohm) |
 | `rs` | number | yes | source resistance (ohm) |
 
+### `soc_budget`
+
+A whole chip roughly, to learn from: with so many processor cores, a matrix unit of so many rows, graphics cores, a clock and a memory's bandwidth, in a process (0: 130 nm, 1: 28 nm, 2: 7 nm, 3: 3 nm), its power, speed, area and cost, how busy its memory is, and what holds it back.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `clockGhz` | number |  | default 1 |
+| `cpuCores` | integer |  | default 4 |
+| `gpuCores` | integer |  | default 4 |
+| `memBwGbs` | number |  | GB/s (default 64) |
+| `nodeIndex` | integer |  | 0 to 3 (default 0) |
+| `npuDim` | integer |  | default 16 |
+
 ### `starter_list`
 
 Lists built-in one-click starter projects for analog simulation, SkyWater 130nm layout/3D EM, and Tiny Tapeout digital RTL.
@@ -5370,7 +5629,10 @@ Validates info.yaml and runs (or dry-runs) an external Tiny Tapeout-compatible t
 | `dry_run` | boolean |  | validate info.yaml and return command plan without running (default true) |
 | `harden` | boolean |  | include tt_tool.py --harden step (default false) |
 | `pdk` | string |  | sky130A or ihp-sg13g2 (default sky130A) |
+| `pdk_root` | string |  | the folder that holds sky130A or ihp-sg13g2 (default: looked for) |
+| `programs` | string |  | a folder with klayout and magic (default: the PATH) |
 | `project_dir` | string | yes | project directory containing info.yaml |
+| `python` | string |  | a Python with precheck/requirements.txt installed (default: looked for) |
 | `tt_tools_dir` | string |  | optional path to tt-support-tools checkout |
 
 ### `update_check`

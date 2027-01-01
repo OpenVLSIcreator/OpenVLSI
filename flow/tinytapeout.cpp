@@ -1,12 +1,17 @@
 #include "flow/tinytapeout.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QXmlStreamReader>
+
+#include <algorithm>
 
 namespace flow {
 
@@ -102,7 +107,7 @@ QJsonObject TtCommandSpec::toJson() const {
 QJsonObject TtRunResult::toJson() const {
     QJsonArray cmds, chks;
     for (const auto& c : commands) cmds.append(c.toJson());
-    for (const auto& k : checks) chks.append(QJsonObject{{"name", k.name}, {"pass", k.pass}, {"detail", k.detail}});
+    for (const auto& k : checks) chks.append(k.toJson());
     return {
         {"ok", ok},
         {"dry_run", dryRun},
@@ -236,7 +241,7 @@ QList<TtCommandSpec> buildTtCommands(const QString& projectDir, const QString& p
         return {step, "python3", args, absProj};
     };
 
-    cmds.append(toolCmd("create_user_config", {"--pdk", safePdk, "--create-user-config"}));
+    if (includeHarden) cmds.append(toolCmd("create_user_config", {"--pdk", safePdk, "--create-user-config"}));  // (it writes into src: the check alone leaves the project as it is)
     if (includeHarden) cmds.append(toolCmd("harden", {"--pdk", safePdk, "--harden"}));
     if (includePng) cmds.append(toolCmd("create_png", {"--pdk", safePdk, "--create-png"}));
 
@@ -342,8 +347,116 @@ bool writeTtGdsWorkflow(const QString& projectDir, const QString& shuttleTag, co
     return true;
 }
 
+QJsonObject TtCheckItem::toJson() const {
+    QJsonObject o{{"name", name}, {"pass", pass}, {"detail", detail}};
+    if (seconds >= 0) o["seconds"] = seconds;
+    return o;
+}
+
+bool TtPrecheck::ready() const {
+    const auto there = [](const TtCheckItem& i) { return i.pass; };
+    return std::all_of(computer.begin(), computer.end(), there) && std::all_of(project.begin(), project.end(), there);
+}
+
+TtPrecheck planTtPrecheck(const QString& projectDir, const QString& pdk, const TtPlaces& given) {
+    TtPrecheck out;
+    const QString tech = pdk.trimmed().isEmpty() ? QStringLiteral("sky130A") : pdk.trimmed(), project = QFileInfo(projectDir).absoluteFilePath(), home = QDir::homePath();
+    const auto firstWith = [](const QStringList& folders, const QString& file) {
+        for (const QString& f : folders) if (!f.isEmpty() && QFileInfo::exists(QDir(f).filePath(file))) return QDir(f).absolutePath();
+        return QString();
+    };
+    // this computer
+    const QString tools = firstWith(given.tools.isEmpty() ? QStringList{projectDir.isEmpty() ? QString() : project + "/tt", qEnvironmentVariable("TT_TOOLS")} : QStringList{given.tools}, "precheck/precheck.py");
+    out.found.tools = tools;
+    out.computer.append({"Tiny Tapeout's own tools", !tools.isEmpty(), !tools.isEmpty() ? tools : "Not found" + (given.tools.isEmpty() ? QString() : " in " + given.tools) +
+                         ". Get them with: git clone https://github.com/TinyTapeout/tt-support-tools"});
+    QString python = given.python;
+    if (python.isEmpty() && !tools.isEmpty())
+        for (const QString& at : {tools + "/venv", tools + "/.venv", tools + "/../venv", tools + "/../../venv"})
+            if (python.isEmpty() && QFileInfo(at + "/bin/python3").isExecutable()) python = QDir::cleanPath(at + "/bin/python3");
+    if (python.isEmpty()) python = findExe("python3");
+    out.found.python = python;
+    bool has = false;
+#if QT_CONFIG(process)
+    if (!python.isEmpty()) {
+        QProcess p;
+        p.start(python, {"-c", "import gdstk, klayout.db, yaml"});
+        has = p.waitForFinished(15000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+    }
+#endif
+    out.computer.append({"Python, with the packages they use", has, has ? python : (python.isEmpty() ? QString("no python3") : python + " lacks them") + ". Get them with: python3 -m venv venv, then venv/bin/pip install -r " +
+                         (tools.isEmpty() ? QString("tt-support-tools") : tools) + "/precheck/requirements.txt"});
+    const auto program = [&](const QString& name) {
+        const QString own = given.programs.isEmpty() ? QString() : QDir(given.programs).filePath(name);
+        return !own.isEmpty() && QFileInfo(own).isExecutable() ? own : findExe(name);
+    };
+    QStringList path;
+    if (!python.isEmpty()) path << QFileInfo(python).absolutePath();
+    for (const auto& [name, title] : {std::pair{"klayout", "KLayout"}, {"magic", "Magic"}}) {
+        if (QString(name) == "magic" && tech != "sky130A" && !tech.startsWith("gf180")) continue;  // (its rules are checked for SkyWater's process)
+        const QString at = program(name);
+        out.computer.append({title, !at.isEmpty(), !at.isEmpty() ? at : QString(name) + " is not on the PATH: install it, or say which folder it is in"});
+        if (!at.isEmpty()) path << QFileInfo(at).absolutePath();
+    }
+    QStringList roots = given.pdkRoot.isEmpty() ? QStringList{qEnvironmentVariable("PDK_ROOT"), home + "/.ciel", home + "/.volare"} : QStringList{given.pdkRoot};
+    if (given.pdkRoot.isEmpty())
+        for (const QString& kept : {home + "/.ciel/ciel/", home + "/.volare/volare/"}) {
+            const QDir versions(kept + (tech.startsWith("sky130") ? QString("sky130") : tech) + "/versions");
+            for (const QString& v : versions.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Time)) roots << versions.filePath(v);
+        }
+    const QString root = firstWith(roots, tech + "/libs.tech");
+    out.found.pdkRoot = root;
+    out.found.programs = given.programs;
+    out.computer.append({"The process's files (" + tech + ")", !root.isEmpty(), !root.isEmpty() ? root : "no folder holds " + tech + "/libs.tech. Get them with: pip install ciel, then ciel enable --pdk-family " +
+                         (tech.startsWith("sky130") ? QString("sky130") : tech) + " and the version Tiny Tapeout names"});
+    // the project
+    QFile file(project + "/info.yaml");
+    const TtInfoYaml info = !projectDir.isEmpty() && file.open(QIODevice::ReadOnly) ? parseTtInfoYaml(QString::fromUtf8(file.readAll())) : TtInfoYaml{};
+    const bool read = file.isOpen();
+    out.project.append({"info.yaml", info.valid, info.valid ? info.title + ", " + info.tiles + " tiles" : read ? info.errors.join("; ") : "there is none in " + (projectDir.isEmpty() ? QString("the project") : project)});
+    const QString top = info.topModule;
+    const QString folder = top.isEmpty() ? QString() : firstWith({project + "/tt_submission", project + "/gds"}, top + ".gds");
+    const QString gds = folder.isEmpty() ? QString() : folder + "/" + top + ".gds";
+    const auto named = [&](const QString& title, const QStringList& at, const QString& none) {
+        for (const QString& f : at) if (!folder.isEmpty() && QFileInfo::exists(f)) return out.project.append({title, true, QDir::cleanPath(f)});
+        out.project.append({title, false, none});
+    };
+    const QString what = top.isEmpty() ? QString("the top module") : top;
+    named("The layout", {gds}, "no " + what + ".gds in tt_submission or gds");
+    named("Its outline and pins", {folder + "/" + top + ".lef", folder + "/../lef/" + top + ".lef"}, "no " + what + ".lef beside the layout, or in lef");
+    named("Its netlist", {folder + "/" + top + ".v"}, "no " + what + ".v beside the layout");
+
+    out.command = {"precheck", python, {tools + "/precheck/precheck.py", "--gds", gds, "--tech", tech}, tools + "/precheck"};
+    out.env["PDK_ROOT"] = root;
+    out.env["PDK"] = tech;
+    path.removeDuplicates();
+    out.env["PATH"] = (path << qEnvironmentVariable("PATH")).join(QDir::listSeparator());
+    out.env["PYTHONUNBUFFERED"] = "1";  // (what it does is seen as it does it)
+    out.results = tools + "/precheck/reports/results.xml";
+    return out;
+}
+
+QList<TtCheckItem> readTtResults(const QString& file, const QDateTime& since) {
+    QList<TtCheckItem> out;
+    QFile f(file);
+    if ((since.isValid() && QFileInfo(file).lastModified() < since) || !f.open(QIODevice::ReadOnly)) return out;
+    QXmlStreamReader xml(&f);
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isStartElement() && xml.name() == u"testcase") {
+            bool said = false;
+            const double took = xml.attributes().value("time").toDouble(&said);
+            out.append({xml.attributes().value("name").toString(), true, QString(), said ? took : -1});
+        } else if (xml.isStartElement() && (xml.name() == u"error" || xml.name() == u"failure") && !out.isEmpty()) {
+            out.last().pass = false;
+            out.last().detail = xml.attributes().value("message").toString();
+        }
+    }
+    return xml.hasError() ? QList<TtCheckItem>() : out;
+}
+
 TtRunResult runTtPipeline(const QString& projectDir, const QString& pdk, const QString& ttToolsDirOverride,
-                          bool includeHarden, bool useDocker, bool dryRun, const QString& dockerImage, int timeoutMs) {
+                          bool includeHarden, bool useDocker, bool dryRun, const QString& dockerImage, int timeoutMs, const TtPlaces& places) {
     TtRunResult res;
     res.dryRun = dryRun;
     res.mode = dryRun ? QStringLiteral("dry_run") : (useDocker ? QStringLiteral("local_docker") : QStringLiteral("local_native"));
@@ -388,14 +501,29 @@ TtRunResult runTtPipeline(const QString& projectDir, const QString& pdk, const Q
     return res;
 #else
     QString combined;
-    for (const TtCommandSpec& cmd : res.commands) {
-        if (cmd.step == "precheck" && !useDocker && !QFileInfo::exists(QDir(env.ttToolsDir).filePath("precheck/precheck.py"))) {
-            res.ok = false;
-            res.summary = "tt-support-tools precheck/precheck.py not found in " + env.ttToolsDir;
-            res.rawOutput = combined;
+    TtPlaces where = places;
+    if (where.tools.isEmpty()) where.tools = ttToolsDirOverride;
+    const TtPrecheck plan = planTtPrecheck(projectDir, pdk, where);
+    const QDateTime since = QDateTime::currentDateTime().addSecs(-1);
+    for (TtCommandSpec cmd : res.commands) {
+        if (cmd.step == "clone_tools") {  // (a download is asked for, not made on the way)
+            res.summary = plan.computer.first().detail;
             return res;
         }
         QProcess proc;
+        if (cmd.step == "precheck" && !useDocker) {
+            QStringList lacks;
+            for (const auto& i : plan.computer + plan.project) if (!i.pass) lacks << i.name + ": " + i.detail;
+            if (!lacks.isEmpty()) {
+                res.summary = "The check cannot run yet. " + lacks.join("; ");
+                res.rawOutput = combined;
+                return res;
+            }
+            cmd = plan.command;
+            QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+            for (auto it = plan.env.begin(); it != plan.env.end(); ++it) e.insert(it.key(), it.value());
+            proc.setProcessEnvironment(e);
+        }
         proc.setWorkingDirectory(cmd.workDir);
         proc.setProcessChannelMode(QProcess::MergedChannels);
         proc.start(cmd.program, cmd.args);
@@ -417,17 +545,23 @@ TtRunResult runTtPipeline(const QString& projectDir, const QString& pdk, const Q
         res.exitCode = proc.exitCode();
         if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
             res.ok = false;
-            res.checks = parseTtPrecheckOutput(combined);
+            res.checks = useDocker ? QList<TtCheckItem>() : readTtResults(plan.results, since);
+            if (res.checks.isEmpty()) res.checks = parseTtPrecheckOutput(combined);
             res.summary = QString("%1 failed (exit %2)").arg(cmd.step).arg(proc.exitCode());
             res.rawOutput = combined;
             return res;
         }
     }
 
-    res.checks = parseTtPrecheckOutput(combined);
+    res.checks = readTtResults(useDocker ? QDir(env.ttToolsDir).filePath("precheck/reports/results.xml") : plan.results, since);
+    if (res.checks.isEmpty()) res.checks = parseTtPrecheckOutput(combined);
     res.rawOutput = combined;
     bool anyFail = false;
     for (const TtCheckItem& k : res.checks) if (!k.pass) anyFail = true;
+    if (res.checks.isEmpty()) {  // nothing read is nothing passed
+        res.summary = "The check ended without saying what it found.";
+        return res;
+    }
     res.ok = !anyFail;
     res.summary = res.ok ? QString("Tiny Tapeout pipeline passed for %1 (%2 checks parsed).").arg(res.info.topModule).arg(res.checks.size())
                          : QString("Tiny Tapeout precheck reported failures for %1.").arg(res.info.topModule);

@@ -55,7 +55,12 @@ struct Function {
 };
 const std::vector<Function>& functions();
 
-double siNumber(const std::string& s);  // "1.5k", "10meg", "2u", "1e-9"; anything else throws
+double siNumber(const std::string& s);  // "1.5k", "10M" (or "10meg"), "2m", "2u", "1e-9"; anything else throws
+
+// What is typed into the app says M for mega and m for milli, as si() shows it and as Spectre reads it. To SPICE both are milli. So a value on its way into a
+// netlist has its M written out as Meg, and one that comes from a netlist has it as m. Numbers inside an expression too; names (RM1, x2M) are left alone.
+std::string toSpice(const std::string& typed);
+std::string fromSpice(const std::string& netlisted);
 
 // kind is the access function's name (VT, VF, ...) and name its argument; it throws when the results lack it
 using Lookup = std::function<Wave(const std::string& kind, const std::string& name)>;

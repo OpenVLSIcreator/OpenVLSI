@@ -72,6 +72,7 @@ QList<GateEvaluation> evaluateGates(const QList<GateRule>& rules, const QMap<QSt
 }
 
 bool allGatingPass(const QList<GateEvaluation>& evals) {
+    if (evals.isEmpty()) return false;  // nothing was checked
     for (const GateEvaluation& e : evals) {
         if (e.mode == GateMode::Gating && e.verdict == GateVerdict::Fail) return false;
     }
@@ -198,7 +199,7 @@ void FlowGatesWidget::setData(const QList<GateRule>& rules, const QMap<QString, 
         stepsTable_->setItem(i, 0, new QTableWidgetItem(s.stepId));
         stepsTable_->setItem(i, 1, new QTableWidgetItem(s.toolName + " " + s.toolVersion));
         stepsTable_->setItem(i, 2, new QTableWidgetItem(QString::number(s.runtimeSec, 'f', 2)));
-        stepsTable_->setItem(i, 3, new QTableWidgetItem(QString::number(s.peakRamMb, 'f', 1)));
+        stepsTable_->setItem(i, 3, new QTableWidgetItem(s.peakRamMb > 0 ? QString::number(s.peakRamMb, 'f', 1) : QString()));
     }
     summaryLabel_->setText(allPass_ ? QStringLiteral("All gating checks PASS (%1 checks, %2 steps)").arg(evals_.size()).arg(steps_.size())
                                     : QStringLiteral("Gating check FAILED (%1 checks, %2 steps)").arg(evals_.size()).arg(steps_.size()));
@@ -212,9 +213,9 @@ void FlowGatesWidget::showStep(int row) {
     QStringList lines;
     lines << QStringLiteral("Step: %1").arg(s.stepId);
     lines << QStringLiteral("Tool: %1 %2").arg(s.toolName, s.toolVersion);
-    lines << QStringLiteral("Command: %1").arg(s.commandLine);
-    lines << QStringLiteral("Runtime: %1 s | Peak RAM: %2 MB").arg(s.runtimeSec, 0, 'f', 2).arg(s.peakRamMb, 0, 'f', 1);
-    lines << QStringLiteral("\nInput SHA-256:");
+    if (!s.commandLine.isEmpty()) lines << QStringLiteral("Command: %1").arg(s.commandLine);
+    lines << QStringLiteral("Runtime: %1 s").arg(s.runtimeSec, 0, 'f', 2) + (s.peakRamMb > 0 ? QStringLiteral(" | Peak RAM: %1 MB").arg(s.peakRamMb, 0, 'f', 1) : QString());
+    if (!s.inputSha256.isEmpty()) lines << QStringLiteral("\nInput SHA-256:");
     for (auto it = s.inputSha256.constBegin(); it != s.inputSha256.constEnd(); ++it) {
         lines << QStringLiteral("  %1  %2").arg(it.value(), it.key());
     }

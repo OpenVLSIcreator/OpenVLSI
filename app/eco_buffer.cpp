@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QVBoxLayout>
@@ -39,11 +40,13 @@ EcoBufferWidget::EcoBufferWidget(QWidget* parent) : QWidget(parent) {
     ySpin_ = new QDoubleSpinBox(this);
     ySpin_->setRange(-1e6, 1e6);
     form->addRow(QStringLiteral("Buffer cell"), cellCombo_);
-    form->addRow(QStringLiteral("X (um)"), xSpin_);
-    form->addRow(QStringLiteral("Y (um)"), ySpin_);
+    net_ = new QLineEdit(this);
+    net_->setPlaceholderText(QStringLiteral("its name in the routed netlist, as the timing paths give it"));
+    form->addRow(QStringLiteral("After the driver of net"), net_);
+    xSpin_->hide(), ySpin_->hide();  // (flow_eco finds the place)
     root->addLayout(form);
 
-    auto* insertBtn = new QPushButton(QStringLiteral("Insert ECO Buffer"), this);
+    auto* insertBtn = new QPushButton(QStringLiteral("Insert ECO Buffer…"), this);
     insertBtn->setProperty("api", "ui_eco_buffer");
     root->addWidget(insertBtn);
     status_ = new QLabel(QStringLiteral("Ready"), this);
@@ -51,8 +54,9 @@ EcoBufferWidget::EcoBufferWidget(QWidget* parent) : QWidget(parent) {
     root->addStretch(1);
 
     connect(insertBtn, &QPushButton::clicked, this, [this] {
-        const auto req = validateSelection(QString(), QPointF(xSpin_->value(), ySpin_->value()));
-        if (req.legal) emit insertRequested(req);
+        if (net_->text().trimmed().isEmpty() || cellCombo_->currentText().isEmpty()) return status_->setText(QStringLiteral("Say which cell, and after which net's driver"));
+        const auto req = validateSelection(net_->text().trimmed(), QPointF(xSpin_->value(), ySpin_->value()));
+        if (req.legal) status_->setText(QString()), emit insertRequested(req);
     });
 }
 

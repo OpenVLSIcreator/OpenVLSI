@@ -1,6 +1,7 @@
 #include "app/ship_view.h"
 
 #include "app/theme.h"
+#include "app/tt_check.h"
 #include "app/ui_commands.h"
 
 #include <QAction>
@@ -118,6 +119,9 @@ ShipView::ShipView(Session& session, const QJsonObject& of, QWidget* parent) : Q
     project_->setWidgetResizable(true);
     project_->setFrameShape(QFrame::NoFrame);
     pages_->addTab(project_, "The Project");
+    check_ = new TtCheck(session_, of_, pages_);
+    pages_->addTab(check_, "Tiny Tapeout's Check");
+    pages_->setTabVisible(2, false);
     layout->addWidget(pages_, 1);
     message_ = new QLabel(central);
     message_->setWordWrap(true);
@@ -136,8 +140,8 @@ ShipView::ShipView(Session& session, const QJsonObject& of, QWidget* parent) : Q
         if (form_ && form_("shuttle_save", {{"from", shuttle_}})) say("The copy is a file to edit; it is read again each time the list is (docs/shuttles.md says what may be in it)."), later();
     });
     menu->addSeparator();
-    menu->addAction("Tiny Tapeout Precheck…", this, [this] {
-        if (form_) form_("tt_precheck", {{"pdk", shuttle_.contains("ihp", Qt::CaseInsensitive) ? QString("ihp-sg13g2") : QString("sky130A")}, {"dry_run", true}});
+    menu->addAction("Tiny Tapeout's Check", this, [this] {
+        if (!shuttleCheck()) say("That is for Tiny Tapeout's runs: choose one of them above.", true);
     });
     menu->addAction("Export Free TT gds.yaml…", this, [this] {
         if (form_) form_("tt_export_workflow", {{"pdk", shuttle_.contains("ihp", Qt::CaseInsensitive) ? QString("ihp-sg13g2") : QString("sky130A")}});
@@ -146,7 +150,7 @@ ShipView::ShipView(Session& session, const QJsonObject& of, QWidget* parent) : Q
     connect(draft, &QPushButton::clicked, this, [this] { write(true); });
     connect(pack, &QPushButton::clicked, this, [this] { write(false); });
     bindActions(this, {{"Check Again", "ship_checklist"}, {"Write Package", "ship_package"}, {"Write Draft", "ship_package"},
-                       {"Shuttle File of Your Own…", "shuttle_save"}, {"Tiny Tapeout Precheck…", "tt_precheck"},
+                       {"Shuttle File of Your Own…", "shuttle_save"}, {"Tiny Tapeout's Check", "ship_view"},
                        {"Export Free TT gds.yaml…", "tt_export_workflow"}});
 
     connect(shuttles_, &QComboBox::activated, this, [this](int k) { chooseShuttle(shuttles_->itemData(k).toString()); });
@@ -155,6 +159,7 @@ ShipView::ShipView(Session& session, const QJsonObject& of, QWidget* parent) : Q
     connect(pages_, &QTabWidget::currentChanged, this, [this](int page) {
         if (page == 0 && dirty_) check();
         if (page == 1) fillForm();
+        if (page == 2) check_->look();
     });
     connect(&session_, &Session::changed, this, [this] { later(); });
     connect(static_cast<ThemeNotifier*>(Theme::notifier()), &ThemeNotifier::changed, this, [this] { later(); });
@@ -217,6 +222,14 @@ void ShipView::showPage(bool project) {
     pages_->setCurrentIndex(project ? 1 : 0);
 }
 
+TtCheck* ShipView::shuttleCheck() {
+    if (!shuttle_.startsWith("tinytapeout")) return nullptr;
+    check_->setShuttle(shuttle_);
+    pages_->setTabVisible(2, true);
+    pages_->setCurrentIndex(2);
+    return check_;
+}
+
 void ShipView::check() {
     dirty_ = false;
     QJsonObject args = of_;
@@ -234,6 +247,8 @@ void ShipView::check() {
     const cmd::Result r = session_.call("ship_checklist", args);
     QApplication::restoreOverrideCursor();
     about_->setText(about);
+    check_->setShuttle(shuttle_);
+    pages_->setTabVisible(2, shuttle_.startsWith("tinytapeout"));
     const QString keep = lines_->currentItem() ? lines_->currentItem()->data(State, Qt::UserRole).toString() : QString();
     lines_->clear();
     detail_->clear();
@@ -500,7 +515,8 @@ QJsonObject ShipView::shown() const {
         lines.append(QJsonObject{{"id", i->data(State, Qt::UserRole).toString()}, {"state", i->text(State)}, {"asked", i->text(Asked)}, {"found", i->text(FoundText)}});
     }
     QJsonObject out = of_;
-    out["shuttle"] = shuttle_, out["page"] = pages_->currentIndex() == 1 ? "project" : "checklist", out["verdict"] = verdict_->text(), out["lines"] = lines, out["message"] = message_->text();
+    out["shuttle"] = shuttle_, out["page"] = pages_->currentIndex() == 2 ? "check" : pages_->currentIndex() == 1 ? "project" : "checklist", out["verdict"] = verdict_->text(), out["lines"] = lines, out["message"] = message_->text();
+    if (shuttle_.startsWith("tinytapeout")) out["check"] = check_->shown();
     return out;
 }
 

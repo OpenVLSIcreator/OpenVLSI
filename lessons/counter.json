@@ -85,10 +85,10 @@
     },
     {
       "title": "How fast could it go?",
-      "do": "Back in the run's tab, press **Timing**, and in the tab that opens **Analyze**.",
+      "do": "Back in the run's tab, press **Timing**.",
       "why": "Between two clock edges a signal must leave one register, pass its gates and reach the next. What is left of the period then is the [[slack]]. It is asked for at the slowest: hot, a low supply, and slow transistors.",
       "look": "The slack is about 7 ns of the 10 ns you gave it, so this counter could run several times faster. Choose the first path to follow it gate by gate.",
-      "show": [{"kind": "rail", "text": "implement"}, {"kind": "tree_item", "text": "run."}, {"kind": "button", "text": "Timing"}, {"kind": "button", "text": "Analyze"}],
+      "show": [{"kind": "rail", "text": "implement"}, {"kind": "tree_item", "text": "run."}, {"kind": "button", "text": "Timing"}],
       "done": [{"read": "timing_report", "arguments": {"run": "{built}"}, "at": ["corners", 0], "there": true, "say": "its timing has not been analyzed."}],
       "run": [{"command": "timing_analyze", "arguments": {"run": "{built}"}},
               {"command": "timing_view", "arguments": {"run": "{built}"}}]

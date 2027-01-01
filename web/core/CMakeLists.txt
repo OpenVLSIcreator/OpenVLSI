@@ -4,7 +4,7 @@ target_compile_definitions(treespice_call PRIVATE main=treespice_main)
 target_link_libraries(treespice_call PUBLIC acutesim_engine)
 
 set(CMAKE_AUTOMOC ON)
-add_executable(openvlsi_core bridge.cpp window.cpp qt_calls.cpp ${CMAKE_SOURCE_DIR}/app/lessons.cpp ${CMAKE_SOURCE_DIR}/app/lessons.h ${CMAKE_SOURCE_DIR}/app/session.cpp ${CMAKE_SOURCE_DIR}/app/session.h ${CMAKE_SOURCE_DIR}/app/scene.cpp)
+add_executable(openvlsi_core ../futex.cpp threads.cpp bridge.cpp window.cpp qt_calls.cpp ${CMAKE_SOURCE_DIR}/app/lessons.cpp ${CMAKE_SOURCE_DIR}/app/lessons.h ${CMAKE_SOURCE_DIR}/app/session.cpp ${CMAKE_SOURCE_DIR}/app/session.h ${CMAKE_SOURCE_DIR}/app/scene.cpp)
 target_link_libraries(openvlsi_core PRIVATE openvlsi_cmd treespice_call)
 file(GLOB lessons CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/lessons/*.json)
 qt_add_resources(openvlsi_core "lessons" PREFIX "/lessons" BASE "${CMAKE_SOURCE_DIR}/lessons" FILES ${lessons})
@@ -20,9 +20,10 @@ else()
     message(WARNING "no compiled transistor models (web/core/models/build.sh)")
 endif()
 target_link_options(openvlsi_core PRIVATE
-    -lembind -sMODULARIZE=1 -sEXPORT_NAME=createOpenVLSI -sENVIRONMENT=web,worker,node -sFORCE_FILESYSTEM=1
-    -sEXPORTED_RUNTIME_METHODS=FS,ccall,UTF8ToString,HEAPF32,stringToNewUTF8 -sEXPORTED_FUNCTIONS=_malloc,_free -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=8MB
-    -sDEFAULT_PTHREAD_STACK_SIZE=4MB -sPTHREAD_POOL_SIZE=12 -sPTHREAD_POOL_SIZE_STRICT=2 -sEXIT_RUNTIME=0 --no-entry)
+    -lembind -sMODULARIZE=1 -sEXPORT_NAME=createOpenVLSI -sENVIRONMENT=web,worker,node -sFORCE_FILESYSTEM=1 -sMALLOC=mimalloc
+    -sEXPORTED_RUNTIME_METHODS=wasmMemory,FS,ccall,UTF8ToString,HEAPF32,stringToNewUTF8 -sEXPORTED_FUNCTIONS=_malloc,_free -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=8MB
+    -sDEFAULT_PTHREAD_STACK_SIZE=4MB -sPTHREAD_POOL_SIZE=24 -sPTHREAD_POOL_SIZE_STRICT=2 -sEXIT_RUNTIME=0 --no-entry -Wl,--wrap=emscripten_futex_wait -Wl,--wrap=emscripten_num_logical_cores
+    -Wl,--wrap=pthread_create -Wl,--wrap=pthread_join -Wl,--wrap=pthread_detach)
 # What is downloaded before the page starts: commands, forms and records are built for size; the simulator, its models and the geometry for speed
 foreach(t openvlsi_cmd openvlsi_flow openvlsi_sim openvlsi_sch openvlsi_kit oadb openvlsi_core treespice_call)
     target_compile_options(${t} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Os>)

@@ -1,4 +1,4 @@
-// Interactive Full-Custom Layout Editor + Real Sky130-inspired DRC + RC PEX Extractor + Binary GDSII Exporter.
+// A layout to sketch: rectangles on nine of SkyWater 130's layers, their least widths and spacings checked, resistance and capacitance guessed from their sizes, and a GDSII file.
 
 const LAYERS = [
   { id: 'nwell', gds: 64, dt: 20, color: 'rgba(100,116,139,0.28)', stroke: '#64748b', minW: 0.84, minS: 1.27, rs: 0, cArea: 0, cFringe: 0 },
@@ -188,7 +188,7 @@ export function initLayoutLab() {
       cur.cFf += area * m.cArea + perim * m.cFringe;
       cur.rOhm += m.rs * (Math.max(w, h) / Math.max(Math.min(w, h), 0.05));
     }
-    const lines = ['* Extracted Parasitic RC Summary (Sky130-inspired Rs/C)'];
+    const lines = ['* A guess of R and C from the shapes\' sizes (not an extraction)'];
     for (const [net, v] of Object.entries(nets)) {
       lines.push(`R_pex_${net} ${net} ${net}_p ${v.rOhm.toFixed(2)}`);
       lines.push(`C_pex_${net} ${net}_p 0 ${v.cFf.toFixed(2)}f`);
@@ -278,13 +278,13 @@ export function initLayoutLab() {
   const renderAll = () => {
     const viols = runDrc();
     renderCanvas(viols);
-    drcBadge.textContent = viols.length === 0 ? 'DRC Clean (0)' : `DRC: ${viols.length} error(s)`;
+    drcBadge.textContent = viols.length === 0 ? 'Widths and spacings fine' : `${viols.length} ${viols.length === 1 ? 'rule' : 'rules'} broken`;
     drcBadge.className = viols.length === 0 ? 'badge ok' : 'badge err';
     drcList.replaceChildren();
     if (viols.length === 0) {
       const li = document.createElement('li');
       li.className = 'muted';
-      li.textContent = '0 rule violations across width, spacing, and Tiny Tapeout met5 checks.';
+      li.textContent = 'No width or spacing is too small, and met5 is empty. These are two kinds of SkyWater\'s rules, of some hundreds: the Studio runs the foundry\'s whole deck.';
       drcList.appendChild(li);
     } else {
       for (const v of viols) {

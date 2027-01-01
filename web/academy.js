@@ -1,4 +1,4 @@
-// Interactive OpenVLSI Academy backed by all 14 real lesson definitions from data/lessons.json.
+// The app's lessons (data/lessons.json, written by web/core/build.sh), each opened in the Studio, which checks every step.
 
 const STORE_KEY = 'openvlsi_web_academy_done_v1';
 
@@ -54,10 +54,14 @@ export async function initAcademyLab(switchTab) {
         </div>
         <h3>${l.title}</h3>
         <p class="muted">${l.about}</p>
-        <div class="lesson-meta"><code>${l.model_tier || 'Interactive'}</code> · ${l.steps.length} steps</div>
         <div class="lesson-actions"></div>
       `;
       const actions = card.querySelector('.lesson-actions');
+      const open = document.createElement('a');
+      open.className = 'btn btn-primary btn-sm';
+      open.href = `/studio?lesson=${l.id}`;
+      open.textContent = 'Do it in the Studio';
+      actions.appendChild(open);
       const chkBtn = document.createElement('button');
       chkBtn.type = 'button';
       chkBtn.className = 'btn btn-secondary btn-sm';
@@ -70,7 +74,7 @@ export async function initAcademyLab(switchTab) {
       if (link && switchTab) {
         const go = document.createElement('button');
         go.type = 'button';
-        go.className = 'btn btn-primary btn-sm';
+        go.className = 'btn btn-secondary btn-sm';
         go.textContent = link[1];
         go.addEventListener('click', () => switchTab(link[0]));
         actions.appendChild(go);
@@ -84,7 +88,7 @@ export async function initAcademyLab(switchTab) {
         ol.className = 'lesson-steps';
         for (const s of l.steps.slice(0, 6)) {
           const li = document.createElement('li');
-          li.textContent = (s.title || s.say || '').slice(0, 140);
+          li.textContent = s.title;
           ol.appendChild(li);
         }
         det.appendChild(ol);

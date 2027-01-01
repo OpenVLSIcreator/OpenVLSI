@@ -1,8 +1,6 @@
 #pragma once
-// WorkspaceLiveContext: modular live workspace introspection & panel hydration service.
-// Extracts real data from the active oadb::Workspace, Shell context, TreeSPICE runs,
-// verification runs, RTL/VCD/SPEF/Touchstone workspace files, and command registry
-// so every engineering panel opens populated with real chip data instead of blank tables.
+// What each tool window opens with: what was really computed in this workspace, by its runs, checks and simulations. Where there is nothing yet, the window says so and where it
+// comes from. Nothing here is ever made up.
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -91,6 +89,7 @@ struct WorkspaceSnapshot {
     QString activeSpiceNetlist;
 };
 
+QString builtRun(Session& session);  // the last implementation run that is done, or ""
 WorkspaceSnapshot captureWorkspaceSnapshot(Session& session, const Shell& shell);
 
 void hydratePanel(HierarchyBrowserWidget* w, Session& session, const Shell& shell);

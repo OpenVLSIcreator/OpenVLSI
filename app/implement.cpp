@@ -1,4 +1,5 @@
 #include "app/implement.h"
+#include "app/empty_hint.h"
 #include "app/floorplan_view.h"
 
 #include "app/icons.h"
@@ -7,6 +8,7 @@
 #include "app/ui_commands.h"
 #include "cmd/registry.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -268,6 +270,9 @@ FlowRunView::FlowRunView(Session& session, const QString& run, QWidget* parent)
     floorplan_ = rest->addAction("Floorplan");
     eco_ = rest->addAction("Change…");
     macro_ = rest->addAction("Make Block");
+    chip_ = rest->addAction("Make Chip with Pads");
+    chipTest_ = rest->addAction("Test Chip at Its Pads");
+    chip_->setToolTip("The design in a ring of the process's pads, wired and sealed: a die to fill, check and hand in");
     more->setMenu(rest);
     more->setProperty("api", "flow_view");
     for (QWidget* w : {stop_, layout_, inspect_, timing_, power_, markers_, lvs_}) top->addWidget(w);
@@ -367,6 +372,24 @@ FlowRunView::FlowRunView(Session& session, const QString& run, QWidget* parent)
     connect(equivalence_, &QAction::triggered, this, [this] { emit equivalenceRequested(run_); });
     connect(timing_, &QPushButton::clicked, this, [this] { emit signoffRequested(run_, true); });
     connect(power_, &QPushButton::clicked, this, [this] { emit signoffRequested(run_, false); });
+    connect(chip_, &QAction::triggered, this, [this] {  // the fill and the checks, which take minutes, from the layout's own menus
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const cmd::Result r = session_.call("flow_make_chip", {{"run", run_}, {"fill", false}, {"check", false}});
+        QApplication::restoreOverrideCursor();
+        if (!r.ok) return reasons_->setText(r.error);
+        const QJsonObject o = r.value.toObject();
+        reasons_->setText(QString("Made %1/%2: a die of %3 by %4 um with %5 pads, %6. In its layout: Create > Fill…, then the DRC and LVS of its Verify menu.")
+                              .arg(o["library"].toString(), o["cell"].toString()).arg(o["die_um"][0].toDouble()).arg(o["die_um"][1].toDouble()).arg(o["pads"].toInt())
+                              .arg(o["unwired"].toArray().isEmpty() ? QString("every net wired") : QString("%1 nets with no way found").arg(o["unwired"].toArray().size())));
+        session_.call("editor_open", {{"library", o["library"]}, {"cell", o["cell"]}, {"view", "layout"}});
+    });
+    connect(chipTest_, &QAction::triggered, this, [this] {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const cmd::Result r = session_.call("flow_test_chip", {{"run", run_}});
+        QApplication::restoreOverrideCursor();
+        const QJsonObject o = r.value.toObject();
+        reasons_->setText(!r.ok ? r.error : o["passed"].toBool() ? "The chip passes the design's own testbench, from outside at its pads." : "At its pads the chip fails its testbench: " + o["error"].toString() + " (" + o["run"].toString() + " in Simulate has its waves)");
+    });
     connect(macro_, &QAction::triggered, this, [this] {
         const cmd::Result r = session_.call("flow_make_macro", {{"run", run_}});
         if (!r.ok) return reasons_->setText(r.error);
@@ -374,7 +397,7 @@ FlowRunView::FlowRunView(Session& session, const QString& run, QWidget* parent)
         reasons_->setText(QString("Made %1/%2: %3 pins, %4 standard cells. Place it from the library like any cell.").arg(o["library"].toString(), o["cell"].toString()).arg(o["pins"].toArray().size()).arg(o["standard_cells"].toDouble()));
         session_.call("editor_open", {{"library", o["library"]}, {"cell", o["cell"]}, {"view", "layout"}});
     });
-    floorplan_->setProperty("api", "floorplan_view"), eco_->setProperty("api", "flow_eco"), equivalence_->setProperty("api", "formal_equivalence"), macro_->setProperty("api", "flow_make_macro"), patterns_->setProperty("api", "dft_patterns");
+    floorplan_->setProperty("api", "floorplan_view"), eco_->setProperty("api", "flow_eco"), equivalence_->setProperty("api", "formal_equivalence"), macro_->setProperty("api", "flow_make_macro"), chip_->setProperty("api", "flow_make_chip"), chipTest_->setProperty("api", "flow_test_chip"), patterns_->setProperty("api", "dft_patterns");
     bindActions(this, {{"Stop", "flow_stop"}, {"Ship It", "ship_view"}, {"Inspect", "layout_view_inspect"}, {"Open layout", "flow_open_layout"}, {"Show DRC markers", "layout_view_markers"}, {"Show LVS and ERC findings", "layout_view_markers"}, {"Timing", "timing_view"},
                        {"IR drop", "power_view"}, {"Run to Here", "flow_continue"}, {"Run This Stage…", "flow_stage"}, {"Run On", "flow_continue"}, {"Stage Layout", "flow_stage_layout"}, {"New run…", "flow_run"}});
 
@@ -547,7 +570,7 @@ void FlowRunView::fillReport(const QJsonObject& report) {
     const QString why_not = hasGds ? QString() : state == "running" ? QString("The finished layout is needed: the run is still going") : QString("The finished layout is needed: this run did not get to the end (Finish)");
     for (auto [b, tip] : std::initializer_list<std::pair<QPushButton*, const char*>>{{layout_, "The finished layout"}, {inspect_, "Look into the layout: cells, nets and modules, maps over the die, slacks and the clock tree"}, {timing_, "The paths, by slack"}, {power_, "The voltage the power grid loses"}})
         b->setEnabled(hasGds), b->setToolTip(hasGds ? QString(tip) : why_not);
-    for (QAction* a : {equivalence_, eco_, patterns_, macro_}) a->setEnabled(hasGds), a->setToolTip(why_not);
+    for (QAction* a : {equivalence_, eco_, patterns_, macro_, chip_, chipTest_}) a->setEnabled(hasGds), a->setToolTip(why_not);
     bool planned = false;
     for (const auto& v : status_["stages"].toArray()) planned = planned || (v.toObject()["name"] == "floorplan" && v.toObject()["state"] == "done");
     floorplan_->setEnabled(planned);
@@ -889,12 +912,7 @@ ImplementPanel::ImplementPanel(Session& session, Actions actions, QWidget* paren
     tree_->setHeaderHidden(true);
     tree_->setIconSize({16, 16});
     tree_->setAccessibleName("Implementation runs");
-    empty_ = new QLabel("No runs yet. “New run…” takes a design from its Verilog to a layout, checked; each run is listed here.", this);
-    empty_->setWordWrap(true);
-    empty_->setContentsMargins(10, 10, 10, 10);
-    empty_->setAlignment(Qt::AlignTop);
-    empty_->setAccessibleName("No runs");
-    layout->addWidget(empty_);
+    new EmptyHint(tree_, "No runs yet. “New run…” takes a design from its Verilog to a layout, checked; each run is listed here.");
     layout->addWidget(tree_, 1);
     tools_ = new QLabel(this);
     tools_->setWordWrap(true);
@@ -954,7 +972,6 @@ void ImplementPanel::refresh() {
         item->setForeground(0, stateColour(state));
         if (run == keep) tree_->setCurrentItem(item);
     }
-    empty_->setVisible(listed.isEmpty());
 }
 
 void ImplementPanel::newRun() {

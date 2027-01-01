@@ -66,6 +66,7 @@ public:
 
     void setSmith(bool on);
     bool smith() const { return smith_; }
+    void setHint(const QString& what) { hint_ = what; }  // said where nothing is plotted yet
     void setXY(bool on) { xy_ = on; update(); }
     bool xy() const { return xy_; }
     void setSearchHits(const std::vector<WaveHit>& hits, int activeIndex = -1);
@@ -131,6 +132,7 @@ private:
     std::vector<WaveHit> searchHits_;
     int activeSearchHit_ = -1;
     QString xLabel_;
+    QString hint_;
     bool logX_ = false, logY_ = false, smith_ = false, xy_ = false;
     double x0_ = 0, x1_ = 1;
     std::map<std::pair<int, int>, std::pair<double, double>> fixed_;  // y limits set by hand, by (strip, axis)

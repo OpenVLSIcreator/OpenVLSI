@@ -991,19 +991,20 @@ def run(ov, hands, gpu, work):
     hands.settle()
     hands.press("button", text="Analyses…")
     check(ov.ui_locate(kind="field", text="test name").get("text", "") == "rc", "the form opens on the starting test")
+    # (its source is a sine of 1 MHz with an AC magnitude: three of its periods and a sweep are there already)
     hands.press("tree_item", text="Transient")
     hands.press("field", text="tran stop")
     hands.key("Ctrl+A")
-    hands.type("3u")
+    hands.type("4u")
     card = lambda: ov.ui_locate(kind="field", text="card").get("text", "")
-    check(".tran 1n 3u" in card(), f"the Transient form shows its card as it is filled in: {card()!r}")
+    check(".tran 6n 4u" in card(), f"the Transient form shows its card as it is filled in: {card()!r}")
     hands.press("button", text="OK")
     held = ov.ade_setup_get(**bench).get("tests", [])
     try:
         said = ov.ui_locate(kind="field", text="analysis problem").get("text", "")
     except openvlsi.OpenVlsiError:
         said = ""
-    check([(t["name"], t["analyses"]) for t in held] == [("rc", [{"type": "op"}, {"type": "tran", "step": "1n", "stop": "3u"}])], f"OK adds the analysis to the test: {held} {said}")
+    check([(t["name"], t["analyses"]) for t in held] == [("rc", [{"type": "tran", "step": "6n", "stop": "4u"}, {"type": "ac", "sweep": "dec", "points": "20", "start": "1", "stop": "10G"}])], f"OK changes the test's analysis: {held} {said}")
 
     # an empty maestro view: a test is there already; a row typed cell by cell stays; a design is picked; Run says what to do
     ov.view_create(library="simui", cell="rc", view="fresh", type="maestro")

@@ -1,17 +1,10 @@
-// A digital design's source, saved by the engine, and synthesized by Yosys in a worker of its own.
+// A digital design's source: saved, checked, run, and made into gates, a chip or an FPGA's bitstream.
 import { call, look } from './core.js';
 import { forFpga } from './fpga.js';
 import { build } from './chip.js';
+import { explore } from './explore.js';
 import { test, TestView } from './test.js';
-import { el } from './ui.js';
-
-let yosys = null, asked = 0;
-const synth = (verilog, top) => new Promise((yes) => {
-  yosys ??= new Worker('/yosys-worker.js', { type: 'module' });
-  const id = ++asked, hear = (e) => { if (e.data.id === id) { yosys.removeEventListener('message', hear); yes(e.data); } };
-  yosys.addEventListener('message', hear);
-  yosys.postMessage({ id, type: 'synth', verilog, top });
-});
+import { dialog, el } from './ui.js';
 
 export class RtlView {
   constructor(file, top, shell) {
@@ -22,7 +15,7 @@ export class RtlView {
     } });
     this.said = el('span', { class: 'said', role: 'status' });
     this.out = el('div', { class: 'log', hidden: true });
-    this.element = el('div', { class: 'editor' }, el('div', { class: 'toolbar' }, el('button', { onclick: () => this.save() }, 'Save', el('kbd', {}, '⌘S')), el('button', { onclick: () => this.check() }, 'Check'), el('button', { class: 'primary', onclick: () => this.test() }, 'Run the testbench'), el('button', { onclick: () => this.synthesize() }, 'Synthesize'), el('button', { onclick: async () => { const d = await this.design(); await this.save(); build(d, this); } }, 'Build a chip…'), el('button', { onclick: async () => { await this.save(); forFpga(this).catch((e) => { this.said.textContent = `✗ ${e.message}`; }); } }, 'Build for an FPGA…'), ''), this.text, this.out, el('div', { class: 'foot' }, this.said));
+    this.element = el('div', { class: 'editor' }, el('div', { class: 'toolbar' }, el('button', { onclick: () => this.save() }, 'Save', el('kbd', {}, '⌘S')), el('button', { onclick: () => this.check() }, 'Check'), el('button', { class: 'primary', onclick: () => this.test() }, 'Run the testbench'), el('button', { onclick: () => this.synthesize() }, 'Synthesize'), el('button', { onclick: async () => { const d = await this.design(); await this.save(); build(d, this); } }, 'Build a chip…'), el('button', { title: 'Several clock periods and sizes, compared', onclick: async () => { const d = await this.design(); await this.save(); explore(d, this); } }, 'Build several ways…'), el('button', { onclick: async () => { await this.save(); forFpga(this).catch((e) => { this.said.textContent = `✗ ${e.message}`; }); } }, 'Build for an FPGA…'), el('button', { title: 'Its gates run here, with switches and lights', onclick: async () => { const d = await this.design(); await this.save(); this.shell.bench('board', d); } }, 'Try on a board'), ''), this.text, this.out, el('div', { class: 'foot' }, this.said));
     this.ready = look('rtl_read', { file }).then((t) => { this.text.value = t; }, (e) => { this.said.textContent = e.message; });
   }
   close() {}
@@ -55,6 +48,7 @@ export class RtlView {
   }
   async test() {
     const d = await this.design();
+    if (!d.testbenches?.length) return void dialog({ title: 'No testbench yet', ok: 'Write a first one', body: el('p', {}, `A testbench drives ${d.top}'s inputs and checks its outputs. The first one runs the clock, lets go of the reset, changes the inputs at random, and fails where an output is unknown. What the outputs should be is yours to add.`), act: async () => { const made = await call('rtl_testbench_new', { design: d.design }); this.shell.navigator(); this.shell.source(made.testbenches[0], d.top); } });
     this.said.textContent = 'Running the testbench…';
     try {
       const r = await test(d), had = this.shell.tabs.find((t) => t.view instanceof TestView && t.view.design === d.design);
@@ -66,9 +60,12 @@ export class RtlView {
   }
   async synthesize() {
     await this.save();
-    this.said.textContent = 'Synthesizing… (the first time fetches Yosys, about 20 MB, once)';
-    const r = await synth(this.text.value, this.top);
-    this.tell(r.log); this.out.scrollTop = this.out.scrollHeight;
-    this.said.textContent = r.ok && r.stats ? `${r.stats.totalCells} cells, ${r.stats.flipFlops} flip-flops, ${r.stats.nets} nets in ${(r.elapsedMs / 1000).toFixed(1)} s` : '✗ Yosys found an error: its last lines say where';
+    this.said.textContent = 'Synthesizing…';
+    const d = await this.design(), from = performance.now();
+    try {
+      const r = await call('rtl_gates', d ? { design: d.design } : { verilog: [this.file], top: this.top });
+      this.tell(r.log); this.out.scrollTop = this.out.scrollHeight;
+      this.said.textContent = `${Object.values(r.cells).reduce((a, n) => a + n, 0)} cells, ${r.flip_flops} flip-flops, in ${((performance.now() - from) / 1000).toFixed(1)} s`;
+    } catch (e) { this.tell(e.message.replace(/^Yosys: /, '')); this.said.textContent = '✗ Yosys found an error: above it says where'; }
   }
 }

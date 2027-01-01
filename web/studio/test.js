@@ -10,9 +10,10 @@ export function benchOf(text) {
 }
 export async function test(design) {
   const testbench = design.testbenches ?? [];
-  if (!testbench.length) throw new Error('This design has no testbench: rtl_design_set names its files');
-  const top = benchOf(await look('rtl_read', { file: testbench[0] })), r = await call('test_run', { name: design.design, testbench, top, level: 'rtl', verilog: design.verilog });
-  return { ...r, log: (await look('test_status', { run: r.run })).log_tail ?? '' };
+  if (!testbench.length) throw new Error('This design has no testbench yet: Run the testbench, beside its source, writes a first one');
+  const top = benchOf(await look('rtl_read', { file: testbench[0] })), r = await call('test_run', { name: `${design.design}_rtl`, testbench, top, level: 'rtl', verilog: design.verilog });
+  const log = (await look('test_status', { run: r.run })).log_tail ?? '';
+  return { ...r, log: r.passed ? log.replace(/^(\/work\/testing\/\S+: warning: |VCD info: ).*\n?/gm, '') : log };  // (a process's memory model has warnings of its own, and every run says where it records)
 }
 
 const LANE = 26, NAMES = 210, HEAD = 24;

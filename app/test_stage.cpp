@@ -9,6 +9,10 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QJsonObject>
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
@@ -269,7 +273,7 @@ TestRunView::TestRunView(Session& session, const QString& run, QWidget* parent) 
     top->addWidget(cursorText_);
     transistor_ = new QPushButton("Run at transistor level", central);
     transistor_->setProperty("api", "test_spice");
-    transistor_->setToolTip("This run's recording on the routed transistors, in TreeSPICE: slow, and the closest thing to the chip");
+    transistor_->setToolTip("This run's recording on the routed transistors, in TreeSPICE: the closest thing to the chip");
     connect(transistor_, &QPushButton::clicked, this, [this] {
         QString why;
         if (!runTransistorLevel(&why)) verdict_->setText(why);
@@ -304,6 +308,7 @@ TestRunView::TestRunView(Session& session, const QString& run, QWidget* parent) 
     signals_ = new QTreeWidget(left);
     signals_->setHeaderHidden(true);
     signals_->setRootIsDecorated(false);
+    signals_->setTextElideMode(Qt::ElideLeft);  // (a signal is told by its end: its scopes are all alike)
     signals_->setAccessibleName("Recorded signals");
     leftLayout->addWidget(filter_);
     leftLayout->addWidget(signals_, 1);
@@ -447,6 +452,10 @@ public:
         setWindowTitle("New test");
         setMinimumWidth(680);  // the hints say what to type: whole
         auto* form = new QFormLayout(this);
+        design_ = new QComboBox(this);
+        design_->addItem("none: the files given below");
+        for (const auto& v : session_.call("rtl_design_list").value.toArray()) design_->addItem(v.toObject()["design"].toString(), v.toObject());
+        connect(design_, &QComboBox::currentIndexChanged, this, [this] { take(design_->currentData().toJsonObject()); });
         name_ = new QLineEdit(this);
         name_->setPlaceholderText("letters, digits and _");
         files_ = new QListWidget(this);
@@ -475,7 +484,7 @@ public:
         top_->setPlaceholderText("the testbench's module");
         level_ = new QComboBox(this);
         level_->addItem("The routed netlist, with its layout's delays", "gate");
-        level_->addItem("The RTL", "rtl");
+        level_->addItem("The design's Verilog (RTL)", "rtl");
         level_->addItem("A chip, from its schematic", "chip");
         chip_ = new QLineEdit(this);
         chip_->setPlaceholderText("library/cell: its schematic as Verilog, with its cells' models");
@@ -494,9 +503,8 @@ public:
         limit_->setValue(1e6);
         limit_->setSuffix(" ns");
         coverage_ = new QCheckBox("Count what it exercises: lines, branches, signals (Verilator)", this);
-        const auto rtlOnly = [this] { coverage_->setEnabled(level_->currentData() != "gate"); };
-        connect(level_, &QComboBox::currentIndexChanged, this, rtlOnly);
-        rtlOnly();
+        form->addRow("Design", design_);
+        form->addRow("What runs", level_);
         form->addRow("Name", name_);
         form->addRow("Testbench", files_);
         auto* sources = new QHBoxLayout;
@@ -504,7 +512,6 @@ public:
         sources->addWidget(path_, 1);
         form->addRow("", sources);
         form->addRow("Its top module", top_);
-        form->addRow("What runs", level_);
         form->addRow("Chip", chip_);
         form->addRow("More Verilog", extra_);
         form->addRow("Defines", defines_);
@@ -513,7 +520,7 @@ public:
         form->addRow("Passes when it prints", pattern_);
         form->addRow("Time limit", limit_);
         form->addRow("Coverage", coverage_);
-        for (auto [w, n] : std::initializer_list<std::pair<QWidget*, const char*>>{{name_, "Name"}, {path_, "Testbench path"}, {top_, "Its top module"}, {level_, "What runs"},
+        for (auto [w, n] : std::initializer_list<std::pair<QWidget*, const char*>>{{name_, "Name"}, {path_, "Testbench path"}, {top_, "Its top module"}, {level_, "What runs"}, {design_, "Design"},
                                                                                 {chip_, "Chip"}, {extra_, "More Verilog"}, {defines_, "Defines"}, {run_, "Implementation run"},
                                                                                 {dut_, "Design's instance"}, {pattern_, "Passes when it prints"}, {limit_, "Time limit"}})
             w->setAccessibleName(n);
@@ -528,6 +535,21 @@ public:
         connect(buttons, &QDialogButtonBox::accepted, this, [this] { start(); });
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
         form->addRow(buttons);
+        // what this kind of test needs, and no more
+        const auto needs = [this, form] {
+            const QString level = level_->currentData().toString();
+            form->setRowVisible(design_, level != "chip");
+            form->setRowVisible(chip_, level == "chip");
+            form->setRowVisible(extra_, level != "gate");
+            form->setRowVisible(run_, level == "gate" || (level == "rtl" && design_->currentIndex() == 0 && run_->count()));
+            form->setRowVisible(dut_, level == "gate");
+            form->setRowVisible(coverage_, level != "gate");
+        };
+        connect(level_, &QComboBox::currentIndexChanged, this, needs);
+        connect(design_, &QComboBox::currentIndexChanged, this, needs);
+        if (!run_->count()) level_->setCurrentIndex(1);  // nothing is built yet
+        design_->setCurrentIndex(design_->count() > 1 ? 1 : 0);
+        needs();
     }
     QString started;
 
@@ -539,6 +561,22 @@ protected:
     }
 
 private:
+    // A design's own testbench, its module and the instance it makes of the design, and the design's newest run
+    void take(const QJsonObject& design) {
+        const QString bench = design["testbenches"].toArray().at(0).toString(), top = design["top"].toString();
+        if (!bench.isEmpty()) {
+            files_->clear();
+            files_->addItem(bench);
+            QFile f(bench);
+            const QString text = f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+            const auto found = [&](const QString& like) { return QRegularExpression(like, QRegularExpression::MultilineOption).match(text).captured(1); };
+            const QString module = found(R"(^\s*module\s+(\w+)\s*;)");  // (a testbench's has no ports)
+            top_->setText(module.isEmpty() ? QFileInfo(bench).baseName() : module);
+            name_->setText(QFileInfo(bench).baseName());
+            if (const QString as = found("^\\s*" + QRegularExpression::escape(top) + R"(\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?(\w+)\s*\()"); !as.isEmpty()) dut_->setText(top_->text() + "." + as);
+        }
+        for (int k = run_->count() - 1; k >= 0; --k) if (run_->itemData(k).toString().startsWith(design["design"].toString() + "/")) { run_->setCurrentIndex(k); break; }
+    }
     void start() {
         QJsonArray bench;
         for (int k = 0; k < files_->count(); ++k) bench.append(files_->item(k)->text());
@@ -555,8 +593,14 @@ private:
             QJsonArray more;
             for (const QString& f : extra_->text().split(' ', Qt::SkipEmptyParts)) more.append(f);
             if (!more.isEmpty()) args["verilog"] = more;
-        } else if (run_->count()) {
-            args["flow_run"] = run_->currentData().toString();
+        } else {
+            QJsonArray files;
+            if (level_->currentData() == "rtl") {
+                files = design_->currentData().toJsonObject()["verilog"].toArray();
+                for (const QString& f : extra_->text().split(' ', Qt::SkipEmptyParts)) files.append(f);
+            }
+            if (!files.isEmpty()) args["verilog"] = files;
+            else if (run_->count()) args["flow_run"] = run_->currentData().toString();
         }
         QJsonArray defines;
         for (const QString& d : defines_->text().split(' ', Qt::SkipEmptyParts)) defines.append(d);
@@ -583,6 +627,7 @@ private:
     QListWidget* files_;
     QComboBox* level_;
     QComboBox* run_;
+    QComboBox* design_;
     QDoubleSpinBox* limit_;
     QCheckBox* coverage_;
     QLabel* error_;

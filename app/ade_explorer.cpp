@@ -192,10 +192,11 @@ QJsonArray parseModels(const QString& t) {
 }
 
 QString shown(const QJsonValue& v) {
-    if (v.isDouble()) return QString::number(v.toDouble(), 'g', 6);
+    const auto si = [](double x) { return QString::fromStdString(sim::si(x, 6)); };  // as a limit beside it is typed
+    if (v.isDouble()) return si(v.toDouble());
     const QJsonObject o = v.toObject();
     if (o.contains("wave")) return QString("wave (%1 points)").arg(o["wave"].toInt());
-    return QString("%1 %2 j%3").arg(o["re"].toDouble(), 0, 'g', 6).arg(o["im"].toDouble() < 0 ? "-" : "+").arg(std::abs(o["im"].toDouble()), 0, 'g', 6);
+    return QString("%1 %2 j%3").arg(si(o["re"].toDouble()), o["im"].toDouble() < 0 ? "-" : "+", si(std::abs(o["im"].toDouble())));
 }
 
 }  // namespace
@@ -205,7 +206,7 @@ AdeExplorer::AdeExplorer(Session& session, const QString& lib, const QString& ce
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle("ADE Explorer Editing: " + lib + " " + cell + " " + view);
     tests_ = table({"On", "Name", "Design (lib/cell/view)", "Analyses", "Models (file:section)", "Options", "Variables", "Acceleration"}, this);
-    tests_->horizontalHeaderItem(7)->setToolTip("threads=4 array=1: how many threads a point takes, and whether identical instances are solved as one");
+    tests_->horizontalHeaderItem(7)->setToolTip("threads=4: how many threads a point takes; array=1: identical instances are solved as one; fast=1: transients of large transistor circuits on the GPU, or on every core, within about a picosecond of the general solver");
     vars_ = table({"Name", "Value (a list sweeps)"}, this);
     corners_ = table({"On", "Name", "Temperature", "Variables", "Models (file:section)"}, this);
     outputs_ = table({"Test", "Name", "Expression", "Min", "Max"}, this);
@@ -400,6 +401,10 @@ AdeExplorer::AdeExplorer(Session& session, const QString& lib, const QString& ce
         if (!derivation_->toPlainText().isEmpty() && !loading_) about_->setCurrentIndex(0);
     });
     connect(&session_, &Session::changed, this, [this] { if (!loading_) load(); });
+    connect(&session_, &Session::called, this, [this](const QString& name, const QJsonObject& a, const cmd::Result& r, bool) {  // a run of this view that a script made, or an assistant
+        const QJsonObject mine = args(), run = r.value.toObject();
+        if (name == "ade_run" && r.ok && running_.isEmpty() && run["points"].isArray() && a["library"] == mine["library"] && a["cell"] == mine["cell"] && a["view"] == mine["view"]) select(run["name"].toString());
+    });
     load();
     resize(1100, 700);
 }
@@ -1246,7 +1251,9 @@ void AdeExplorer::select(const QString& history) {
         history_->addItem(history);
         loading_ = false;
     }
+    const bool there = history_->currentText() == history;  // (the first of a list is current as it is added, and nobody heard of it)
     history_->setCurrentText(history);
+    if (there) showHistory(history);
     showSummary(history);
 }
 

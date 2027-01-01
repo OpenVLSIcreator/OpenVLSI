@@ -283,7 +283,7 @@ void ViewEditor::buildMenus() {
         QMenu* simMenu = menuBar()->addMenu("&Simulation");
         add(simMenu, "Set Up Simulation", {}, "editor_simulation", on::Nothing, [this] { openSimulation(); });
         add(simMenu, "Plot Net", QKeySequence("Shift+V"), "editor_plot_nets", on::Wire | on::Label, [this] { plotSelectedNets(); });
-        add(simMenu, "Cross-Probe in Layout & Waveforms", QKeySequence("Ctrl+Shift+P"), "cross_probe", on::Wire | on::Label | on::Instance, [this] { crossProbeSelection(); });
+        add(simMenu, "Cross-Probe in Layout && Waveforms", QKeySequence("Ctrl+Shift+P"), "cross_probe", on::Wire | on::Label | on::Instance, [this] { crossProbeSelection(); });
     } else {
         add(create, "Line", QKeySequence("L"), "editor_tool", on::Nothing, [this] { startShape(Tool::Line); });
         add(create, "Rectangle", QKeySequence("R"), "editor_tool", on::Nothing, [this] { startShape(Tool::Rect); });

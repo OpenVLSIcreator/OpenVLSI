@@ -5,6 +5,7 @@
 #include "app/palette.h"
 #include "app/theme.h"
 
+#include <QScreen>
 #include <QApplication>
 #include <QFile>
 #include <QImage>
@@ -91,9 +92,10 @@ int main(int argc, char** argv) {
         check(list && list->count() == 7, "QListWidget holds all filtered rows");
         check(list->item(0)->data(Qt::UserRole + 1).toString() == "Command" && list->item(0)->data(Qt::UserRole + 2).toString().contains("Creates"),
               "row stores inline badge label and short description");
-        check(list->item(2)->data(Qt::UserRole + 1).toString() == "View" && list->item(3)->data(Qt::UserRole + 1).toString() == "Object" &&
-                  list->item(4)->data(Qt::UserRole + 1).toString() == "Doc" && list->item(5)->data(Qt::UserRole + 1).toString() == "Setting",
-              "all five category badges are populated");
+        check(list->item(2)->data(Qt::UserRole + 1).toString() == "Command" && list->item(3)->data(Qt::UserRole + 1).toString() == "View" &&
+                  list->item(4)->data(Qt::UserRole + 1).toString() == "Object" && list->item(5)->data(Qt::UserRole + 1).toString() == "Doc" &&
+                  list->item(6)->data(Qt::UserRole + 1).toString() == "Setting",
+              "all five category badges are populated, the commands before the rest");
         QImage darkImg(640, 320, QImage::Format_ARGB32_Premultiplied);
         darkImg.fill(Qt::transparent);
         list->render(&darkImg);
@@ -124,6 +126,26 @@ int main(int argc, char** argv) {
         QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(editEsc, &esc);
         check(paletteEsc.result() == QDialog::Rejected, "Esc rejects palette dialog");
+
+        // A form of more fields than fit scrolls them, each at its full height; its text is what a person needs
+        {
+            QJsonObject many;
+            for (int k = 0; k < 40; ++k) many[QString("field_%1").arg(k)] = QJsonObject{{"type", k % 2 ? "string" : "boolean"}, {"description", "what this one is for, in a few words that say so"}};
+            many["pdk_root"] = QJsonObject{{"type", "string"}};
+            cmd::Command c;
+            c.name = "gds_check";
+            c.description = "Checks a file. Returns {much: to a script}.";
+            c.params = QJsonObject{{"type", "object"}, {"properties", many}};
+            app::CommandForm form(c, {});
+            form.show();
+            QApplication::processEvents();
+            bool whole = true;
+            for (int k = 0; k < 40; ++k) whole = whole && form.field(QString("field_%1").arg(k))->height() >= form.field(QString("field_%1").arg(k))->sizeHint().height();
+            QStringList said;
+            for (const auto* l : form.findChildren<QLabel*>()) said << l->text();
+            check(whole && form.height() <= form.screen()->availableGeometry().height(), "a long form's fields keep their height and scroll");
+            check(form.windowTitle() == "GDS check" && said.contains("Checks a file.") && said.contains("PDK root"), "a form is titled and labelled in plain words");
+        }
 
         // CommandForm footer slot hook
         cmd::Command dummy{"dummy", "Dummy command", cmd::object({{"name", cmd::param("string", "a name")}}),

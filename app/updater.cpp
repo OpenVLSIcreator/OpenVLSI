@@ -685,7 +685,7 @@ UpdateDialog::UpdateDialog(Updater* updater, Session* session, QWidget* parent)
     releasePageBtn_ = new QPushButton("Open Release Page", this);
     releasePageBtn_->setProperty("api", "ui_update_check");
     releasePageBtn_->setAccessibleName("Open Release Page");
-    installBtn_ = new QPushButton("Download & Install", this);
+    installBtn_ = new QPushButton("Download && Install", this);
     installBtn_->setProperty("api", "ui_update_check");
     installBtn_->setAccessibleName("Download and Install");
     installBtn_->setDefault(true);
@@ -797,7 +797,7 @@ void UpdateDialog::refreshUi() {
         if (mode == "source_build") assetLine += " | Source build: downloads verified archive to Downloads";
         details_->setText(assetLine);
         notes_->setMarkdown(rel.notes.isEmpty() ? QString("No release notes provided.") : rel.notes);
-        installBtn_->setText(mode == "source_build" ? "Download Archive" : "Download & Install");
+        installBtn_->setText(mode == "source_build" ? "Download Archive" : "Download && Install");
         installBtn_->setEnabled(!busy && !rel.assetUrl.isEmpty() && !rel.checksumsUrl.isEmpty());
         skipBtn_->setEnabled(!busy);
     } else if (rel.found) {
@@ -805,7 +805,7 @@ void UpdateDialog::refreshUi() {
         details_->setText(QString("Latest release on GitHub: %1 (%2/%3, mode: %4)")
                               .arg(rel.tagName, Updater::currentPlatform(), Updater::currentArch(), mode));
         notes_->setMarkdown(rel.notes.isEmpty() ? QString("You are running the latest release.") : rel.notes);
-        installBtn_->setText("Download & Install");
+        installBtn_->setText("Download && Install");
         installBtn_->setEnabled(false);
         skipBtn_->setEnabled(false);
     } else {

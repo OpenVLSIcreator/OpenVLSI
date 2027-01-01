@@ -152,14 +152,14 @@ struct Netlister {
                     try { siNumber(w); } catch (const std::runtime_error&) { throw wrong("parameter " + field + ": '" + w + "' is not a number"); }
                 }
                 if (!n || n % 2) throw wrong("parameter " + field + " is pairs of a time and a value, spaces between: '" + v + "'");
-                out += v;
+                out += toSpice(v);
                 continue;
             }
             if (kind == '=') {  // an expression: the rest of its line
                 const std::string v = value(field);
                 if (v.empty() || std::any_of(v.begin(), v.end(), [](unsigned char c) { return c < 0x20 || c == '"' || c == ';' || c == '$'; }))
                     throw wrong("parameter " + field + " is an expression on one line, as 2*v(in): '" + v + "'");
-                out += v;
+                out += toSpice(v);
                 continue;
             }
             if (kind == '^') {  // a voltage source of this schematic, by its instance's name
@@ -197,7 +197,7 @@ struct Netlister {
                 throw Error("netlist: " + where + ": parameter " + p + " = '" + v + "' is empty or holds spaces");
             if (colon == std::string::npos) {
                 if (!has) throw Error("netlist: " + where + ": no value for parameter " + p + " (the instance's, or the cell's params default)");
-                out += v;
+                out += p == "instanceName" || p == "cellName" ? v : toSpice(v);
             } else if (has) {
                 std::string text = field.substr(colon + 1);
                 if (text == "um") {  // a length as a plain number of microns, for models that take one
@@ -207,7 +207,7 @@ struct Netlister {
                     out += number.str();
                     continue;
                 }
-                for (size_t at; (at = text.find('%')) != std::string::npos;) text.replace(at, 1, v);
+                for (size_t at; (at = text.find('%')) != std::string::npos;) text.replace(at, 1, toSpice(v));
                 out += text;
             }
         }

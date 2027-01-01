@@ -83,7 +83,7 @@ private:
     QList<GateEvaluation> evals_;
     QList<StepProvenance> steps_;
     QList<StepProvenance> priorSteps_;
-    bool allPass_ = true;
+    bool allPass_ = false;
 
     QLabel* summaryLabel_ = nullptr;
     QTableWidget* gatesTable_ = nullptr;

@@ -4,6 +4,10 @@
 #include "app/theme.h"
 
 #include <QComboBox>
+#include <QScreen>
+#include <QRegularExpression>
+#include <QScrollBar>
+#include <QScrollArea>
 #include <QCompleter>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -256,17 +260,42 @@ static QString titled(const QString& name) {
     QString out;
     for (const QChar ch : name) out += ch == '_' ? QString(' ') : ch.isUpper() && !out.isEmpty() ? QString(" ") + ch.toLower() : QString(ch);
     if (!out.isEmpty()) out[0] = out[0].toUpper();
-    return out;
+    static const QRegularExpression letters(R"(\b(osdi|pdk|gds|dut|drc|lvs|erc|rtl|sdc|lef|def|cdl|sdf|spef|vcd|pvt|id)\b)", QRegularExpression::CaseInsensitiveOption);
+    QStringList words = out.split(' ');
+    for (QString& w : words) if (letters.match(w).hasMatch()) w = w.toUpper();
+    static const QStringList units = {"s", "ms", "ns", "ps", "um", "pf", "ff", "v", "mhz", "ghz", "hz", "c"};
+    static const QStringList written = {"s", "ms", "ns", "ps", "µm", "pF", "fF", "V", "MHz", "GHz", "Hz", "°C"};
+    if (const int unit = words.size() > 1 ? (int)units.indexOf(words.last()) : -1; unit >= 0) words.last() = "(" + written[unit] + ")";
+    return words.join(' ');
+}
+
+// What a command does, without what it returns to a script: its first sentence. The whole is the label's tip
+static QString inShort(const QString& description) {
+    static const QRegularExpression end(R"(\.\s+(?=[A-Z])|;\s+[Rr]eturns\b)");
+    const auto m = end.match(description);
+    return m.hasMatch() ? description.left(m.capturedStart()) + "." : description;
+}
+
+// A list whose first choice is none says so, as a text field does
+static void unset(QComboBox* box, const QString& said) {
+    box->setPlaceholderText(said);
+    const auto none = [box] { if (box->currentText().isEmpty() && box->currentIndex() >= 0) box->setCurrentIndex(-1); };
+    QObject::connect(box, &QComboBox::currentIndexChanged, box, none);
+    none();
 }
 
 CommandForm::CommandForm(const cmd::Command& c, const QJsonObject& prefill, QWidget* parent) : QDialog(parent), command_(c) {
-    setWindowTitle(c.name);
+    setWindowTitle(titled(c.name));
+    setProperty("command", c.name);
     layout_ = new QVBoxLayout(this);
-    auto* about = new QLabel(c.description, this);
+    auto* about = new QLabel(inShort(c.description), this);
+    about->setToolTip(c.description);
     about->setWordWrap(true);
     about->setProperty("role", "muted");
     layout_->addWidget(about);
-    auto* form = new QFormLayout;
+    auto* held = new QWidget;  // the fields, which scroll when there are more than fit
+    auto* form = new QFormLayout(held);
+    form->setContentsMargins(0, 0, 0, 0);
     const QJsonObject props = c.params.value("properties").toObject();
     const QJsonArray required = c.params.value("required").toArray();
     QStringList names = props.keys();
@@ -290,11 +319,13 @@ CommandForm::CommandForm(const cmd::Command& c, const QJsonObject& prefill, QWid
             box->addItems(pick);
             if (prefill.contains(name)) box->setCurrentText(prefill.value(name).toString());
             w = box;
+            if (!required.contains(name)) unset(box, "optional");
         } else if (!offers.isEmpty()) {  // the usual ones, and any other typed
             auto* box = new QComboBox(this);
             box->setEditable(true);
             box->addItems(offers);
             box->setCurrentText(prefill.contains(name) ? prefill.value(name).toString() : required.contains(name) ? offers[0] : QString());
+            if (!required.contains(name)) box->lineEdit()->setPlaceholderText("optional");
             w = box;
         } else if (type == "boolean") {
             // Blank: the command's own default (a box that sends nothing unchecked could never say false to a default of true)
@@ -302,6 +333,7 @@ CommandForm::CommandForm(const cmd::Command& c, const QJsonObject& prefill, QWid
             box->addItems({QString(), "true", "false"});
             if (prefill.value(name).isBool()) box->setCurrentText(prefill.value(name).toBool() ? "true" : "false");
             box->setProperty("boolean", true);
+            unset(box, "default");
             w = box;
         } else {
             auto* line = new QLineEdit(this);
@@ -362,7 +394,17 @@ CommandForm::CommandForm(const cmd::Command& c, const QJsonObject& prefill, QWid
             connect(line, &QLineEdit::textChanged, this, &CommandForm::fieldsChanged);
         }
     }
-    layout_->addLayout(form);
+    auto* room = new QScrollArea(this);
+    room->setFrameShape(QFrame::NoFrame);
+    room->setWidgetResizable(true);
+    room->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    room->viewport()->setAutoFillBackground(false);
+    held->setAutoFillBackground(false);
+    room->setWidget(held);
+    const int wide = std::max(460, held->sizeHint().width()), tall = form->totalHeightForWidth(wide);
+    room->setMinimumSize(wide + room->verticalScrollBar()->sizeHint().width(), std::min(tall, screen()->availableGeometry().height() * 6 / 10));
+    layout_->addWidget(room, 1);
+    about->setMinimumHeight(about->heightForWidth(room->minimumWidth()));
     problem_ = new QLabel(this);
     problem_->setWordWrap(true);
     problem_->setProperty("role", "error");
@@ -594,7 +636,9 @@ void CommandPalette::filter() {
         default: ++stats.commands; break;
         }
     }
-    if (!pq.text.isEmpty()) {
+    if (pq.text.isEmpty())  // nothing typed yet: the commands, then what the workspace holds
+        std::stable_partition(hits.begin(), hits.end(), [this](const Rank& r) { return resolveCategory(entries_[r.index]) == Category::Command; });
+    else {
         std::stable_sort(hits.begin(), hits.end(), [](const Rank& a, const Rank& b) {
             return std::tie(a.matchKind, a.score) != std::tie(b.matchKind, b.score)
                        ? std::tie(a.matchKind, a.score) > std::tie(b.matchKind, b.score)

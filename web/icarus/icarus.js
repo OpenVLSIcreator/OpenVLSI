@@ -21,7 +21,7 @@ function icarusOn(fs, programs, includes = {}, stopped = () => false) {
       instantiateWasm(imports, done) { const i = new WebAssembly.Instance(module, imports); done(i, module); return i.exports; },
     };
     create(m);
-    for (const d of fs.readdir('/')) if (!['.', '..', 'dev', 'proc', 'home'].includes(d) && fs.isDir(fs.stat(`/${d}`).mode)) { m.FS.mkdirTree(`/${d}`); m.FS.mount(m.PROXYFS, { root: `/${d}`, fs }, `/${d}`); }
+    for (const d of fs.readdir('/')) if (!['.', '..', 'dev', 'proc'].includes(d) && fs.isDir(fs.stat(`/${d}`).mode)) { m.FS.mkdirTree(`/${d}`); m.FS.mount(m.PROXYFS, { root: `/${d}`, fs }, `/${d}`); }
     m.FS.chdir(dir || '/tmp');
     try { return (m.callMain(args) ?? 0) & 255; } catch (e) { err.push(...new TextEncoder().encode(`${name}: ${e?.message ?? e}\n`)); return 134; }
   }

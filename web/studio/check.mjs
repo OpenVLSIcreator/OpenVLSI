@@ -100,7 +100,7 @@ await run(async () => {
     await studio.call('cell_create', { library: 'ihp', cell: 'huge' }); await studio.call('view_create', { library: 'ihp', cell: 'huge', type: 'layout' }); await studio.call('layout_instance_add', { library: 'ihp', cell: 'huge', view: 'layout', master: 'big', at: [0, 0], cols: 6, rows: 6, colStep: [170010, 0], rowStep: [0, 140010] }); })()`);
   await js(`window.long = studio.call('verify_drc', { library: 'ihp', cell: 'huge', view: 'layout' }).then((v) => 'ended ' + v.violations, (e) => e.message); true`);
   await until(`/Verify drc/.test(document.getElementById('doing').textContent) && !document.getElementById('busy').hidden`, 'word of the check'); from = Date.now(); await on(`document.getElementById('halt')`);
-  const gone = await js(`window.long`); check(gone === 'Stopped' && (await js(`studio.look('library_views', { library: 'ihp' })`)).big?.length === 1 && await js(`document.getElementById('busy').hidden`), `a check that does not answer goes with the engine, back in ${Date.now() - from} ms with the project whole: ${gone}`);
+  const gone = await js(`window.long`), took = Date.now() - from, whole = (await js(`studio.look('library_views', { library: 'ihp' })`)).big?.length === 1; await until(`document.getElementById('busy').hidden`, 'nothing to be running', 5); check(gone === 'Stopped' && whole, `a check that does not answer goes with the engine, back in ${took} ms with the project whole: ${gone}`);
   // The inverter as laid out beside its schematic, on a bench: its wires slow it
   await js(`(async () => {
     const c = studio.call, tb = { library: 'ihp', cell: 'tb', view: 'schematic' };
@@ -119,6 +119,65 @@ await run(async () => {
   await until(`studio.shell.active?.traces?.length === 2 || /✗/.test(studio.shell.active?.status?.textContent)`, 'both', 60);
   const two = await js(`(() => { const v = studio.shell.active, at = (t) => { const k = t.y.findIndex((y, i) => i && t.x[i] > 40e-12 && y < 0.6); return t.x[k] * 1e12; }; return v.traces?.length === 2 ? [v.traces.map((t) => t.name).join(), ...v.traces.map(at), [...document.querySelectorAll('#panel tbody td')].map((x) => x.textContent).join(' ')] : [v.status.textContent]; })()`);
   check(two[0] === 'schematic,layout' && two[2] > two[1] + 0.05 && two[2] < two[1] + 20 && /^fall \S+ \S+ \+\d/.test(two[3]), `the inverter falls at ${two[1]?.toFixed?.(2)} ps by its schematic and ${two[2]?.toFixed?.(2)} ps with its own wires: ${two.at(-1)}`);
+
+  // Monte Carlo: the same inverter as it might come out of the factory, and how many of them keep a limit
+  await js(`studio.shell.open({ library: 'ihp', cell: 'tb', view: 'maestro' }, 'maestro').ready.then(() => studio.shell.active.change((s) => { s.outputs = s.outputs.filter((o) => o.name === 'fall'); Object.assign(s.outputs[0], { max: '64p' }); s.tests.length = 1; }))`);
+  await js(`(() => { const m = studio.shell.active.mode; m.value = 'montecarlo'; m.dispatchEvent(new Event('change')); })()`); await on(button('Run')); await until(`document.querySelectorAll('dialog[open] select option').length === 3`, 'what varies');
+  await js(`document.querySelector('dialog[open] input').select()`); await type('60'); await on(`document.querySelector('dialog[open] .primary')`); await until(`!document.querySelector('dialog[open]') && studio.shell.active.setup.montecarlo?.models?.length === 1`, 'its settings');
+  await on(button('Run')); await until(`studio.shell.active.history?.mode === 'montecarlo' && !studio.shell.active.running`, 'the samples', 90);
+  const spread = await js(`(() => { const v = studio.shell.active, s = v.history.statistics.fall; return [s.n, s.mean * 1e12, s.sd * 1e12, s.yield, document.querySelectorAll('.spread .in').length, document.querySelectorAll('.spread .out').length, v.runs.length]; })()`);
+  check(spread[0] === 60 && spread[2] > 0.2 && spread[2] < 10 && spread[3] > 0 && spread[3] < 1 && spread[4] > 3 && spread[5] > 0 && spread[6] >= 3, `Monte Carlo: ${spread[0]} inverters fall at ${spread[1]?.toFixed(1)} ps, give or take ${spread[2]?.toFixed(1)}, and ${Math.round(spread[3] * 100)} % by 64 ps`);
+  // The same again in the background: the window goes on meanwhile, the jobs say so, and Stop ends it
+  await on(button('Run')); await until(`studio.look('jobs_list', { running: true }).then((j) => j.length === 1)`, 'the job', 10);
+  const meanwhile = await js(`(async () => { const t = performance.now(); await studio.call('cell_create', { library: 'ihp', cell: 'meanwhile' }); await studio.call('cell_delete', { library: 'ihp', cell: 'meanwhile' }); return performance.now() - t; })()`);
+  await js(`document.getElementById('project').click(); true`); await on(`[...document.querySelectorAll('[role=menuitem]')].find((b) => /^Jobs/.test(b.textContent))`); await until(`document.querySelectorAll('dialog[open] .jobs tbody tr').length > 1`, 'the list');
+  const listed = await js(`document.querySelector('dialog[open] .jobs tbody tr').innerText.replace(/\\s+/g, ' ')`); await on(`document.querySelector('dialog[open] .jobs tbody button')`);
+  await until(`!studio.shell.active.running`, 'its end', 15); const ended = await js(`studio.shell.active.said.textContent`); await on(`document.querySelector('dialog[open] .row.end button')`);
+  check(/Stop$/.test(listed) && /Stopped/.test(ended) && meanwhile < 1000, `a simulation in the background: two edits meanwhile in ${Math.round(meanwhile)} ms, listed as "${listed}", then ${ended}`);
+
+  // And at a corner: slow transistors, chosen by name, beside the typical ones
+  await js(`studio.shell.active.change((s) => { s.corners.push({ name: 'slow', temperature: '27' }); })`); await js(`(() => { const p = document.querySelector('select[aria-label="Process of slow"]'); p.value = 'ss'; p.dispatchEvent(new Event('change')); const m = studio.shell.active.mode; m.value = 'corners'; })()`);
+  await on(button('Run')); await until(`studio.shell.active.history?.points.some((x) => x.corner === 'slow') && !studio.shell.active.running`, 'the corner', 60);
+  const corners = await js(`studio.shell.active.history.points.map((x) => x.outputs.fall.value * 1e12)`);
+  check(corners.length === 2 && corners[1] > corners[0] + 1, `a corner of slow transistors: ${corners[1]?.toFixed(1)} ps where typical ones take ${corners[0]?.toFixed(1)}`);
+
+  // Drawing by hand: a rectangle, moved by a drag, sized by typing, copied, a wire, all selected, turned, and undone
+  await js(`(async () => { await studio.call('cell_create', { library: 'ihp', cell: 'hand' }); await studio.call('view_create', { library: 'ihp', cell: 'hand', type: 'layout' }); studio.shell.open({ library: 'ihp', cell: 'hand', view: 'layout' }, 'layout'); await studio.shell.active.ready; const v = studio.shell.active; v.layer = v.layers.findIndex((l) => l.name === 'Metal1'); v.list(); v.surface.fit([-2000, -2000, 6000, 6000]); v.surface.canvas.focus(); })()`);
+  const own = () => js(`studio.look('layout_objects_get', { library: 'ihp', cell: 'hand', view: 'layout' }).then((o) => o.shapes.map((s) => [s.kind, Math.min(...s.points.map((p) => p[0])), Math.min(...s.points.map((p) => p[1])), Math.max(...s.points.map((p) => p[0])), Math.max(...s.points.map((p) => p[1]))]))`);
+  const near = (a, b) => Math.abs(a - b) <= 40, drag = async (a, b) => { const [p, q] = [await world(...a), await world(...b)]; for (const [type, x, y, buttons] of [['mousePressed', ...p, 1], ['mouseMoved', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 1], ['mouseMoved', ...q, 1], ['mouseReleased', ...q, 0]]) { await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 }); await sleep(120); } await sleep(500); };
+  await key('r'); await click(...await world(0, 0)); await click(...await world(1000, 500)); await sleep(500); await key('Escape'); await drag([500, 250], [1500, 1250]); const moved = (await own())[0];
+  await until(`!!document.querySelector('#panel input[aria-label="Width, µm"]')`, 'its size'); await js(`(() => { const w = document.querySelector('#panel input[aria-label="Width, µm"]'); w.value = '2'; w.dispatchEvent(new Event('change')); studio.shell.active.surface.canvas.focus(); })()`); await sleep(600); const sized = (await own())[0];
+  await key('c'); await click(...await world(1500, 1250)); await click(...await world(1500, 3250)); await sleep(600); const copied = await own();
+  await key('p'); await click(...await world(0, 5000)); await click(...await world(3000, 5050)); await click(...await world(3000, 2000)); await key('Enter'); await sleep(500); await key('Escape'); const wired = await own();
+  await drag([-1500, -1500], [5500, 5600]); const all = await js(`studio.shell.active.chosen.size`); await js(`studio.shell.active.turn('R90')`); await sleep(500); const turned = await own(); await key('u'); await sleep(500); const back = await own();
+  check(near(moved[1], 1000) && near(moved[2], 1000) && near(moved[3], 2000) && near(sized[3] - sized[1], 2000) && copied.length === 2 && near(copied[1][2] - copied[0][2], 2000) && wired.length === 3 && wired[2][0] === 'path' && all === 3 && `${turned}` !== `${wired}` && `${back}` === `${wired}`,
+    `a layout by hand: dragged to ${moved.slice(1, 3)}, made ${(sized[3] - sized[1]) / 1000} µm wide, copied, a wire of ${wired[2]?.[0]}, ${all} selected together, turned and undone`);
+
+  // Pasted into another layout; and two simulation runs side by side
+  await js(`(async () => { const a = studio.shell.active; await a.choose((await a.own()).keys()); await a.clip(); await studio.call('cell_create', { library: 'ihp', cell: 'hand2' }); await studio.call('view_create', { library: 'ihp', cell: 'hand2', type: 'layout' }); studio.shell.open({ library: 'ihp', cell: 'hand2', view: 'layout' }, 'layout'); await studio.shell.active.ready; studio.shell.active.at = [0, 0]; await studio.shell.active.paste(); })()`);
+  const pasted = await js(`studio.look('layout_objects_get', { library: 'ihp', cell: 'hand2', view: 'layout' }).then((o) => o.shapes.length)`);
+  await js(`(async () => { studio.shell.open({ library: 'ihp', cell: 'tb', view: 'maestro' }, 'maestro'); const v = studio.shell.active; await v.ready; await v.beside(v.runs[0]); })()`);
+  const sides = await js(`[...studio.shell.active.compared.querySelectorAll('tbody tr')].map((r) => r.innerText.replace(/\\s+/g, ' '))`);
+  check(pasted === 3 && sides.length > 0 && /^fall/.test(sides[0]), `three shapes pasted into another layout; two runs beside each other: ${sides[0]}`);
+
+  // An edge stretched and a piece cut out, by clicks: one rectangle 2 by 2 µm made 3 wide, then a slot through its middle
+  await js(`(async () => { await studio.call('cell_create', { library: 'ihp', cell: 'hand3' }); await studio.call('view_create', { library: 'ihp', cell: 'hand3', type: 'layout' }); await studio.call('layout_shape_add', { library: 'ihp', cell: 'hand3', layer: 'Metal1', kind: 'rect', points: [[0, 0], [2000, 2000]] }); studio.shell.open({ library: 'ihp', cell: 'hand3', view: 'layout' }, 'layout'); const v = studio.shell.active; await v.ready; v.surface.fit([-1000, -1000, 4000, 3000]); await v.choose((await v.own()).keys()); v.surface.canvas.focus(); })()`);
+  const made = () => js(`studio.look('layout_objects_get', { library: 'ihp', cell: 'hand3', view: 'layout' }).then((o) => o.shapes.map((s) => [Math.min(...s.points.map((p) => p[0])), Math.min(...s.points.map((p) => p[1])), Math.max(...s.points.map((p) => p[0])), Math.max(...s.points.map((p) => p[1]))].join()).sort())`);
+  await key('s'); await click(...await world(2000, 1000)); await click(...await world(3000, 1300)); let wider; for (let k = 0; k < 50 && `${wider = await made()}` === '0,0,2000,2000'; ++k) await sleep(100);
+  await js(`studio.shell.active.use('chop'); true`); await click(...await world(1000, -500)); await click(...await world(1500, 2500)); let halves; for (let k = 0; k < 50 && (halves = await made()).length < 2; ++k) await sleep(100);
+  check(`${wider}` === '0,0,3000,2000' && halves.length === 2 && halves[0] === '0,0,1000,2000' && halves[1] === '1500,0,3000,2000', `an edge stretched, then a slot cut: ${wider} is ${halves.join(' and ')}`);
+
+  // The inverter as it is built, in 3D: there by a key, turned by a drag, its metal taken off, and flat again
+  await js(`(async () => { const v = studio.shell.open({ library: 'ihp', cell: 'inv', view: 'layout' }, 'layout'); await v.ready; v.surface.canvas.focus(); })()`);
+  await key('3'); await until(`studio.shell.active.solid?.drawn > 5`, 'the layers in 3D'); const built = await js(`[studio.shell.active.solid.drawn, studio.shell.active.solid.turn, studio.shell.active.chosen.size]`);
+  await js(`(() => { const c = studio.shell.active.surface.canvas, r = c.getBoundingClientRect(), at = (type, x) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: r.left + x, clientY: r.top + 200 })); c.setPointerCapture = () => {}; at('pointerdown', 300); at('pointermove', 400); at('pointerup', 400); delete c.setPointerCapture; const i = studio.shell.active.element.querySelector('input[aria-label="Up to which layer"]'); i.value = 1; i.dispatchEvent(new Event('input')); })()`);
+  await sleep(200); const bare = await js(`[studio.shell.active.solid.drawn, studio.shell.active.solid.turn, studio.shell.active.chosen.size]`); await js(`studio.shell.active.surface.canvas.focus()`); await key('3'); await until(`!studio.shell.active.solid`, 'the drawing again');
+  check(bare[0] < built[0] && bare[0] > 0 && Math.abs(bare[1] - built[1] + 0.8) < 0.01 && bare[2] === built[2], `in 3D: ${built[0]} layers raised, ${bare[0]} left with the metal off, and turned by a drag ${JSON.stringify([built, bare])}`);
+
+  // A cell deleted while its drawing is open: the tab says so
+  await js(`(async () => { studio.shell.open({ library: 'ihp', cell: 'hand2', view: 'layout' }, 'layout'); await studio.shell.active.ready; await studio.call('cell_delete', { library: 'ihp', cell: 'hand2' }); })()`);
+  await until(`/^✗.*hand2/.test(studio.shell.active.status.textContent)`, 'the tab to say its cell is gone', 5);
+  check(true, 'a tab whose cell is deleted says so');
 
   const round = await js(`(async () => { const { zip, unzip } = await import('/studio/zip.js'), out = {}; for (const f of await studio.ask('list')) out[f.path.slice(6)] = await studio.ask('read', { path: f.path });
     const packed = await zip(out).arrayBuffer(); await studio.ask('replace', { entries: {} }); const empty = (await studio.look('workspace_libraries')).length; await studio.ask('replace', { entries: await unzip(packed) }); return [empty, packed.byteLength, Object.keys(await studio.look('library_views', { library: 'mychip' }))]; })()`);

@@ -1,7 +1,5 @@
 #include "app/layout_3d_view.h"
 
-#include "layout/flatten.h"
-#include "layout/pcell_ext.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -41,15 +39,6 @@ namespace app {
 namespace {
 
 constexpr double kDeg2Rad = 3.14159265358979323846 / 180.0;
-
-QColor defaultMetalColor(int metalIndex, bool isVia) {
-    if (isVia) return QColor("#f5d76e");
-    static const std::array<const char*, 7> kCols = {
-        "#5b9bd5", "#e07a5f", "#52b788", "#c77dff", "#f4a261", "#4cc9f0", "#f72585"
-    };
-    if (metalIndex < 0) return QColor("#8f7ae6");
-    return QColor(kCols[static_cast<size_t>(metalIndex) % kCols.size()]);
-}
 
 QColor heatColor(double t) {
     t = std::clamp(t, 0.0, 1.0);
@@ -107,7 +96,7 @@ void drawBox3D(QPainter& p,
     auto drawFace = [&](int i0, int i1, int i2, int i3, double shade) {
         QPolygonF poly;
         poly << pt[i0] << pt[i1] << pt[i2] << pt[i3];
-        QColor fc = b.color;
+        QColor fc(b.color);
         fc = QColor(std::clamp(int(fc.red() * shade), 0, 255),
                     std::clamp(int(fc.green() * shade), 0, 255),
                     std::clamp(int(fc.blue() * shade), 0, 255), alpha);
@@ -177,7 +166,7 @@ protected:
 
         // Draw silicon substrate base plane (z = 0)
         Box3D sub{"Substrate", "Substrate", -2, false, x0 - span * 0.08, y0 - span * 0.08,
-                  x1 + span * 0.08, y1 + span * 0.08, -0.4, 0.0, 0.0, QColor("#253347")};
+                  x1 + span * 0.08, y1 + span * 0.08, -0.4, 0.0, 0.0, "#253347"};
         drawBox3D(p, sub, mid, yaw_, pitch_, scale, zScale_, 0.0, center, 230);
 
         // Depth-sort all 3D metal/via boxes (back-to-front + bottom-to-top)
@@ -266,14 +255,12 @@ protected:
         const double maxE = std::max(1e-6, f.maxEMag);
 
         // 1. Real 2D MoM |E(x,z)| heatmap
-        for (int iz = 0; iz < f.nz - 1; ++iz) {
-            for (int ix = 0; ix < f.nx - 1; ++ix) {
-                const size_t idx = static_cast<size_t>(iz) * static_cast<size_t>(f.nx) + static_cast<size_t>(ix);
+        for (int iz = 0; iz < f.nz; ++iz) {
+            for (int ix = 0; ix < f.nx; ++ix) {  // each about its own point; the outermost have no neighbours to tell a field from, and take the next one's
+                const size_t idx = static_cast<size_t>(std::clamp(iz, 1, std::max(1, f.nz - 2))) * static_cast<size_t>(f.nx) + static_cast<size_t>(std::clamp(ix, 1, std::max(1, f.nx - 2)));
                 const double norm = std::sqrt(std::clamp(f.eMag[idx] / maxE, 0.0, 1.0));
-                const QRectF cell(plot.left() + ix * cw,
-                                  plot.bottom() - (iz + 1) * ch,
-                                  cw + 0.8, ch + 0.8);
-                p.fillRect(cell, heatColor(norm));
+                const QRectF cell(plot.left() + (ix - 0.5) * cw, plot.bottom() - (iz + 0.5) * ch, cw + 0.8, ch + 0.8);
+                p.fillRect(cell & plot, heatColor(norm));
             }
         }
 
@@ -308,7 +295,7 @@ protected:
             const QPointF p1 = mapPt(b.right, b.bottom);
             const QRectF br(p0, p1);
             const bool excited = (static_cast<int>(i) == f.excitedBar);
-            p.fillRect(br, cut_.barColors[i]);
+            p.fillRect(br, QColor(cut_.barColors[i]));
             p.setPen(QPen(excited ? QColor("#ffffff") : QColor("#0e131c"), excited ? 2.2 : 1.1));
             p.drawRect(br);
             const QString lbl = cut_.barLabels[i].left(14);
@@ -375,50 +362,8 @@ protected:
         p.setPen(QColor("#2c374e"));
         p.drawRoundedRect(r, 8, 8);
 
-        std::vector<Box3D> parts;
         const double ex = explode_ * 1.4;
-        // Package substrate + solder balls
-        parts.push_back({"Package Substrate", "PkgSub", 0, false, -9, -7, 9, 7, 0.0, 1.0, 0.0, QColor("#2d6a4f")});
-        for (double bx : {-6.5, -3.5, 0.0, 3.5, 6.5})
-            parts.push_back({"C4 Bump", "C4", 1, true, bx - 0.4, -4.0, bx + 0.4, -3.2, 1.0, 1.5, 0.0, QColor("#d9e2ec")});
-
-        if (mode_ == 0) {
-            // Flip-Chip BGA
-            parts.push_back({"Logic SoC Die", "Die", 2, false, -5.5, -4.5, 5.5, 4.5, 1.6, 2.8, 0.0, QColor("#5b9bd5")});
-            parts.push_back({"Heat Spreader", "IHS", 3, false, -8.0, -6.0, 8.0, 6.0, 3.0, 3.8, 0.0, QColor("#8d99ae")});
-        } else if (mode_ == 1) {
-            // 2.5D Silicon Interposer + Logic SoC + 2x 4-Hi HBM Stacks + TSVs
-            parts.push_back({"Silicon Interposer (RDL)", "Interposer", 2, false, -8.0, -6.0, 8.0, 6.0, 1.5, 2.2, 0.0, QColor("#457b9d")});
-            parts.push_back({"Logic SoC Die", "SoC", 3, false, -3.2, -4.0, 3.2, 4.0, 2.4, 3.5, 0.0, QColor("#4cc9f0")});
-            for (int side : {-1, 1}) {
-                const double hx0 = side < 0 ? -7.4 : 4.0;
-                const double hx1 = side < 0 ? -4.0 : 7.4;
-                parts.push_back({"HBM Base Die", "HBM_Base", 3, false, hx0, -3.6, hx1, 3.6, 2.3, 2.7, 0.0, QColor("#e07a5f")});
-                for (int hi = 0; hi < 4; ++hi) {
-                    const double z = 2.8 + hi * 0.55;
-                    parts.push_back({"HBM DRAM Die", "HBM", 4 + hi, false, hx0, -3.4, hx1, 3.4, z, z + 0.42, 0.0, QColor("#f4a261")});
-                }
-                // Copper TSV pillars
-                for (double ty : {-2.0, 0.0, 2.0})
-                    parts.push_back({"TSV Copper", "TSV", 4, true, (hx0 + hx1) * 0.5 - 0.18, ty - 0.18,
-                                     (hx0 + hx1) * 0.5 + 0.18, ty + 0.18, 1.5, 4.8, 0.0, QColor("#f5d76e")});
-            }
-        } else if (mode_ == 2) {
-            // 3D HBM 8-Hi TSV Stack
-            parts.push_back({"HBM Base Logic Die", "Base", 2, false, -4.5, -4.5, 4.5, 4.5, 1.5, 2.1, 0.0, QColor("#e07a5f")});
-            for (int hi = 0; hi < 6; ++hi) {
-                const double z = 2.2 + hi * 0.52;
-                parts.push_back({"DRAM Tier", "DRAM", 3 + hi, false, -4.2, -4.2, 4.2, 4.2, z, z + 0.38, 0.0, QColor("#f4a261")});
-            }
-            for (double tx : {-2.4, 0.0, 2.4})
-                parts.push_back({"Cu TSV", "TSV", 5, true, tx - 0.22, -0.22, tx + 0.22, 0.22, 1.5, 5.2, 0.0, QColor("#f5d76e")});
-        } else {
-            // 3D Face-to-Face Cu-Cu Hybrid Bonding (Bottom Compute + Top SRAM/Cache Die)
-            parts.push_back({"Bottom Logic Die (CPU/NPU)", "Die0", 2, false, -5.5, -4.5, 5.5, 4.5, 1.5, 2.7, 0.0, QColor("#5b9bd5")});
-            for (double bx = -4.0; bx <= 4.0; bx += 1.6)
-                parts.push_back({"Cu-Cu Hybrid Bond Pad", "Bond", 3, true, bx - 0.25, -0.25, bx + 0.25, 0.25, 2.75, 3.05, 0.0, QColor("#ffbe0b")});
-            parts.push_back({"Top 3D V-Cache / SRAM Die", "Die1", 4, false, -5.0, -4.0, 5.0, 4.0, 3.1, 4.2, 0.0, QColor("#c77dff")});
-        }
+        const std::vector<Box3D> parts = layout::packageBlocks(mode_);
 
         const double scale = std::min(r.width(), r.height()) * 0.042;
         const Vec3 mid{0.0, 0.0, 2.5};
@@ -448,217 +393,6 @@ private:
 }  // namespace
 
 // ── Pure Geometry, Slicing, and 3D EM Export Implementations ──
-
-std::vector<Box3D> buildPreset3DLayout(int presetIndex) {
-    std::vector<Box3D> out;
-    if (presetIndex == 1) {
-        // Planar spiral inductor (uses real layout::spiralInductorCell PCell!)
-        layout::SpiralInductorSpec sp;
-        sp.turns = 3;
-        sp.innerRadiusDbu = 12000;
-        sp.traceWidthDbu = 2500;
-        sp.traceSpaceDbu = 2000;
-        const auto ind = layout::spiralInductorCell(sp);
-        for (size_t i = 0; i < ind.layout.shapes.size(); ++i) {
-            const auto& sh = ind.layout.shapes[i];
-            if (sh.points.size() < 4) continue;
-            int64_t x0 = sh.points[0].x, x1 = x0, y0 = sh.points[0].y, y1 = y0;
-            for (const auto& pt : sh.points) {
-                x0 = std::min(x0, pt.x); x1 = std::max(x1, pt.x);
-                y0 = std::min(y0, pt.y); y1 = std::max(y1, pt.y);
-            }
-            const bool isTop = (sh.layer == sp.topLayer);
-            const bool isUnder = (sh.layer == sp.underpassLayer);
-            const double z0 = isTop ? 4.2 : (isUnder ? 2.6 : 3.4);
-            const double z1 = isTop ? 5.6 : (isUnder ? 3.4 : 4.2);
-            const int mIdx = isTop ? 4 : (isUnder ? 2 : 3);
-            out.push_back({QString("IND_%1").arg(i), isTop ? "TopMetal" : (isUnder ? "Underpass" : "Via"),
-                           mIdx, !isTop && !isUnder,
-                           x0 * 1e-3, y0 * 1e-3, x1 * 1e-3, y1 * 1e-3, z0, z1, isTop ? 0.015 : 0.05,
-                           defaultMetalColor(mIdx, !isTop && !isUnder)});
-        }
-        return out;
-    }
-    if (presetIndex == 2) {
-        // Interdigitated MOM fringe capacitor (uses real layout::momFringeCapCell PCell!)
-        layout::MomCapSpec mc;
-        mc.fingers = 8;
-        mc.fingerWidthDbu = 400;
-        mc.fingerSpaceDbu = 400;
-        mc.fingerLenDbu = 8000;
-        const auto cap = layout::momFringeCapCell(mc);
-        for (size_t i = 0; i < cap.layout.shapes.size(); ++i) {
-            const auto& sh = cap.layout.shapes[i];
-            if (sh.points.size() < 4) continue;
-            int64_t x0 = sh.points[0].x, x1 = x0, y0 = sh.points[0].y, y1 = y0;
-            for (const auto& pt : sh.points) {
-                x0 = std::min(x0, pt.x); x1 = std::max(x1, pt.x);
-                y0 = std::min(y0, pt.y); y1 = std::max(y1, pt.y);
-            }
-            const int netParity = static_cast<int>(i % 2);
-            out.push_back({QString("MOM_%1").arg(i), netParity ? "M3_N" : "M3_P", 2, false,
-                           x0 * 1e-3, y0 * 1e-3, x1 * 1e-3, y1 * 1e-3, 2.2, 3.0, 0.06,
-                           netParity ? QColor("#e07a5f") : QColor("#4cc9f0")});
-        }
-        return out;
-    }
-    if (presetIndex == 3) {
-        // Coupled Differential Microstrip Pair over Ground Shield (Signal Integrity / EM)
-        out.push_back({"Shield_M1", "M1", 0, false, 0.0, 0.0, 12.0, 14.0, 0.8, 1.15, 0.09, QColor("#5b9bd5")});
-        out.push_back({"Diff_P", "M4", 3, false, 3.2, 0.0, 4.8, 14.0, 3.4, 4.25, 0.03, QColor("#4cc9f0")});
-        out.push_back({"Diff_N", "M4", 3, false, 6.2, 0.0, 7.8, 14.0, 3.4, 4.25, 0.03, QColor("#ff7b6b")});
-        out.push_back({"Guard_L", "M4", 3, false, 0.8, 0.0, 1.8, 14.0, 3.4, 4.25, 0.03, QColor("#52b788")});
-        out.push_back({"Guard_R", "M4", 3, false, 9.2, 0.0, 10.2, 14.0, 3.4, 4.25, 0.03, QColor("#52b788")});
-        return out;
-    }
-
-    // Default Preset 0: Multi-layer M1-M3 Crossing Interconnect Bus + Vias (SKY130/SG13G2-like Z-stack)
-    out.push_back({"M1_GND",  "M1", 0, false, 0.0, 0.0, 10.0, 1.2, 0.90, 1.26, 0.12, defaultMetalColor(0, false)});
-    out.push_back({"M1_SIGA", "M1", 0, false, 0.0, 2.2, 10.0, 3.4, 0.90, 1.26, 0.12, defaultMetalColor(0, false)});
-    out.push_back({"M1_VDD",  "M1", 0, false, 0.0, 4.6, 10.0, 5.8, 0.90, 1.26, 0.12, defaultMetalColor(0, false)});
-    out.push_back({"VIA1_A",  "V1", 0, true,  4.4, 2.5, 5.0,  3.1, 1.26, 1.95, 2.50, defaultMetalColor(0, true)});
-    out.push_back({"M2_CLK",  "M2", 1, false, 1.6, 0.0, 2.8,  6.2, 1.95, 2.35, 0.09, defaultMetalColor(1, false)});
-    out.push_back({"M2_SIGA", "M2", 1, false, 4.1, 0.0, 5.3,  6.2, 1.95, 2.35, 0.09, defaultMetalColor(1, false)});
-    out.push_back({"M2_BUS",  "M2", 1, false, 6.8, 0.0, 8.0,  6.2, 1.95, 2.35, 0.09, defaultMetalColor(1, false)});
-    out.push_back({"VIA2_A",  "V2", 1, true,  4.4, 4.8, 5.0,  5.4, 2.35, 3.05, 1.80, defaultMetalColor(1, true)});
-    out.push_back({"M3_PWR",  "M3", 2, false, 0.0, 4.2, 10.0, 6.0, 3.05, 3.90, 0.04, defaultMetalColor(2, false)});
-    return out;
-}
-
-std::vector<Box3D> extrudeCellView3D(oadb::Workspace& ws,
-                                     const std::string& lib,
-                                     const std::string& cell,
-                                     const std::string& view,
-                                     const layout::Tech* tech) {
-    std::vector<Box3D> out;
-    layout::Hierarchy hier(ws, lib, cell, view);
-    const layout::Flat flat = hier.flatten();
-    const double umPerDbu = tech ? (tech->metersPerDbu * 1e6) : (hier.metersPerDbu() * 1e6);
-
-    // Map layerKey -> (z0, z1, metalIndex, isVia, ohms, name, color)
-    struct LayerZ { double z0, z1; int mIdx; bool isVia; double ohms; QString name; QColor col; };
-    std::map<layout::LayerKey, LayerZ> zmap;
-    if (tech) {
-        for (size_t i = 0; i < tech->metals.size(); ++i) {
-            const auto& m = tech->metals[i];
-            const double z0 = m.height > 0.0 ? m.height : (0.9 + double(i) * 1.0);
-            const double th = m.thickness > 0.0 ? m.thickness : 0.4;
-            zmap[m.layer] = {z0, z0 + th, static_cast<int>(i), false, m.ohms > 0.0 ? m.ohms : 0.08,
-                             QString::fromStdString(m.name), defaultMetalColor(static_cast<int>(i), false)};
-        }
-        for (const auto& v : tech->vias) {
-            double z0 = 1.3, z1 = 1.9;
-            if (v.lower >= 0 && v.lower < static_cast<int>(tech->metals.size()) &&
-                v.upper >= 0 && v.upper < static_cast<int>(tech->metals.size())) {
-                const auto& ml = tech->metals[static_cast<size_t>(v.lower)];
-                const auto& mu = tech->metals[static_cast<size_t>(v.upper)];
-                const double lo0 = ml.height > 0.0 ? ml.height : (0.9 + double(v.lower) * 1.0);
-                const double loTh = ml.thickness > 0.0 ? ml.thickness : 0.4;
-                const double up0 = mu.height > 0.0 ? mu.height : (0.9 + double(v.upper) * 1.0);
-                z0 = lo0 + loTh;
-                z1 = std::max(z0 + 0.15, up0);
-            }
-            zmap[v.cutLayer] = {z0, z1, std::max(0, v.lower), true, v.ohms > 0.0 ? v.ohms : 2.0,
-                                QString::fromStdString(v.name), defaultMetalColor(v.lower, true)};
-        }
-    }
-
-    int autoLayerOrd = 0;
-    std::map<layout::LayerKey, LayerZ> resolved;
-    for (const auto& fl : flat.layers) {
-        auto it = zmap.find(fl.key);
-        if (it == zmap.end()) {
-            for (const auto& [k, v] : zmap) {
-                if (k.first == fl.key.first) { it = zmap.find(k); break; }
-            }
-        }
-        if (it != zmap.end()) resolved[fl.key] = it->second;
-        else {
-            QString lname = QString("L%1/%2").arg(fl.key.first).arg(fl.key.second);
-            if (tech) {
-                for (const auto& lyr : tech->layers) {
-                    if ((lyr.layer == fl.key.first && lyr.datatype == fl.key.second) || lyr.layer == fl.key.first) {
-                        lname = QString::fromStdString(lyr.name);
-                        break;
-                    }
-                }
-            }
-            const double z0 = 0.5 + autoLayerOrd * 0.65;
-            resolved[fl.key] = {z0, z0 + 0.35, autoLayerOrd, false, 0.08,
-                                lname,
-                                defaultMetalColor(autoLayerOrd, false)};
-            ++autoLayerOrd;
-        }
-    }
-    for (size_t si = 0; si < flat.shapes.size() && out.size() < 4000; ++si) {
-        const auto& sh = flat.shapes[si];
-        if (sh.layer >= flat.layers.size()) continue;
-        if (flat.layers[sh.layer].key.first == 189) continue;  // skip prBoundary outline sheet
-        const auto& lz = resolved[flat.layers[sh.layer].key];
-        const double x0 = (flat.originX + sh.x0) * umPerDbu;
-        const double y0 = (flat.originY + sh.y0) * umPerDbu;
-        const double x1 = (flat.originX + sh.x1) * umPerDbu;
-        const double y1 = (flat.originY + sh.y1) * umPerDbu;
-        if (x1 <= x0 || y1 <= y0) continue;
-        out.push_back({QString("%1_%2").arg(lz.name).arg(si), lz.name, lz.mIdx, lz.isVia,
-                       x0, y0, x1, y1, lz.z0, lz.z1, lz.ohms, lz.col});
-    }
-    return out;
-}
-
-CutSliceResult sliceAndSolveCrossSection(const std::vector<Box3D>& boxes,
-                                         double cutFrac01,
-                                         bool cutAlongX,
-                                         double epsR,
-                                         int excitedBar) {
-    CutSliceResult res;
-    res.cutAlongX = cutAlongX;
-    if (boxes.empty()) {
-        res.error = "No 3D shapes loaded";
-        return res;
-    }
-    double lo = cutAlongX ? boxes[0].y0 : boxes[0].x0;
-    double hi = cutAlongX ? boxes[0].y1 : boxes[0].x1;
-    for (const auto& b : boxes) {
-        lo = std::min(lo, cutAlongX ? b.y0 : b.x0);
-        hi = std::max(hi, cutAlongX ? b.y1 : b.x1);
-    }
-    res.cutCoordUm = lo + std::clamp(cutFrac01, 0.0, 1.0) * (hi - lo);
-
-    for (const auto& b : boxes) {
-        if (b.isVia || b.z0 <= 0.0 || b.z1 <= b.z0) continue;
-        const double a0 = cutAlongX ? b.y0 : b.x0;
-        const double a1 = cutAlongX ? b.y1 : b.x1;
-        if (res.cutCoordUm < a0 || res.cutCoordUm > a1) continue;
-        const double left = cutAlongX ? b.x0 : b.y0;
-        const double right = cutAlongX ? b.x1 : b.y1;
-        if (right <= left) continue;
-        // Skip overlapping bar duplicates to keep MoM nonsingular
-        bool overlaps = false;
-        for (const auto& ex : res.bars) {
-            if (!(right <= ex.left + 1e-4 || left >= ex.right - 1e-4 || b.z1 <= ex.bottom + 1e-4 || b.z0 >= ex.top - 1e-4)) {
-                overlaps = true;
-                break;
-            }
-        }
-        if (overlaps) continue;
-        res.bars.push_back({left, right, b.z0, b.z1});
-        res.barLabels.push_back(b.label);
-        res.barSheetOhm.push_back(b.sheetOhm);
-        res.barColors.push_back(b.color);
-        if (res.bars.size() >= 12) break;  // keep interactive MoM solve < 5 ms
-    }
-    if (res.bars.empty()) {
-        res.error = "Cut plane intersects 0 metal conductors; move A-A' slider";
-        return res;
-    }
-    try {
-        res.field = layout::solveCrossSectionField(res.bars, epsR, excitedBar, 48, 32);
-    } catch (const std::exception& e) {
-        res.error = QString::fromUtf8(e.what());
-    }
-    return res;
-}
 
 bool exportLayout3DEmBundle(const std::vector<Box3D>& boxes,
                             const QString& geoPath,
@@ -746,6 +480,7 @@ Layout3DWidget::Layout3DWidget(QWidget* parent) : QWidget(parent) {
     cutSlider_ = new QSlider(Qt::Horizontal, this);
     cutSlider_->setRange(0, 100);
     cutSlider_->setValue(int(cutFrac_ * 100));
+    for (QSlider* s : {explodeSlider_, cutSlider_}) s->setMinimumWidth(70);
     epsSpin_ = new QDoubleSpinBox(this);
     epsSpin_->setRange(1.0, 25.0);
     epsSpin_->setSingleStep(0.1);

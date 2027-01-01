@@ -40,6 +40,8 @@ for m in LEFT_OUT:
         text = re.sub(rf"^  delete {members[m]};\n", "", text, flags=re.M)
         text = re.sub(rf"^  {members[m]}\s*= new {m}::[^;]*;\n", "", text, flags=re.M)
 text, n = re.subn(r"  if \(web_server_[^{]*\{[^}]*\}\n", "", text)
+text, k = re.subn(r"sta_->setThreadCount\(threads_\)", "sta_->setThreadCount(1)", text)  # the page's threads are the router's (omp.cpp)
+assert k == 1
 write(copy / "src/OpenRoad.cc", text)
 write(copy / "src/Design.cc", (source / "src/Design.cc").read_text().replace('#include "wmk/Watermark.h"\n', ""))
 for f in ("Tech.cc", "Design.i", "options.i", "OpenRoad.i", "OpenRoad.tcl", "Metrics.tcl", "Exception.i"):
@@ -65,7 +67,7 @@ edit("odb/src/db/dbITerm.h", ("class _dbITerm : public", "class alignas(8) _dbIT
 edit("odb/src/db/dbBTerm.h", ("class _dbBTerm : public", "class alignas(8) _dbBTerm : public"))
 edit("odb/src/db/dbModITerm.h", ("class _dbModITerm : public", "class alignas(8) _dbModITerm : public"))
 edit("odb/src/db/dbCore.h", ("  uint32_t page_addr_;\n  uint32_t alloc_cnt_;\n", "  uint32_t page_addr_;\n  uint32_t alloc_cnt_;\n  uint32_t filler_;\n"))
-# Its test that OpenMP gives it two threads: here there is one (stand-ins/omp.h)
+# Its test that OpenMP gives it two threads: here there may be one (omp.cpp)
 edit("drt/src/TritonRoute.cpp", ("omp_get_num_threads() != 2", "false"))
 write(copy / "src/gpl/src/mbff.cpp", (here / "stand-ins/mbff.cpp").read_text())
 write(copy / "src/CMakeLists.txt", (here / "src.cmake").read_text())

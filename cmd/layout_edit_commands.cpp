@@ -2,6 +2,9 @@
 // rules; a layout generated from its schematic, and how much of it is wired.
 #include "cmd/devices.h"
 #include "cmd/registry.h"
+#include "layout/blocks.h"
+#include "layout/hand_soc.h"
+#include "layout/stack.h"
 #include "layout/connectivity.h"
 #include "layout/flatten.h"
 #include "layout/pcell.h"
@@ -144,6 +147,62 @@ std::string ensureMaster(oadb::Library& l, const layout::Generated& g, const std
 
 }  // namespace
 
+namespace {
+// A chip put together by hand, to and from what hand_soc gives and takes
+layout::ManualSocDesignState socOf(const QJsonObject& p) {
+    layout::ManualSocDesignState ds = layout::buildDefaultManualSocFloorplan();
+    if (p.isEmpty()) return ds;
+    const auto point = [](const QJsonValue& v) { const QJsonArray a = v.toArray(); if (a.size() != 2) throw std::invalid_argument("a point is [x, y], in um"); return QPointF(a[0].toDouble(), a[1].toDouble()); };
+    const auto gds = [&](const QString& name) { for (const auto& l : ds.layers) if (l.name == name) return l.gdsLayer; throw std::invalid_argument("no layer " + name.toStdString()); };
+    if (p.contains("die")) { const QPointF d = point(p["die"]); ds.dieWidthUm = d.x(), ds.dieHeightUm = d.y(); }
+    if (p.contains("margin_um")) ds.coreMarginUm = p["margin_um"].toDouble();
+    if (!(ds.coreMarginUm >= 0 && ds.dieWidthUm > 2 * ds.coreMarginUm && ds.dieHeightUm > 2 * ds.coreMarginUm)) throw std::invalid_argument("the die is larger than its margins");
+    if (p.contains("blocks")) {
+        ds.blocks.clear();
+        for (const auto& v : p["blocks"].toArray()) {
+            const QJsonObject o = v.toObject();
+            layout::ManualMacroBlock b;
+            b.name = o["name"].toString(), b.role = o["role"].toString(), b.domain = o["kind"].toString("Digital"), b.color = o["color"].toString("#0284c7");
+            const QPointF at = point(o["at"]), size = point(o["size"]);
+            b.xUm = at.x(), b.yUm = at.y(), b.wUm = size.x(), b.hUm = size.y(), b.rotDeg = o["turned"].toInt(), b.haloUm = o["halo_um"].toDouble(15), b.hasGuardRing = o["guard_ring"].toBool();
+            if (!oadb::validName(b.name.toStdString()) || !(b.wUm > 0 && b.hUm > 0) || b.rotDeg % 90) throw std::invalid_argument("a block has a name, a size above 0, and is turned by quarters");
+            ds.blocks.push_back(b);
+        }
+    }
+    if (p.contains("wires")) {
+        ds.wires.clear();
+        for (const auto& v : p["wires"].toArray()) {
+            const QJsonObject o = v.toObject();
+            layout::ManualWireRoute w;
+            w.net = o["net"].toString(), w.layerName = o["layer"].toString("M3"), w.gdsLayer = gds(w.layerName), w.widthUm = o["width_um"].toDouble(5), w.busBits = o["bits"].toInt(1), w.shielded = o["shielded"].toBool();
+            for (const auto& q : o["points"].toArray()) w.pointsUm.push_back(point(q));
+            for (const auto& q : o["vias"].toArray()) w.viaPointsUm.push_back(point(q));
+            if (w.net.isEmpty() || w.pointsUm.size() < 2 || !(w.widthUm > 0)) throw std::invalid_argument("a wire has a net, a width above 0 and two points at least");
+            ds.wires.push_back(w);
+        }
+    }
+    if (p.contains("pins")) {
+        ds.pins.clear();
+        for (const auto& v : p["pins"].toArray()) { const QJsonObject o = v.toObject(); ds.pins.push_back({o["name"].toString(), o["layer"].toString("M3"), gds(o["layer"].toString("M3")), point(o["at"])}); }
+    }
+    layout::recomputeManualSocMetricsAndDrc(ds);
+    return ds;
+}
+
+QJsonObject socJson(const layout::ManualSocDesignState& ds) {
+    const auto xy = [](const QPointF& p) { return QJsonArray{p.x(), p.y()}; };
+    const auto way = [&](const std::vector<QPointF>& ps) { QJsonArray out; for (const auto& p : ps) out.append(xy(p)); return out; };
+    QJsonArray blocks, wires, pins, links, wrong, layers;
+    for (const auto& b : ds.blocks) blocks.append(QJsonObject{{"name", b.name}, {"role", b.role}, {"kind", b.domain}, {"color", b.color}, {"at", QJsonArray{b.xUm, b.yUm}}, {"size", QJsonArray{b.wUm, b.hUm}}, {"turned", b.rotDeg}, {"halo_um", b.haloUm}, {"guard_ring", b.hasGuardRing}});
+    for (const auto& w : ds.wires) wires.append(QJsonObject{{"net", w.net}, {"layer", w.layerName}, {"width_um", w.widthUm}, {"bits", w.busBits}, {"shielded", w.shielded}, {"points", way(w.pointsUm)}, {"vias", way(w.viaPointsUm)}});
+    for (const auto& p : ds.pins) pins.append(QJsonObject{{"name", p.name}, {"layer", p.layerName}, {"at", xy(p.atUm)}});
+    for (const auto& e : ds.ratsnest) links.append(QJsonObject{{"net", e.net}, {"from", e.fromBlock}, {"to", e.toBlock}, {"points", QJsonArray{xy(e.p0Um), xy(e.p1Um)}}, {"joined", e.routed}});
+    for (const auto& d : ds.drcIssues) wrong.append(QJsonObject{{"rule", d.rule}, {"error", d.severity == "ERROR"}, {"of", d.target}, {"message", d.message}, {"box", QJsonArray{d.boxUm.left(), d.boxUm.top(), d.boxUm.right(), d.boxUm.bottom()}}});
+    for (const auto& l : ds.layers) layers.append(QJsonObject{{"name", l.name}, {"color", l.color}, {"runs", l.prefDir}});
+    return {{"die", QJsonArray{ds.dieWidthUm, ds.dieHeightUm}}, {"margin_um", ds.coreMarginUm}, {"blocks", blocks}, {"wires", wires}, {"pins", pins}, {"links", links}, {"wrong", wrong}, {"layers", layers}, {"links_mm", ds.totalHpwlMm}, {"filled_percent", ds.macroUtilPct}};
+}
+}  // namespace
+
 void addLayoutEditCommands(Registry& r) {
     const QJsonObject kTransistor{{"type", "string"}, {"x-choices", true}, {"description", "nmos or pmos, the process's first of each, or a transistor by its name in the process's kit (layout_devices)"}};
     r.add({"layout_tech_set", "Attaches a process to a library: its layers, metals, vias and generators become available to its layouts.",
@@ -152,7 +211,7 @@ void addLayoutEditCommands(Registry& r) {
                layout::attachTech(libOf(c, a), str(a, "tech"));
                return a["tech"].toVariant().toJsonValue();
            }});
-    r.add({"layout_tech_get", "A library's process with its metals, vias and layers; without a library, the processes known.",
+    r.add({"layout_tech_get", "A library's process with its metals, vias, layers and stack (each layer that has a thickness: from z0_um to z1_um above the silicon); without a library, the processes known.",
            object({}, {{"library", kLib}}),
            [](Context& c, const QJsonObject& a) {
                if (!a.contains("library")) {
@@ -166,8 +225,77 @@ void addLayoutEditCommands(Registry& r) {
                for (const auto& m : t.metals) metals.append(QJsonObject{{"name", q(m.name)}, {"minWidth", (double)m.minWidth}, {"minSpace", (double)m.minSpace}});
                for (const auto& v : t.vias) vias.append(QJsonObject{{"name", q(v.name)}, {"lower", q(t.metals[v.lower].name)}, {"upper", q(t.metals[v.upper].name)}, {"cut", (double)v.cut}});
                QJsonObject out{{"name", q(t.name)}, {"grid", (double)t.grid}, {"layers", layers}, {"metals", metals}, {"vias", vias}};
+               QJsonArray stack;
+               static const char* const kinds[] = {"silicon", "gate", "cut", "metal", "plate"};
+               for (const auto& [key, l] : layout::stackOf(t)) stack.append(QJsonObject{{"name", q(l.name)}, {"layer", key.first}, {"datatype", key.second}, {"z0_um", l.z0}, {"z1_um", l.z1}, {"kind", kinds[l.kind]}});
+               out["stack"] = stack;
                if (t.cellBoundary) out["cell_boundary"] = QJsonArray{t.cellBoundary->first, t.cellBoundary->second};
                if (t.padRing) out["pad_ring_example"] = t.padRing->example;  // layout_pad_ring's sides, to start from
+               return QJsonValue(out);
+           },
+           true});
+    r.add({"wire_field", "The wires a cut meets and the electric field about them, with one of them at 1 V and all else at 0 V: solved in two dimensions, for twelve conductors at most (more says how many others the cut meets). Of a layout "
+                         "(library, cell), or of an example (preset: 0 crossing wires, 1 a spiral inductor, 2 a capacitor of fingers, 3 a pair of wires over a shield). In um, fF per um of length, and V per um; "
+                         "cap[i][i] is a conductor's capacitance to the silicon, cap[i][j] the one between two.",
+           object({}, {{"preset", param("integer", "an example, 0 to 3; 0 where no layout is given")}, {"library", param("string", "of the layout")}, {"cell", param("string", "of the layout")}, {"view", param("string", "layout where not given")},
+                       {"cut", param("number", "where to cut, from one side of it (0) to the other (1); the middle where not given")}, {"along_x", param("boolean", "the cut runs along x (default true), or along y")},
+                       {"permittivity", param("number", "of what is between the wires; the process's, or 3.9")}, {"conductor", param("integer", "which is at 1 V, of those the cut meets; the first where not given")}}),
+           [](Context& c, const QJsonObject& a) {
+               double er = 3.9;
+               std::vector<layout::Box3D> blocks;
+               if (a.contains("library")) {
+                   const std::string lib = str(a, "library"), cell = str(a, "cell"), view = a["view"].toString("layout").toStdString();
+                   const layout::Tech& t = techFor(c.workspace, lib, cell, view);
+                   if (t.permittivity > 0) er = t.permittivity;
+                   blocks = layout::extrudeCellView3D(c.workspace, lib, cell, view, &t);
+                   if (blocks.empty()) throw std::runtime_error("nothing in " + cell + " has a height to raise it by");
+               } else {
+                   const int preset = a["preset"].toInt(0);
+                   if (preset < 0 || preset > 3) throw std::invalid_argument("the examples are 0 to 3");
+                   blocks = layout::buildPreset3DLayout(preset);
+               }
+               er = a["permittivity"].toDouble(er);
+               if (!(er >= 1)) throw std::invalid_argument("a permittivity is at least 1");
+               const bool alongX = a["along_x"].toBool(true);
+               const int wanted = std::max(0, a["conductor"].toInt(0));
+               auto cut = layout::sliceAndSolveCrossSection(blocks, a["cut"].toDouble(0.5), alongX, er, 0);
+               if (wanted > 0 && wanted < (int)cut.bars.size()) cut = layout::sliceAndSolveCrossSection(blocks, a["cut"].toDouble(0.5), alongX, er, wanted);
+               QJsonArray shapes, bars, cap, field;
+               for (const auto& b : blocks) shapes.append(QJsonObject{{"name", b.label}, {"layer", b.layerName}, {"via", b.isVia}, {"color", b.color}, {"box", QJsonArray{b.x0, b.y0, b.x1, b.y1}}, {"z", QJsonArray{b.z0, b.z1}}});
+               for (size_t i = 0; i < cut.bars.size(); ++i)
+                   bars.append(QJsonObject{{"name", cut.barLabels[i]}, {"color", cut.barColors[i]}, {"ohms_per_um", cut.barSheetOhm[i] / (cut.bars[i].right - cut.bars[i].left)}, {"from", QJsonArray{cut.bars[i].left, cut.bars[i].bottom}}, {"to", QJsonArray{cut.bars[i].right, cut.bars[i].top}}});
+               for (const auto& row : cut.field.capFfPerUm) {
+                   QJsonArray o;
+                   for (const double v : row) o.append(v);
+                   cap.append(o);
+               }
+               for (const double v : cut.field.eMag) field.append(v);
+               return QJsonValue(QJsonObject{{"blocks", shapes}, {"at_um", cut.cutCoordUm}, {"along_x", alongX}, {"permittivity", er}, {"conductors", bars}, {"more", cut.more}, {"at_1v", cut.field.excitedBar}, {"cap", cap}, {"why", cut.error},
+                                             {"field", QJsonObject{{"nx", cut.field.nx}, {"nz", cut.field.nz}, {"x", QJsonArray{cut.field.xMin, cut.field.xMax}}, {"z", QJsonArray{cut.field.zMin, cut.field.zMax}}, {"most", cut.field.maxEMag}, {"v_per_um", field}}}});
+           },
+           true});
+    const QJsonObject kPlan = param("object", "{die: [w, h], margin_um, blocks: [{name, role, kind: Digital, SRAM or Analog, at: [x, y] (its lower left), size: [w, h], turned: 0 to 270, halo_um, guard_ring, color}], wires: [{net, layer, width_um, bits, shielded, points}], pins: [{name, layer, at}]}, in um; "
+                                                "what is not given is as in the plan to start from");
+    r.add({"hand_soc", "A chip put together by hand: the plan given, or one to start from, with which blocks are to be joined and are (links), what lies wrong (wrong: over the edge, over another, too near, an analog block with no guard ring, wires "
+                       "that touch), how long the links are together and how much of the die is filled.", object({}, {{"plan", kPlan}}),
+           [](Context&, const QJsonObject& a) { return QJsonValue(socJson(socOf(a["plan"].toObject()))); }, true});
+    r.add({"hand_soc_write", "Writes a chip put together by hand (plan, as hand_soc has it) as a library: a cell with a schematic and a layout for each block, and top's layout with the blocks, wires, guard rings, power ring and pins in place. "
+                             "Top's layout is replaced; a block's cell that has shapes keeps them.",
+           object({{"library", param("string", "made where there is none")}}, {{"top", param("string", "soc_top where not given")}, {"plan", kPlan}}),
+           [](Context& c, const QJsonObject& a) {
+               const std::string lib = str(a, "library"), top = a["top"].toString("soc_top").toStdString();
+               if (!oadb::validName(lib) || !oadb::validName(top)) throw std::invalid_argument("a library and a cell are named with letters, digits and _");
+               const auto ds = socOf(a["plan"].toObject());
+               int shapes = 0;
+               if (!layout::commitManualSocToWorkspace(c.workspace, lib, top, ds, &shapes)) throw std::runtime_error("the chip could not be written");
+               return QJsonValue(QJsonObject{{"library", q(lib)}, {"top", q(top)}, {"blocks", (int)ds.blocks.size()}, {"shapes", shapes}});
+           }});
+    r.add({"chip_package", "How chips are put together, as blocks to draw, in no particular unit: kind 0 a die on its package, 1 memory beside logic on a slab of silicon, 2 a stack of memory, 3 two dies face to face.", object({{"kind", param("integer", "0 to 3")}}),
+           [](Context&, const QJsonObject& a) {
+               const int kind = a["kind"].toInt(-1);
+               if (kind < 0 || kind > 3) throw std::invalid_argument("the kinds are 0 to 3");
+               QJsonArray out;
+               for (const auto& b : layout::packageBlocks(kind)) out.append(QJsonObject{{"name", b.label}, {"level", b.metalIndex}, {"joins", b.isVia}, {"color", b.color}, {"box", QJsonArray{b.x0, b.y0, b.x1, b.y1}}, {"z", QJsonArray{b.z0, b.z1}}});
                return QJsonValue(out);
            },
            true});

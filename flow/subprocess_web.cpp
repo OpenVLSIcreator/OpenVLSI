@@ -4,17 +4,15 @@
 
 #include "acutesim_engine/engine_api/engine_callbacks.h"
 
-#include <cstdio>
+#include <atomic>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <mutex>
+#include <streambuf>
 
 #include <emscripten/em_asm.h>
-#include <fcntl.h>
-#include <unistd.h>
 
 int treespice_main(int argc, char** argv);  // acutesim_engine/cli/engine_cli_main.cpp's main, renamed by web/core
 
@@ -30,29 +28,35 @@ void Subprocess::setCancelFlag(const std::atomic<bool>* cancel) { cancel_ = canc
 SubprocessResult Subprocess::run() { return runWithStreaming(nullptr, nullptr); }
 
 namespace {
-// What goes to a descriptor while this stands goes to a file of its own; text() ends it
-class Caught {
+// What a thread writes to std::cerr while it runs a simulation is that simulation's
+thread_local std::string* heard = nullptr;
+class PerThread : public std::streambuf {
 public:
-    Caught(int fd, std::string file) : fd_(fd), file_(std::move(file)), was_(dup(fd)) {
-        const int to = open(file_.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
-        dup2(to, fd_);
-        close(to);
-    }
-    std::string text() {
-        dup2(was_, fd_);
-        close(was_);
-        std::ifstream in(file_, std::ios::binary);
-        const std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        std::error_code ignored;
-        fs::remove(file_, ignored);
-        return all;
-    }
+    PerThread() : was_(std::cerr.rdbuf(this)) {}
 
 private:
-    int fd_;
-    std::string file_;
-    int was_;
+    int overflow(int c) override {
+        if (c == traits_type::eof()) return 0;
+        const char one = char(c);
+        return xsputn(&one, 1) == 1 ? c : traits_type::eof();
+    }
+    std::streamsize xsputn(const char* s, std::streamsize n) override {
+        if (!heard) return was_->sputn(s, n);
+        heard->append(s, size_t(n));
+        return n;
+    }
+    int sync() override { return heard ? 0 : was_->pubsync(); }
+    std::streambuf* was_;
 };
+
+std::string taken(const std::string& file) {  // what it holds, and it is gone
+    std::ifstream in(file, std::ios::binary);
+    std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    std::error_code none;
+    std::filesystem::remove(file, none);
+    return all;
+}
 
 // A tool of the worker's: its exit code, with what it said in the file `said`; -1 where it has none of that name. On the module's own thread, as its files are
 int lent(const std::string& tool, const std::vector<std::string>& args, const std::string& dir, const std::string& said) {
@@ -67,23 +71,20 @@ int lent(const std::string& tool, const std::vector<std::string>& args, const st
     }, tool.c_str(), words.c_str(), dir.c_str(), said.c_str());
 }
 
-void flushAll() {
-    std::cout.flush(), std::cerr.flush(), std::clog.flush();
-    std::fflush(nullptr);
-}
 }  // namespace
 
 SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCallback stderrCb) {
     SubprocessResult r;
     const std::string tool = fs::path(command_).filename().string();
+    static std::atomic<int> calls{0};
+    const std::string said = "/tmp/.tool." + std::to_string(++calls);  // (its own: several threads may each have one run)
     if (tool != "treespice") {
-        const std::string said = "/tmp/.tool.out";
         std::error_code none;
         fs::create_directories("/tmp", none);
         if (const int code = lent(tool, args_, workDir_, said); code >= 0) {
-            std::ifstream in(said, std::ios::binary);
             r.exit_code = code;
-            r.stdout_output.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            r.cancelled = code != 0 && ((cancel_ && *cancel_) || stopAll());  // the page's Stop
+            r.stdout_output = taken(said);
             if (stdoutCb && !r.stdout_output.empty()) stdoutCb(r.stdout_output);
             return r;
         }
@@ -92,35 +93,28 @@ SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCal
         if (stderrCb) stderrCb(r.stderr_output);
         return r;
     }
-    // ponytail: one simulation at a time, as the working directory and the output are the whole module's; a module of its own per simulation lifts both
-    static std::mutex one;
-    const std::lock_guard<std::mutex> hold(one);
+    // Several may run at once, one a thread: all paths in a netlist start from its own folder, so the module's working directory is nobody's
     const auto stopped = [&] { return (cancel_ && *cancel_) || stopAll(); };  // stopAll: the page's Stop (web/core/bridge.cpp)
     if (stopped()) {
         r.cancelled = true;
         return r;
     }
-    std::error_code ec;
-    const fs::path was = fs::current_path(ec);
-    if (!workDir_.empty()) fs::current_path(workDir_, ec);
-    std::vector<std::string> words{command_};
+    std::vector<std::string> words{command_, "-o", said};
     words.insert(words.end(), args_.begin(), args_.end());
     std::vector<char*> argv;
     for (auto& w : words) argv.push_back(w.data());
     argv.push_back(nullptr);
-    fs::create_directories("/tmp", ec);
-    flushAll();
-    Caught out(1, "/tmp/.treespice.out"), err(2, "/tmp/.treespice.err");
-    std::string threw;
+    std::error_code none;
+    fs::create_directories("/tmp", none);
+    static PerThread errors;
+    heard = &r.stderr_output;
     try {
         r.exit_code = treespice_main((int)words.size(), argv.data());
     } catch (const std::exception& e) {
-        r.exit_code = 1, threw = std::string(e.what()) + "\n";
+        r.exit_code = 1, r.stderr_output += std::string(e.what()) + "\n";
     }
-    flushAll();
-    r.stderr_output = err.text() + threw;
-    r.stdout_output = out.text();
-    fs::current_path(was, ec);
+    heard = nullptr;
+    r.stdout_output = taken(said);
     if (stopped()) r.cancelled = true;
     if (stdoutCb && !r.stdout_output.empty()) stdoutCb(r.stdout_output);
     if (stderrCb && !r.stderr_output.empty()) stderrCb(r.stderr_output);

@@ -26,7 +26,7 @@ struct Run {
     std::vector<Plot> plots;
 };
 
-// Writes dir/input.cir (dir must exist) and runs `simulator -b --cpu -r out.raw input.cir` there. A simulator that
+// Writes dir/input.cir (dir must exist) and runs `simulator -b --cpu -r out.raw input.cir` there (without --cpu for a deck with .options fast). A simulator that
 // fails, times out, is cancelled (a set `cancel` kills it) or writes no results is an error whose text ends with the
 // log's last lines.
 // threads above 0 fixes how many it uses; 0 leaves it to the machine.

@@ -24,7 +24,7 @@ namespace {
 std::vector<std::string> words(const std::string& line) {
     std::istringstream in(line);
     std::vector<std::string> out;
-    for (std::string w; in >> w;) out.push_back(w);
+    for (std::string w; in >> w;) if (w != "/") out.push_back(w);  // (CDL may set an instance's cell off with a slash)
     return out;
 }
 
@@ -284,7 +284,7 @@ ChipDeck buildChipDeck(const ChipDeckConfig& cfg, const flow::Vcd& recording, co
             if (inTop) ++placed[w.back()];
         } else if (head[0] == '.') {
             continue;
-        } else if (head[0] == 'r' && w.size() == 4 && w[3] == "0") {
+        } else if (head[0] == 'r' && ((w.size() == 4 && w[3] == "0") || (w.size() >= 4 && lower(w[3]) == "lvsres"))) {  // (lvsres: a marker that keeps two labels of one wire apart for LVS)
             out << w[0] << " " << spiceNode(w[1]) << " " << spiceNode(w[2]) << " 0\n";  // a wire by two names
         } else if (head[0] == 'd') {
             others.insert(raw);  // an antenna diode: reverse biased, leaves only its small capacitance

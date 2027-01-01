@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QFile>
+#include <QJsonDocument>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -14,18 +15,50 @@ static void check(bool ok, const char* msg) {
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
 
-    // 1. Virtual FPGA Board MMIO switches -> LEDs, 7-seg, OLED & UART trace
+    // 1. Designs run gate by gate
     app::FpgaWorkbenchWidget w;
     w.resetBoard();
+    w.setDemoProgram(0);
+    const auto st = w.stateJson();
+    check(st["cycle"].toInt() == 0 && st["switches"].toInt() == 0, "A new example begins at no edge, its switches off");
     w.setSwitches(0x03);
     w.setButtons(0x01);
-    w.setDemoProgram(0);
     w.stepCycles(4);
-    const auto st = w.stateJson();
-    // LEDs = ((3 << 1) ^ 1) & 0xF = 7
-    check(st["cycle"].toInt() == 4 && st["leds"].toInt() == 7 && st["pipelineRows"].toInt() == 8,
-          "Virtual FPGA board updates LEDs=(SW<<1)^BTN, cycles, and 5-stage RV32I trace");
-    check(!w.boardState().uartLog.isEmpty(), "Glass-Box UART X-Ray trace emits structured cycle logs");
+    const auto counted = w.stateJson();
+    check(counted["cycle"].toInt() == 4 && counted["leds"].toInt() == (3 ^ 1) && counted["sevenSegHex"].toInt() == 12 && counted["pipelineRows"].toInt() == 8, "The counter's gates add its switches at each edge, and make its lights of switches and buttons");
+    w.resetBoard();
+    check(w.stateJson()["sevenSegHex"].toInt() == 0 && w.stateJson()["switches"].toInt() == 3, "Reset begins again, and the switches stay");
+
+    // A write over a bus: it waits while the other side is not ready, and takes two edges and four words otherwise
+    w.setDemoProgram(1);
+    w.setSwitches(0), w.setButtons(1), w.stepCycles(20);
+    const auto waits = w.board().past.back();
+    w.setSwitches(1), w.stepCycles(6);
+    check(w.stateJson()["sevenSegHex"].toInt() == 0x0001 && waits[2] == 1, "The write waits for the other side, then is done after an address, four words and an answer");
+
+    // A triangle: as many pixels as its three edges say
+    w.setDemoProgram(2);
+    w.setSwitches(0), w.stepCycles(2048);
+    int lit = 0, same = 0;
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const bool in = (x - 6) * 6 - (y - 4) * 30 <= 0 && (x - 36) * 18 + (y - 10) * 20 <= 0 && (y - 28) * 10 - (x - 16) * 24 <= 0;
+            lit += in;
+            same += in == (w.board().screen[(size_t)(y * 64 + x)] != 0);
+        }
+    check(lit == w.stateJson()["sevenSegHex"].toInt() && same >= 2047, "The triangle's gates draw it pixel by pixel");  // (the last edge's pixel belongs to the next picture)
+
+    // One of one's own: a gate this does not know is said, and nothing breaks; a flip-flop of a falling clock, and a memory, are run
+    w.runDesign("odd", QJsonDocument::fromJson(R"({"ports":{"a":{"direction":"input","bits":[2]},"y":{"direction":"output","bits":[3]}},"cells":{"u":{"type":"sky130_fd_sc_hd__inv_1","connections":{"A":[2],"Y":[3]}}},"netnames":{}})").object());
+    check(w.stateJson()["why"].toString().contains("sky130_fd_sc_hd__inv_1"), "A cell it does not know is named");
+    w.runDesign("ring", QJsonDocument::fromJson(R"({"ports":{},"cells":{"u":{"type":"$_NOT_","connections":{"A":[2],"Y":[2]}}},"netnames":{}})").object());
+    check(w.stateJson()["why"].toString().contains("circle"), "Gates that feed each other are told");
+    w.runDesign("halves", QJsonDocument::fromJson(R"({"ports":{"clk":{"direction":"input","bits":[2]},"q":{"direction":"output","bits":[4,7]}},"cells":{
+        "n":{"type":"$_NOT_","connections":{"A":[4],"Y":[3]}},"f":{"type":"$_DFF_P_","connections":{"C":[2],"D":[3],"Q":[4]}},
+        "m":{"type":"$_NOT_","connections":{"A":[7],"Y":[6]}},"g":{"type":"$_DFF_P_","connections":{"C":[4],"D":[6],"Q":[7]}}},"netnames":{}})").object());
+    QStringList seen;
+    for (int k = 0; k < 5; ++k) { seen << w.stateJson()["ports"].toObject()["q"].toString(); w.stepCycles(1); }
+    check(seen.join("") == "03210", "A flip-flop that clocks another: a ripple counter counts");
 
     // 2. Real FPGA export for both Arty S7-25 (Vivado) and ECP5 ULX3S (Yosys/nextpnr)
     QTemporaryDir td;

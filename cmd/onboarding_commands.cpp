@@ -1,3 +1,5 @@
+#include "layout/field.h"
+#include "layout/tech.h"
 #include "cmd/onboarding_commands.h"
 
 #include "kit/kit.h"
@@ -9,6 +11,9 @@
 #include <QJsonObject>
 #include <QTextStream>
 
+#include <map>
+#include <vector>
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 
@@ -18,14 +23,61 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// The op-amp example's wires, nm: drawn from here, and what they hold worked out from here
+struct AmpWire { QString net, layer; int x0, y0, x1, y1; };
+const std::vector<AmpWire>& ampWires() {
+    static const std::vector<AmpWire> wires = {
+        {"gnd!", "met1", 1000, 800, 25000, 1800},
+        {"vin", "met1", 1200, 7000, 5400, 7600},
+        {"n1", "met1", 6200, 7200, 13800, 7800},
+        {"n1", "met2", 11000, 6800, 12200, 11800},
+        {"nmid", "met2", 12800, 11000, 16200, 11800},
+        {"nmid", "met3", 13400, 10400, 17400, 12400},
+        {"vout", "met1", 18000, 7000, 24600, 7800},
+        {"vout", "met2", 21000, 4200, 22200, 11800},
+        {"vout", "met3", 17800, 8600, 24800, 9600},
+    };
+    return wires;
+}
+struct WireLoads { std::map<QString, std::map<QString, double>> toGround; std::map<std::pair<QString, QString>, double> between; };  // fF
+// ponytail: each wire by its cross-section alone over the silicon, and by pairs where two of a metal run side by side; what crosses above or
+// below it, and its ends, are left out. verify_extract takes a layout of real devices
+WireLoads ampLoads() {
+    const layout::Tech* tech = layout::findTech("sky130");
+    if (!tech) throw std::runtime_error("the sky130 kit is not there");
+    const double oxide = tech->permittivity > 0 ? tech->permittivity : 3.9;  // silicon dioxide's, where the kit does not say
+    const auto metal = [&](const QString& name) -> const layout::TechMetal& {
+        for (const auto& m : tech->metals) if (m.name == name.toStdString() && m.height > 0 && m.thickness > 0) return m;
+        throw std::runtime_error("the sky130 kit does not say where " + name.toStdString() + " is");
+    };
+    WireLoads out;
+    const auto& wires = ampWires();
+    for (size_t k = 0; k < wires.size(); ++k) {
+        const AmpWire& w = wires[k];
+        if (w.net == "gnd!") continue;
+        const auto& m = metal(w.layer);
+        const double x = (w.x1 - w.x0) / 1e3, y = (w.y1 - w.y0) / 1e3, wide = std::min(x, y);
+        out.toGround[w.net][w.layer] += layout::capacitance({{0, wide, m.height, m.height + m.thickness}}, oxide)[0][0] * std::max(x, y);
+        for (size_t l = k + 1; l < wires.size(); ++l) {
+            const AmpWire& o = wires[l];
+            if (o.layer != w.layer || o.net == w.net || o.net == "gnd!") continue;
+            const double along = (std::min(w.y1, o.y1) - std::max(w.y0, o.y0)) / 1e3, apart = (std::max(w.x0, o.x0) - std::min(w.x1, o.x1)) / 1e3;
+            if (along <= 0 || apart <= 0) continue;
+            const double right = x + apart + (o.x1 - o.x0) / 1e3;
+            out.between[{w.net, o.net}] += layout::capacitance({{0, x, m.height, m.height + m.thickness}, {x + apart, right, m.height, m.height + m.thickness}}, oxide)[0][1] * along;
+        }
+    }
+    return out;
+}
+
 QJsonArray starterDescriptors() {
     QJsonArray out;
     out.append(QJsonObject{
         {"id", "analog_pex_crossprobe"},
-        {"title", "Closed-Loop Miller Op-Amp (Pre vs Post-PEX & 3-Way Cross-Probe)"},
+        {"title", "An op-amp, before and after layout"},
         {"badge", "Works Offline"},
         {"category", "analog"},
-        {"summary", "Creates a 2-stage Miller op-amp schematic, matched Sky130 metal layout, extracted PEX view, and live Pre vs Post-PEX TreeSPICE Bode comparison, opened side-by-side with live 3-way cross-probing."},
+        {"summary", "Two stages with Miller compensation: its schematic, its wires in SkyWater's metals, what those add, and its gain with and without them."},
         {"library", "starter_pex"},
         {"cell", "miller_amp"},
         {"open_view", "starter_pex/miller_amp/schematic"},
@@ -33,10 +85,10 @@ QJsonArray starterDescriptors() {
     });
     out.append(QJsonObject{
         {"id", "analog_rc_bench"},
-        {"title", "Analog RC Low-Pass Filter + TreeSPICE Bench"},
+        {"title", "An RC filter, simulated"},
         {"badge", "Works Offline"},
         {"category", "analog"},
-        {"summary", "Creates a 15.9 MHz RC filter schematic (1 kOhm, 10 pF) with pulse/AC source, checks ERC, configures an ADE maestro view, and runs live TreeSPICE .ac + .tran simulation."},
+        {"summary", "A resistor and a capacitor, with a simulation set up: its curve, and its bandwidth against limits."},
         {"library", "starter_analog"},
         {"cell", "rc_filter"},
         {"open_view", "starter_analog/rc_filter/schematic"},
@@ -44,10 +96,10 @@ QJsonArray starterDescriptors() {
     });
     out.append(QJsonObject{
         {"id", "layout_3d_starter"},
-        {"title", "SkyWater 130nm Metal Stackup & 3D EM Starter"},
+        {"title", "SkyWater's metals, in 3D"},
         {"badge", "Works Offline"},
         {"category", "layout"},
-        {"summary", "Draws a multi-layer SkyWater 130nm (li1 through met4 + vias + diff/poly) differential pair interconnect ready for 2D layout inspection, 2.5D/3D stackup extrusion, and 2D MoM E-field solving."},
+        {"summary", "A small layout with a shape on every layer from the diffusion to the fourth metal, to look at flat and as it is built."},
         {"library", "starter_layout"},
         {"cell", "diff_stackup"},
         {"open_view", "starter_layout/diff_stackup/layout"},
@@ -55,10 +107,10 @@ QJsonArray starterDescriptors() {
     });
     out.append(QJsonObject{
         {"id", "tinytapeout_sky130_dsp"},
-        {"title", "Tiny Tapeout SkyWater 130nm DSP Starter"},
+        {"title", "A Tiny Tapeout design"},
         {"badge", "RTL + Shuttle"},
         {"category", "digital"},
-        {"summary", "Stages a Tiny Tapeout 1x1 (161 x 111.52 um, zero met5) 4-tap folded FIR filter + sigma-delta PDM DAC Verilog design, testbench, and Sky130 project metadata ready for lint, sim, formal proof, and PnR."},
+        {"summary", "A filter and a one-bit converter in Verilog with their test, sized for one tile of a shared SkyWater chip."},
         {"library", ""},
         {"cell", "tt_um_openvlsi_mac_dsp"},
         {"open_view", ""},
@@ -114,20 +166,21 @@ QJsonObject buildAnalogPexCrossprobe(Registry& r, Context& c, bool runSim) {
     // 1. Two-stage Miller compensated op-amp schematic (ERC-clean, zero external PDK needed)
     if (!hasView(c, lib.toStdString(), cell.toStdString(), "schematic")) {
         mustCall(r, c, "view_create", {{"library", lib}, {"cell", cell}, {"view", "schematic"}, {"type", "schematic"}});
+        const auto apart = [](int x) { return x + (x < 200 ? 0 : x < 500 ? 200 : x < 650 ? 300 : x < 1250 ? 450 : x < 1450 ? 550 : 650); };  // room for each part's values beside it
         auto place = [&](const QString& name, const QString& master, int x, int y, const QString& orient, const QJsonObject& params) {
             mustCall(r, c, "instance_add", {
                 {"library", lib}, {"cell", cell}, {"view", "schematic"},
                 {"name", name}, {"master_library", "analogLib"}, {"master_cell", master}, {"master_view", "symbol"},
-                {"x", x}, {"y", y}, {"orient", orient}, {"params", params}
+                {"x", apart(x)}, {"y", y}, {"orient", orient}, {"params", params}
             });
         };
         auto wire = [&](std::initializer_list<std::pair<int, int>> pts) {
             QJsonArray arr;
-            for (const auto& [x, y] : pts) arr.append(pt(x, y));
+            for (const auto& [x, y] : pts) arr.append(pt(apart(x), y));
             mustCall(r, c, "wire_add", {{"library", lib}, {"cell", cell}, {"view", "schematic"}, {"points", arr}});
         };
         auto label = [&](const QString& name, int x, int y) {
-            mustCall(r, c, "label_add", {{"library", lib}, {"cell", cell}, {"view", "schematic"}, {"name", name}, {"x", x}, {"y", y}});
+            mustCall(r, c, "label_add", {{"library", lib}, {"cell", cell}, {"view", "schematic"}, {"name", name}, {"x", apart(x)}, {"y", y}});
         };
 
         place("VIN", "vdc", 0, 0, "R0", {{"vdc", "0"}, {"acm", "1"}});
@@ -162,7 +215,7 @@ QJsonObject buildAnalogPexCrossprobe(Registry& r, Context& c, bool runSim) {
 
         label("vin", 100, 100);
         label("n1", 400, 100);
-        label("nmid", 950, 200);
+        label("nmid", 905, 200);
         label("vout", 1350, 100);
         label("gnd!", 700, -200);
     }
@@ -192,65 +245,55 @@ QJsonObject buildAnalogPexCrossprobe(Registry& r, Context& c, bool runSim) {
         addRect("diff", 14500, 9800, 23500, 13400);
         addRect("diff", 14500, 2600, 23500, 6200);
         for (int x : {4500, 8500, 16800, 20800}) addRect("poly", x, 2000, x + 700, 14000);
-        // Ground rail (met1)
-        addRect("met1", 1000, 800, 25000, 1800);
+        for (const auto& w : ampWires()) addRect(w.layer, w.x0, w.y0, w.x1, w.y1);
+        addRect("via", 11275, 7425, 11425, 7575);
+        addRect("via2", 14500, 11300, 14700, 11500);
+        addRect("via", 21475, 7325, 21625, 7475);
+        addRect("via2", 21500, 8900, 21700, 9100);
         addText("met1", 13000, 1300, "gnd!");
-        // Input net vin (met1 + met2)
-        addRect("met1", 1200, 7000, 5400, 7600);
         addText("met1", 2200, 7300, "vin");
-        // Stage-1 high-Z net n1 (met1 + via + met2 trunk)
-        addRect("met1", 6200, 7200, 13800, 7800);
-        addRect("via", 11200, 7350, 11500, 7650);
-        addRect("met2", 11000, 6800, 12200, 11800);
         addText("met1", 9200, 7500, "n1");
-        // Miller compensation mid-node nmid (met2 + via2 + met3 plate)
-        addRect("met2", 12800, 11000, 16200, 11800);
-        addRect("via2", 14400, 11200, 14800, 11600);
-        addRect("met3", 13400, 10400, 17400, 12400);
         addText("met2", 14500, 11400, "nmid");
-        // Output net vout (met1 + via + met2 + via2 + wide met3 output bus)
-        addRect("met1", 18000, 7000, 24600, 7800);
-        addRect("via", 21400, 7250, 21700, 7550);
-        addRect("met2", 21000, 4200, 22200, 11800);
-        addRect("via2", 21400, 8800, 21800, 9200);
-        addRect("met3", 17800, 8600, 24800, 9600);
         addText("met3", 23200, 9100, "vout");
     }
 
     // 3. Extracted Post-PEX view with per-net parasitic capacitance breakdown & netlist (clickable for 3-way cross-probe!)
     if (!hasView(c, lib.toStdString(), cell.toStdString(), "extracted")) {
         mustCall(r, c, "view_create", {{"library", lib}, {"cell", cell}, {"view", "extracted"}, {"type", "extracted"}});
-        const QJsonObject extraction{
-            {"devices", 9},
-            {"resistors", 2},
-            {"total_ff", 1462.5},
-            {"coupling_ff", 68.4},
-            {"metals", QJsonArray{"met1", "met2", "met3"}},
-            {"nets", QJsonArray{
-                QJsonObject{{"name", "vout"}, {"c_ff", 1250.0}, {"layers", QJsonObject{{"met1", QJsonObject{{"c_ff", 180.0}}}, {"met2", QJsonObject{{"c_ff", 420.0}}}, {"met3", QJsonObject{{"c_ff", 650.0}}}}}},
-                QJsonObject{{"name", "n1"}, {"c_ff", 145.0}, {"layers", QJsonObject{{"met1", QJsonObject{{"c_ff", 85.0}}}, {"met2", QJsonObject{{"c_ff", 60.0}}}}}},
-                QJsonObject{{"name", "nmid"}, {"c_ff", 48.5}, {"layers", QJsonObject{{"met2", QJsonObject{{"c_ff", 18.5}}}, {"met3", QJsonObject{{"c_ff", 30.0}}}}}},
-                QJsonObject{{"name", "vin"}, {"c_ff", 19.0}, {"layers", QJsonObject{{"met1", QJsonObject{{"c_ff", 19.0}}}}}}
-            }}
-        };
+        const WireLoads loads = ampLoads();
+        QString added;
+        QJsonArray nets, metals;
+        for (const auto& [net, layers] : loads.toGround) {
+            double all = 0;
+            QJsonObject byLayer;
+            for (const auto& [layer, fF] : layers) {
+                all += fF;
+                byLayer[layer] = QJsonObject{{"c_ff", fF}};
+                if (!metals.contains(layer)) metals.append(layer);
+            }
+            nets.append(QJsonObject{{"name", net}, {"c_ff", all}, {"layers", byLayer}});
+            added += QString("CW_%1 %1 0 %2f\n").arg(net).arg(all, 0, 'g', 6);
+        }
+        double between = 0;
+        for (const auto& [pair, fF] : loads.between) {
+            between += fF;
+            added += QString("CC_%1_%2 %1 %2 %3f\n").arg(pair.first, pair.second).arg(fF, 0, 'g', 6);
+        }
+        double total = between;
+        for (const auto& n : nets) total += n.toObject()["c_ff"].toDouble();
+        const QJsonObject extraction{{"devices", 9}, {"resistors", 0}, {"total_ff", total}, {"coupling_ff", between}, {"metals", metals}, {"nets", nets}};
         const QString pexNetlist =
-            "* starter_pex/miller_amp/extracted (Post-PEX with RC + coupling parasitics)\n"
+            "* starter_pex/miller_amp/extracted: the schematic's parts, and what its wires hold\n"
             "VIN vin 0 dc 0 ac 1 pulse(0 0.1m 5n 1n 1n 100n 200n)\n"
             "G1 n1 0 vin 0 200u\n"
             "RO1 n1 0 250k\n"
             "C1 n1 0 100f\n"
             "RZ n1 nmid 500\n"
             "CC nmid vout 1.5p\n"
-            "G2 vout_int 0 n1 0 2m\n"
-            "RO2 vout_int 0 50k\n"
-            "RPEX_OUT vout_int vout 180\n"
+            "G2 vout 0 n1 0 2m\n"
+            "RO2 vout 0 50k\n"
             "CLOAD vout 0 2p\n"
-            "* Extracted wiring and coupling parasitics\n"
-            "CPEX_VIN vin 0 19f\n"
-            "CPEX_N1 n1 0 145f\n"
-            "CPEX_NMID nmid 0 48.5f\n"
-            "CPEX_VOUT vout 0 1.25p\n"
-            "CCPL_N1_VOUT n1 vout 68.4f\n";
+            "* the wires, each solved by its cross-section over the silicon, in silicon dioxide\n" + added;
         mustCall(r, c, "prop_set", {{"library", lib}, {"cell", cell}, {"view", "extracted"}, {"key", "extraction"}, {"value", extraction}});
         mustCall(r, c, "prop_set", {{"library", lib}, {"cell", cell}, {"view", "extracted"}, {"key", "netlist"}, {"value", pexNetlist}});
     }
@@ -288,7 +331,7 @@ QJsonObject buildAnalogPexCrossprobe(Registry& r, Context& c, bool runSim) {
 
     return QJsonObject{
         {"starter", "analog_pex_crossprobe"},
-        {"title", "Closed-Loop Miller Op-Amp (Pre vs Post-PEX & 3-Way Cross-Probe)"},
+        {"title", "An op-amp, before and after layout"},
         {"library", lib},
         {"cell", cell},
         {"views", QJsonArray{"schematic", "layout", "extracted"}},
@@ -373,18 +416,14 @@ QJsonObject buildAnalogRcBench(Registry& r, Context& c, bool runSim) {
                     {"name", "rc_bench"},
                     {"design", "starter_analog/rc_filter/schematic"},
                     {"analyses", QJsonArray{
-                        QJsonObject{{"type", "ac"}, {"sweep", "dec"}, {"points", "25"}, {"start", "1k"}, {"stop", "1g"}},
-                        QJsonObject{{"type", "tran"}, {"step", "200p"}, {"stop", "100n"}}
-                    }},
-                    {"outputs", QJsonArray{
-                        QJsonObject{{"name", "Vout_tran"}, {"expr", "v(out)"}, {"analysis", "tran"}, {"plot", true}},
-                        QJsonObject{{"name", "Vout_dB"}, {"expr", "vdb(out)"}, {"analysis", "ac"}, {"plot", true}}
+                        QJsonObject{{"type", "tran"}, {"step", "200p"}, {"stop", "160n"}},
+                        QJsonObject{{"type", "ac"}, {"sweep", "dec"}, {"points", "25"}, {"start", "1k"}, {"stop", "1g"}}
                     }}
                 }
-            }}
+            }},
+            {"outputs", QJsonArray{QJsonObject{{"name", "bandwidth"}, {"test", "rc_bench"}, {"expression", "bandwidth(VF(out), 3)"}, {"min", "15M"}, {"max", "17M"}}}}  // 1 / (2 pi RC) is 15.9 MHz
         };
-        const Result sr = callCmd(r, c, "ade_setup_set", {{"library", lib}, {"cell", cell}, {"view", "maestro"}, {"setup", setup}});
-        (void)sr;  // keep maestro even if setup schema evolves
+        mustCall(r, c, "ade_setup_set", {{"library", lib}, {"cell", cell}, {"view", "maestro"}, {"setup", setup}});
     }
 
     const QJsonObject erc = mustCall(r, c, "schematic_check", {{"library", lib}, {"cell", cell}, {"view", "schematic"}}).toObject();
@@ -400,7 +439,7 @@ QJsonObject buildAnalogRcBench(Registry& r, Context& c, bool runSim) {
 
     return QJsonObject{
         {"starter", "analog_rc_bench"},
-        {"title", "Analog RC Low-Pass Filter + TreeSPICE Bench"},
+        {"title", "An RC filter, simulated"},
         {"library", lib},
         {"cell", cell},
         {"views", QJsonArray{"schematic", "maestro"}},
@@ -454,15 +493,17 @@ QJsonObject buildLayout3dStarter(Registry& r, Context& c) {
         // Active transistor pair (nwell + diff + poly gates)
         addRect("nwell", 1500, 6200, 18500, 10800);
         addRect("diff", 3000, 7200, 17000, 9600);
+        addRect("psdm", 2800, 7000, 17200, 9800);
         addRect("diff", 3000, 2000, 17000, 4400);
+        addRect("nsdm", 2800, 1800, 17200, 4600);
         addRect("poly", 6500, 1400, 7300, 10200);
         addRect("poly", 12500, 1400, 13300, 10200);
         // Contacts and local interconnect
         for (int x : {4200, 9600, 15200}) {
-            addRect("licon1", x, 2800, x + 340, 3140);
-            addRect("licon1", x, 8200, x + 340, 8540);
+            addRect("licon1", x + 85, 2885, x + 255, 3055);
+            addRect("licon1", x + 85, 8285, x + 255, 8455);
             addRect("li1", x - 120, 2400, x + 460, 8900);
-            addRect("mcon", x, 5400, x + 340, 5740);
+            addRect("mcon", x + 85, x == 9600 ? 6365 : 4965, x + 255, x == 9600 ? 6535 : 5135);  // (onto one of the two signal wires)
         }
         // met1 rails (VDD top, VSS bottom) and signal taps
         addRect("met1", 1000, 10400, 19000, 11200);
@@ -470,18 +511,18 @@ QJsonObject buildLayout3dStarter(Registry& r, Context& c) {
         addRect("met1", 3800, 4800, 16200, 5300);
         addRect("met1", 3800, 6200, 16200, 6700);
         // met2 vertical jumpers + via1
-        addRect("via", 5000, 4900, 5300, 5200);
-        addRect("via", 14500, 6300, 14800, 6600);
+        addRect("via", 5075, 4975, 5225, 5125);
+        addRect("via", 14575, 6375, 14725, 6525);
         addRect("met2", 4800, 3400, 5500, 8600);
         addRect("met2", 14300, 3400, 15000, 8600);
         // met3 coupled differential pair + via2
-        addRect("via2", 5000, 4200, 5400, 4600);
-        addRect("via2", 14400, 7200, 14800, 7600);
+        addRect("via2", 5050, 4300, 5250, 4500);
+        addRect("via2", 14550, 7300, 14750, 7500);
         addRect("met3", 2000, 4000, 18000, 4800);
         addRect("met3", 2000, 7000, 18000, 7800);
         // met4 top shield / power straps + via3
-        addRect("via3", 2400, 4200, 2800, 4600);
-        addRect("via3", 17000, 7200, 17400, 7600);
+        addRect("via3", 2500, 4300, 2700, 4500);
+        addRect("via3", 17100, 7300, 17300, 7500);
         addRect("met4", 2000, 2000, 3200, 10000);
         addRect("met4", 16600, 2000, 17800, 10000);
         // Pin labels
@@ -493,7 +534,7 @@ QJsonObject buildLayout3dStarter(Registry& r, Context& c) {
 
     return QJsonObject{
         {"starter", "layout_3d_starter"},
-        {"title", "SkyWater 130nm Metal Stackup & 3D EM Starter"},
+        {"title", "SkyWater's metals, in 3D"},
         {"library", lib},
         {"cell", cell},
         {"views", QJsonArray{"layout"}},
@@ -691,7 +732,10 @@ add_pdn_connect -grid {grid} -layers {met1 met4}
         {"design", "tt_um_openvlsi_mac_dsp"},
         {"verilog", QJsonArray{QString::fromStdString(rtlPath.string())}},
         {"top", "tt_um_openvlsi_mac_dsp"},
-        {"clock_port", "clk"}
+        {"testbenches", QJsonArray{QString::fromStdString(tbPath.string())}},
+        {"platform", "sky130hd"},
+        {"clock_port", "clk"},
+        {"clock_period_ns", 20}
     });
 
     mustCall(r, c, "project_set", {{"facts", QJsonObject{
@@ -707,7 +751,7 @@ add_pdn_connect -grid {grid} -layers {met1 met4}
 
     return QJsonObject{
         {"starter", "tinytapeout_sky130_dsp"},
-        {"title", "Tiny Tapeout SkyWater 130nm DSP Starter"},
+        {"title", "A Tiny Tapeout design"},
         {"design", "tt_um_openvlsi_mac_dsp"},
         {"rtl", QString::fromStdString(rtlPath.string())},
         {"testbench", QString::fromStdString(tbPath.string())},

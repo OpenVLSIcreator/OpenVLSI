@@ -2,6 +2,7 @@
 
 #include "flow/subprocess.h"
 #include "kit/kit.h"
+#include "sim/calc.h"
 #include "sim/parts.h"
 #include "sim/netlist.h"
 
@@ -424,7 +425,7 @@ oadb::Instance cdlDevice(oadb::Workspace& ws, const layout::Tech& t, const std::
     for (size_t k = 6; k < words.size(); ++k) {
         const size_t eq = words[k].find('=');
         if (eq == std::string::npos) continue;
-        const std::string name = lower(words[k].substr(0, eq)), value = words[k].substr(eq + 1);
+        const std::string name = lower(words[k].substr(0, eq)), value = sim::fromSpice(words[k].substr(eq + 1));
         i.params[name] = value;
         for (const auto& [theirs, param] : form.params)  // a deck given plain microns
             if (lower(theirs) == name) {

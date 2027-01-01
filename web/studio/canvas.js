@@ -8,7 +8,9 @@ export class Surface {
     this.box = el('div', { class: 'surface' }, this.canvas);
     this.x = 0; this.y = 0; this.scale = 0.2; this.fitTo = null;  // pixels per unit; x, y in the middle
     this.paint = draw; this.moved = moved ?? (() => {}); this.waiting = false;
-    new ResizeObserver(() => { if (this.fitTo) this.fit(this.fitTo); this.redraw(); }).observe(this.box);
+    // Its area changes, as when the panel opens beside it: a drawing just fitted is fitted again, any other stays where it is under the pointer
+    let had = null;
+    new ResizeObserver(() => { const now = [this.w, this.h]; if (this.fitTo) this.fit(this.fitTo); else if (had?.[0] && now[0]) { this.x += (now[0] - had[0]) / 2 / this.scale; this.y -= (now[1] - had[1]) / 2 / this.scale; } had = now; this.redraw(); }).observe(this.box);
     const c = this.canvas;
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -18,7 +20,7 @@ export class Surface {
       this.redraw();
     }, { passive: false });
     c.addEventListener('pointerdown', (e) => {
-      c.focus();
+      c.focus(); this.fitTo = null;
       if (e.button !== 1 && !(e.button === 0 && e.altKey)) return;
       e.preventDefault();
       c.setPointerCapture(e.pointerId);

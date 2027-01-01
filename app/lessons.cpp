@@ -835,11 +835,11 @@ QJsonObject Lessons::state() const {
     for (int j = 0; j < k; ++j) before << uses(j);
     QJsonObject fresh;
     for (const QString& w : uses(k)) if (!before.contains(w)) fresh.insert(w, all.value(w));
-    QJsonObject nowObj{{"index", k}, {"title", s.value("title")}, {"do", filled(s.value("do"))}, {"why", s.value("why")}, {"look", s.value("look")}, {"words", fresh}, {"ticked", k < step_}, {"ahead", k > step_}};
+    QJsonObject nowObj{{"index", k}, {"title", s.value("title")}, {"do", filled(s.value("do"))}, {"why", filled(s.value("why"))}, {"look", filled(s.value("look"))}, {"words", fresh}, {"ticked", k < step_}, {"ahead", k > step_}};
     if (s.contains("predict")) nowObj["predict"] = s.value("predict");
     if (s.contains("industry")) nowObj["industry"] = s.value("industry");
     if (s.contains("math")) nowObj["math"] = s.value("math");
-    if (s.contains("hints")) nowObj["hints"] = s.value("hints");
+    if (s.contains("hints")) nowObj["hints"] = filled(s.value("hints"));
     if (s.contains("quiz")) nowObj["quiz"] = s.value("quiz");
     if (s.contains("golden")) nowObj["golden"] = s.value("golden");
     out["track"] = now_.json.value("track").toString("foundations");

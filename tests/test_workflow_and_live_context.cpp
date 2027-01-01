@@ -9,10 +9,22 @@
 #include "app/session.h"
 #include "app/shell.h"
 #include "app/timing_budget.h"
+#include "app/corner_perf.h"
+#include "app/equiv_managers.h"
+#include "app/flow_gates.h"
+#include "app/func_safety_panel.h"
+#include "app/metric_histogram.h"
+#include "app/retiming_view.h"
+#include "app/rf_kit_check.h"
+#include "app/scan_dft_view.h"
+#include "app/timing_driver.h"
+#include "app/verif_manager.h"
 #include "app/workspace_live_context.h"
+#include "layout/tech.h"
 
 #include <QApplication>
 #include <QFile>
+#include <QLabel>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -111,29 +123,50 @@ int main(int argc, char** argv) {
         app::hydratePanel(&hb, session, shell);
         check(hb.stateJson().value("totalNodes").toInt() >= 2, "HierarchyBrowserWidget hydrated with real cells");
 
+        // Nothing was built, checked, tested or analyzed in this workspace: no window may say otherwise
         app::RuleDeckPanel rd;
         app::hydratePanel(&rd, session, shell);
-        check(rd.stateJson().value("ruleCount").toInt() > 0, "RuleDeckPanel hydrated with active process rules");
+        check(rd.stateJson().value("ruleCount").toInt() == 0, "no rules are shown for a library with no process");
+        session.workspace().library("unit_lib").setLibraryProp("tech", "\"sg13g2\"");
+        app::RuleDeckPanel rules;
+        app::hydratePanel(&rules, session, shell);
+        const layout::Tech* tech = layout::findTech("sg13g2");
+        check(tech && rules.stateJson().value("ruleCount").toInt() == (int)tech->rules.size() && rules.stateJson().value("errorCount").toInt() == 0, "with one, its kit's own rules are, each readable");
 
         app::PhysVerifyWorkbench pv;
         app::hydratePanel(&pv, session, shell);
-        check(pv.stateJson().value("checks").toInt() >= 2, "PhysVerifyWorkbench hydrated with signoff rows");
+        check(pv.stateJson().value("checks").toInt() == 2 && !pv.allClean(), "DRC and LVS that never ran are not clean");
 
-        app::TimingBudgetWidget tb;
-        app::hydratePanel(&tb, session, shell);
-        check(tb.stateJson().value("blocks").toInt() >= 2, "TimingBudgetWidget hydrated safely with layout-only PCell present");
-
-        app::PowerIntegrityPanel pi;
-        app::hydratePanel(&pi, session, shell);
-        check(pi.stateJson().value("rails").toInt() >= 2, "PowerIntegrityPanel hydrated with power rails");
+        const auto empty = [&](auto&& w, const char* key, const char* what) {
+            app::hydratePanel(&w, session, shell);
+            const auto* note = w.template findChild<QLabel*>("nothingYet");
+            check(w.stateJson().value(key).toInt() == 0 && note && !note->text().isEmpty(), what);
+        };
+        empty(app::TimingBudgetWidget(), "blocks", "no timing budgets are made up");
+        empty(app::PowerIntegrityPanel(), "rails", "no voltage drops are made up");
+        empty(app::EquivGateManagerWidget(), "pairs", "no gates are said to be equal");
+        empty(app::FuncSafetyPanel(), "items", "no safety figures are made up");
+        empty(app::MetricHistogramWidget(), "total", "no slacks are made up");
+        empty(app::TimingDriverWidget(), "totalPaths", "no timing paths are made up");
+        empty(app::CornerPerfWidget(), "corners", "no corners are said to pass");
+        empty(app::RfKitCheckPanel(), "checks", "no kit is said to pass its checks");
+        empty(app::RetimingViewWidget(), "moves", "no registers are said to have moved");
+        empty(app::ScanDftViewWidget(), "chains", "no scan chains are made up");
+        empty(app::VerifManagerWidget(), "sessions", "nothing is said to have been tested");
+        app::FlowGatesWidget gates;
+        check(!gates.allPassing(), "no gates at all do not pass");
+        empty(gates, "gates", "no flow gates are said to pass");
+        check(!gates.stateJson().value("allGatingPass").toBool(), "and the whole does not either");
 
         app::LintCockpitWidget lc;
         app::hydratePanel(&lc, session, shell);
         check(lc.stateJson().value("totalRules").toInt() >= 4, "LintCockpitWidget hydrated with active rules");
 
-        app::EcoBufferWidget eb;
-        app::hydratePanel(&eb, session, shell);
-        check(!eb.stateJson().value("cell").toString().isEmpty(), "EcoBufferWidget hydrated with validated buffer cell");
+        // What is loaded afterwards is shown, and the note is gone
+        app::PowerIntegrityPanel pi;
+        app::hydratePanel(&pi, session, shell);
+        pi.setRails({{"VDD", 1.0, 60.0, 0.1, 1.0, 0.0}});
+        check(pi.findChild<QLabel*>("nothingYet")->isHidden(), "the note goes when there is something to show");
 
         app::ScriptSearchWidget ss;
         app::hydratePanel(&ss, session, shell);

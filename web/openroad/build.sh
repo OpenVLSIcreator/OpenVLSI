@@ -77,6 +77,6 @@ emcmake cmake -G Ninja -S "$B/source" -B "$B/openroad" -DCMAKE_PROJECT_TOP_LEVEL
   -DSWIG_EXECUTABLE="$B/swig/bin/swig" -DFLEX_INCLUDE_DIR="$B/include/flex" -DTCL_SCRIPTS="$TCL_DIR/library" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBISON_EXECUTABLE="$B/bison/bin/bison" >"$B/log/cmake.log" 2>&1 || { tail -30 "$B/log/cmake.log" | cut -c1-300; exit 1; }
 cmake --build "$B/openroad" -j"${JOBS:-8}" -- ${KEEP_GOING:+-k 0}
 ! grep -q "$HOME" "$B/openroad/src/openroad.wasm" "$B/openroad/src/openroad.js" "$B/yosys/yosys.wasm" "$B/yosys/yosys.js" || { echo "a path of this computer is in the program"; exit 1; }
-mkdir -p web/engine/openroad; cp "$B/yosys/yosys.js" "$B/yosys/yosys.wasm" "$B/openroad/src/openroad.js" "$B/openroad/src/openroad.wasm" web/openroad/flow.js web/openroad/merge.rb web/engine/openroad/
+mkdir -p web/engine/openroad; cp "$B/yosys/yosys.js" "$B/yosys/yosys.wasm" "$B/openroad/src/openroad.js" "$B/openroad/src/openroad.wasm" web/openroad/flow.js web/openroad/merge.rb web/openroad/macros.tcl web/openroad/thread.js web/engine/openroad/
 # as they are stored and fetched, a quarter of the size: the page unpacks them (a free Vercel plan takes 100 MB of site)
 gzip -9nf web/engine/openroad/openroad.wasm web/engine/openroad/yosys.wasm

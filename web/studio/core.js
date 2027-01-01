@@ -23,7 +23,7 @@ function engage() {
 engage();
 
 // The command that runs, once it has for a second; the window says so and offers to stop it
-const running = () => [...waiting.values()].find((w) => w.name) ?? [...beside][0];
+const running = () => [...[...waiting.values()].filter((w) => w.name), ...beside].sort((a, b) => a.since - b.since)[0];  // the longest
 // Work outside the engine, in a worker of its own, that says so and stops by the same button: end() ends it
 const beside = new Set();
 export function alongside(name, work, end) {
@@ -32,14 +32,14 @@ export function alongside(name, work, end) {
   return work.finally(() => { beside.delete(w); if (!running()) tell('idle'); });
 }
 setInterval(() => { const w = running(); if (w && performance.now() - w.since > 1000) tell('busy', { name: w.name, seconds: Math.round((performance.now() - w.since) / 1000) }); }, 250);
-// A simulation ends at its next step. What does not end within three seconds (a rule deck in KLayout) goes with the whole engine, which starts again on the
+// A simulation ends at its next step, a chip's build at the next thing its tool asks of the system. What does not end within three seconds (a rule deck in KLayout; of a build, twenty) goes with the whole engine, which starts again on the
 // project as it was saved before that command; what it could undo is then forgotten
 export async function stop() {
   const w = running();
   if (!w) return;
   if (w.end) return w.end();
   if (stopAt) Atomics.store(stopAt, 0, 1);
-  for (let k = 0; k < 30 && running() === w; ++k) await new Promise((f) => setTimeout(f, 100));
+  for (let k = 0; k < (/^flow_/.test(w.name) ? 200 : 30) && running() === w; ++k) await new Promise((f) => setTimeout(f, 100));
   if (running() !== w) return;
   worker.terminate();
   const rest = [...waiting].filter(([, x]) => x !== w);  // what the views had asked meanwhile is asked of the new one
@@ -83,3 +83,21 @@ export async function call(name, args = {}, { quiet = false } = {}) {
   }
 }
 export const look = (name, args) => call(name, args, { quiet: true });
+
+// A command that can run in the engine's background, where the rest of the window goes on meanwhile: what it said as it started, its job's name, done, which is over when it is,
+// and end(), which stops it
+export async function background(name, args) {
+  const started = await call(name, { ...args, wait: false }), { job } = (await look('jobs_list', { limit: 1 }))[0];
+  return { started, job, ...going(name, args, job) };
+}
+// done and end() of a job that runs already
+export function going(name, args, job) {
+  const end = () => call('job_stop', { job }).catch(() => {}), over = async () => {
+    for (;;) {
+      await new Promise((f) => setTimeout(f, 150));
+      const now = (await look('jobs_list', { limit: 100 })).find((j) => j.job === job);
+      if (now?.state !== 'running') { ask('changed'); tell('changed', { name, args }); if (!now || /stopped|interrupted/.test(now.state)) throw new Error('Stopped'); return now; }
+    }
+  };
+  return { done: alongside(name, over(), end), end };
+}

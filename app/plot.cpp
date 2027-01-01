@@ -459,6 +459,7 @@ void Plot::draw(QPainter& p) {
     }
     const QRectF a = stripRect(strips() - 1);
     p.setPen(palette().text().color());
+    if (traces_.empty() && !hint_.isEmpty()) p.drawText(a, Qt::AlignCenter | Qt::TextWordWrap, hint_);
     p.drawText(QRectF(a.left(), a.bottom() + 20, a.width(), 16), Qt::AlignHCenter, xLabel_ + (logX_ ? " (log)" : ""));
     paintMarkers(p);
     for (int k = 0; k < 2; ++k)

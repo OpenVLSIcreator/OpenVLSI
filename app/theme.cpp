@@ -144,9 +144,9 @@ QLabel[role="error"] { color: @fail; }
 QLabel[role="title"] { font-size: 20px; font-weight: 600; }
 QLabel[role="heading"] { font-weight: 600; }
 QWidget#rail { background: @panel; border-right: 1px solid @line; }
-QToolButton#railButton { background: transparent; border: none; border-left: 2px solid transparent; padding: 9px 0; }
+QToolButton#railButton { background: transparent; border: none; border-left: 2px solid transparent; padding: 7px 0 6px 0; font-size: 10px; color: @muted; }
 QToolButton#railButton:hover { background: @raised; }
-QToolButton#railButton:checked { background: @window; border-left: 2px solid @via; }
+QToolButton#railButton:checked { background: @window; border-left: 2px solid @via; color: @ink; }
 QWidget#navigator { background: @panel; }
 QWidget#navigator QTreeWidget { background: @panel; }
 QWidget#lessons, QWidget#lessons QScrollArea, QWidget#lessonPage { background: @panel; }

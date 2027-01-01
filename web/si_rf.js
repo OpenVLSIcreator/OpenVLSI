@@ -45,22 +45,23 @@ export function initSiRfLab() {
     const sPerUi = 20;
     const dt = uiPs / sPerUi;
     const alpha = Math.exp(-dt / Math.max(tauPs, 1));
-    const wave = [];
-    let y = 0;
+    // The neighbour sends bits of its own, three tenths of a bit later: what it couples is how steeply they change
+    const wave = [], spread = 1 - alpha;
+    let y = 0, z = 0;
     for (let i = 0; i < bits.length * sPerUi; i++) {
-      const target = bits[Math.floor(i / sPerUi)];
-      y = alpha * y + (1 - alpha) * target;
-      const noise = xtalk * 0.45 * Math.sin(i * 0.73);
-      wave.push(y + noise);
+      const beside = bits[(Math.floor((i - 6) / sPerUi) + 29 + 63) % 63], was = z;
+      y += spread * (bits[Math.floor(i / sPerUi)] - y);
+      z += spread * (beside - z);
+      wave.push(y + xtalk * (z - was) / spread);
     }
 
-    // Measure eye height at center UI (0.5 UI)
-    const mids1 = [], mids0 = [];
-    for (let b = 4; b < bits.length - 1; b++) {
-      const v = wave[b * sPerUi + Math.floor(sPerUi / 2)];
-      if (bits[b] === 1) mids1.push(v); else mids0.push(v);
-    }
-    const eyeH = Math.max(0, Math.min(...mids1) - Math.max(...mids0));
+    // The receiver's clock is in the wave's edges: it looks half a bit after their mean
+    let c = 0, s = 0;
+    for (let i = 4 * sPerUi; i < wave.length; i++) if ((wave[i - 1] < 0.5) !== (wave[i] < 0.5)) { const at = 2 * Math.PI * (i - 1 + (0.5 - wave[i - 1]) / (wave[i] - wave[i - 1])) / sPerUi; c += Math.cos(at); s += Math.sin(at); }
+    const clock = Math.round((Math.atan2(s, c) / (2 * Math.PI) + 1) % 1 * sPerUi);
+    let low = -Infinity, high = Infinity;
+    for (let i = 4 * sPerUi + clock + sPerUi / 2; i < wave.length; i += sPerUi) if (wave[i] >= 0.5) high = Math.min(high, wave[i]); else low = Math.max(low, wave[i]);
+    const eyeH = Number.isFinite(high - low) ? high - low : 0;
 
     // Smith / Gamma math (Z0 = 50 ohm)
     const z0 = 50;
@@ -88,11 +89,11 @@ export function initSiRfLab() {
       ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
       ctx.strokeStyle = 'rgba(76,201,240,0.42)';
       ctx.lineWidth = 1.5;
-      for (let b = 3; b < bits.length - 2; b++) {
+      for (let b = 3; b < bits.length - 3; b++) {
         ctx.beginPath();
         for (let k = 0; k <= 2 * sPerUi; k++) {
           const x = (k / (2 * sPerUi)) * (w - 20) + 10;
-          const v = wave[b * sPerUi + k];
+          const v = wave[b * sPerUi + clock + k];
           const py = h - 22 - v * (h - 44);
           if (k === 0) ctx.moveTo(x, py); else ctx.lineTo(x, py);
         }

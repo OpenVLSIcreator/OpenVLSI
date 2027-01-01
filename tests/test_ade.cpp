@@ -38,7 +38,8 @@ int main() {
     // ── the calculator ──
     {
         bool si = sim::siNumber("1.5k") == 1500 && sim::siNumber("10meg") == 1e7 && sim::siNumber("2u") == 2e-6 &&
-                  sim::siNumber("1e-9") == 1e-9 && sim::siNumber("1MEG") == 1e6 && sim::siNumber("5V") == 5 && sim::siNumber("3m") == 3e-3;
+                  sim::siNumber("1e-9") == 1e-9 && sim::siNumber("1MEG") == 1e6 && sim::siNumber("5V") == 5 && sim::siNumber("3m") == 3e-3 && sim::siNumber("15M") == 15e6 && sim::siNumber("2MHz") == 2e6 && sim::siNumber("1mil") == 25.4e-6 &&
+                  sim::toSpice("2*1M + x1M + 1.5e3M/RM1 {3Meg} 4MIL 5m .5M") == "2*1Meg + x1M + 1.5e3Meg/RM1 {3Meg} 4MIL 5m .5Meg" && sim::fromSpice("1M") == "1m" && sim::toSpice("pwl file=\"runs/10M.txt\" r=2M") == "pwl file=\"runs/10M.txt\" r=2Meg" && sim::fromSpice("1MEG") == "1MEG";
         for (const char* bad : {"abc", "1 k", "", "1.5k!"}) {
             try { sim::siNumber(bad); si = false; } catch (const std::runtime_error&) {}
         }

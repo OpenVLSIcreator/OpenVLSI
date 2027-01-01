@@ -79,7 +79,7 @@ void PowerIntegrityPanel::setRails(const QList<ReliabilityRail>& rails) {
         table_->setItem(i, 0, new QTableWidgetItem(r.railName));
         table_->setItem(i, 1, new QTableWidgetItem(QString::number(r.irDropMv, 'f', 2)));
         table_->setItem(i, 2, new QTableWidgetItem(QString::number(emRatio, 'f', 2)));
-        table_->setItem(i, 3, new QTableWidgetItem(QString::number(r.tempRiseC, 'f', 1)));
+        table_->setItem(i, 3, new QTableWidgetItem(std::isfinite(r.tempRiseC) ? QString::number(r.tempRiseC, 'f', 1) : QString()));
         auto* st = new QTableWidgetItem(pass ? QStringLiteral("PASS") : QStringLiteral("FAIL"));
         st->setForeground(pass ? t.pass : t.fail);
         table_->setItem(i, 4, st);

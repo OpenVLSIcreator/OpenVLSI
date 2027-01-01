@@ -22,7 +22,7 @@
       "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
       "done": [
         {"read": "physics_visualizer_state", "at": ["open"], "is": true, "say": "open the Physics Visualizer."},
-        {"read": "physics_visualizer_state", "at": ["tab"], "is": 4, "say": "switch to the SoC PPACT Explorer tab (tab 4)."}
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 4, "say": "switch to the SoC PPACT Explorer tab."}
       ],
       "run": [
         {"command": "ui_physics_visualizer", "arguments": {"tab": 4, "nodeIndex": 0, "cpuCores": 4, "npuDim": 16, "gpuCores": 4, "clockGhz": 0.4, "memBwGbs": 32.0}}

@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QScrollArea>
 #include <QPlainTextEdit>
 #include <QMenuBar>
 #include <QPushButton>
@@ -331,6 +332,7 @@ void addInputCommands(Session& session, Shell& shell) {
              if (kind == "field") {
                  for (QWidget* w : top->findChildren<QWidget*>())
                      if (w->isVisible() && !w->accessibleName().isEmpty() && w->accessibleName() == text) {
+                         for (QWidget* p = w->parentWidget(); p; p = p->parentWidget()) if (auto* room = qobject_cast<QScrollArea*>(p)) room->ensureWidgetVisible(w);
                          QJsonObject r = globalRect(w, w->rect());
                          // What it shows, for a test to read back: a line, a list's choice, a label (a form's error)
                          if (auto* line = qobject_cast<QLineEdit*>(w)) r["text"] = line->text();
@@ -366,7 +368,7 @@ void addInputCommands(Session& session, Shell& shell) {
              return QJsonValue(globalRect(e->canvas(), QRect(at.toPoint(), QSize(1, 1))));
          }});
 
-    add({"ui_input", "Delivers input through the window system's queue, as the platform does, at global points (ui_locate): action move, press, release, click, double_click, drag (to x2, y2), wheel (delta) or key (key as in a shortcut, \\\"Ctrl+K\\\" or \\\"Esc\\\"; text types). It returns at once: poll ui_input_pending.",
+    add({"ui_input", "Delivers input through the window system's queue, as the platform does, at global points (ui_locate): action move, press, release, click, double_click, drag (to x2, y2), wheel (delta) or key (key as in a shortcut, \\\"Ctrl+K\\\" or \\\"Esc\\\"; type sends text). It returns at once: poll ui_input_pending.",
          cmd::object({{"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"move", "press", "release", "click", "double_click", "drag", "wheel", "key", "type"}}, {"description", "what to do"}}}},
                      {{"x", cmd::param("number", "global x")}, {"y", cmd::param("number", "global y")}, {"x2", cmd::param("number", "a drag's end")}, {"y2", cmd::param("number", "a drag's end")},
                       {"button", cmd::param("string", "left (default), right or middle")}, {"modifiers", QJsonObject{{"type", "array"}, {"description", "shift, ctrl, alt, meta"}, {"items", QJsonObject{{"type", "string"}}}}},

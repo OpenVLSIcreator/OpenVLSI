@@ -13,6 +13,7 @@ const raw = (f, ...a) => JSON.parse(m.ccall(f, 'string', a.map((x) => typeof x),
 const call = (name, args = {}) => raw('ov_call', name, JSON.stringify(args));
 const must = (name, args) => { const r = call(name, args); if (!r.ok) throw new Error(`${name}: ${r.error}`); return r.value; };
 
+check(m.ccall('ov_threads', 'number') === 1000, 'a thousand threads start, run and end, ten at a time');
 check(!call('library_list').ok, 'nothing runs before a workspace is open');
 check(raw('ov_open', '/work/openvlsi.libs').ok, `a workspace opens (${Math.round(performance.now() - t0)} ms from nothing)`);
 const commands = raw('ov_commands').value;

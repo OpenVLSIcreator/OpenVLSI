@@ -159,7 +159,7 @@ void TimingDriverWidget::refill() {
         table_->setItem(i, 2, new QTableWidgetItem(p.endpoint));
         table_->setItem(i, 3, new QTableWidgetItem(p.pathGroup));
         table_->setItem(i, 4, new QTableWidgetItem(p.endStage));
-        table_->setItem(i, 5, new QTableWidgetItem(QString::number(p.clockSkewNs, 'f', 3)));
+        table_->setItem(i, 5, new QTableWidgetItem(std::isfinite(p.clockSkewNs) ? QString::number(p.clockSkewNs, 'f', 3) : QString()));
     }
 }
 

@@ -63,7 +63,7 @@
       "title": "Compare 14 nm Planar vs GAA Nanosheet DIBL",
       "do": "Switch the architecture to **GAA Nanosheet** (`Lg = 10 nm`, `tox = 1.0 nm`) and open the **Energy Bands & DIBL** tab.",
       "why": "Below 20 nm, a planar single-side gate loses electrostatic control to the drain (high [[DIBL]] and degraded [[subthreshold swing]]). Wrapping the gate on all four sides in [[GAA]] cuts the natural scaling length `lambda` in half.",
-      "look": "The lateral conduction band `Ec(y)` maintains a sharp barrier with low DIBL (< 60 mV/V) and `SS` approaches the 60 mV/dec Boltzmann limit.",
+      "look": "The lateral conduction band `Ec(y)` maintains a sharp barrier with low DIBL (< 100 mV/V, where a planar one of this length loses several times as much) and `SS` approaches the 60 mV/dec Boltzmann limit.",
       "industry": "Foundry 3 nm/2 nm GAA nanosheet modeling (BSIM-CMG OSDI in TreeSPICE, Cadence Spectre, Synopsys HSPICE).",
       "math": "Natural length: lambda_GAA = sqrt((eps_Si / (4 * eps_ox)) * t_ns * t_ox) vs lambda_planar = sqrt((eps_Si / eps_ox) * x_j * t_ox).",
       "quiz": {
@@ -79,7 +79,7 @@
       "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
       "done": [
         {"read": "physics_visualizer_state", "at": ["archIndex"], "is": 2, "say": "select GAA Nanosheet in the Physics Visualizer."},
-        {"read": "physics_visualizer_state", "at": ["tab"], "is": 1, "say": "open the Energy Bands & DIBL tab (tab 1)."},
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 1, "say": "open the Energy Bands & DIBL tab."},
         {"read": "physics_visualizer_state", "at": ["diblMvV"], "most": 100.0, "say": "verify GAA DIBL stays below 100 mV/V."}
       ],
       "run": [
@@ -88,13 +88,13 @@
     },
     {
       "title": "Walk the CMOS fabrication stackup to BEOL M1-M3",
-      "do": "Open the **Fab Process Stackup** tab and advance the Fab Step slider to step **7 (BEOL Copper Damascene)** (`processStep = 6`).",
+      "do": "Open the **Fab Process Stackup** tab and advance the Fab Step slider to step **7 (BEOL Copper Damascene)**.",
       "why": "Every rectangle you draw in layout corresponds to real lithography, etch, implant, and dual-damascene copper deposition steps in the fab.",
       "look": "The cross-section builds from STI and twin wells through HKMG, spacers, S/D implants, Tungsten contacts, up to M1-M3 copper interconnect.",
       "industry": "Maps to Synopsys Sentaurus Process (SProcess) and foundry DRM cross-section diagrams.",
       "show": [{"kind": "menu", "text": "Help"}, {"kind": "menu_item", "text": "Physics Visualizer…"}],
       "done": [
-        {"read": "physics_visualizer_state", "at": ["tab"], "is": 3, "say": "open the Fab Process Stackup tab (tab 3)."},
+        {"read": "physics_visualizer_state", "at": ["tab"], "is": 3, "say": "open the Fab Process Stackup tab."},
         {"read": "physics_visualizer_state", "at": ["processStep"], "least": 6, "say": "advance the fab process slider to at least step 7 (BEOL Copper Damascene)."}
       ],
       "run": [

@@ -139,8 +139,8 @@ void CornerPerfWidget::setData(const QList<CornerDef>& corners,
         const CornerDef& c = corners[i];
         cornersTable_->setItem(i, 0, new QTableWidgetItem(c.name));
         cornersTable_->setItem(i, 1, new QTableWidgetItem(c.process));
-        cornersTable_->setItem(i, 2, new QTableWidgetItem(QString::number(c.voltage, 'g', 5)));
-        cornersTable_->setItem(i, 3, new QTableWidgetItem(QString::number(c.tempC, 'g', 5)));
+        cornersTable_->setItem(i, 2, new QTableWidgetItem(std::isfinite(c.voltage) ? QString::number(c.voltage, 'g', 5) : QString()));
+        cornersTable_->setItem(i, 3, new QTableWidgetItem(std::isfinite(c.tempC) ? QString::number(c.tempC, 'g', 5) : QString()));
         cornersTable_->setItem(i, 4, new QTableWidgetItem(c.enabled ? "yes" : "no"));
     }
 
@@ -151,7 +151,7 @@ void CornerPerfWidget::setData(const QList<CornerDef>& corners,
         perfTable_->setItem(i, 0, new QTableWidgetItem(r.corner));
         perfTable_->setItem(i, 1, new QTableWidgetItem(r.metric));
         perfTable_->setItem(i, 2, new QTableWidgetItem(std::isfinite(r.value) ? QString::number(r.value, 'g', 8) : "missing"));
-        perfTable_->setItem(i, 3, new QTableWidgetItem(std::isfinite(r.margin) ? QString::number(r.margin, 'g', 6) : "—"));
+        perfTable_->setItem(i, 3, new QTableWidgetItem(std::isfinite(r.margin) ? QString::number(r.margin, 'g', 6) : ""));
         auto* st = new QTableWidgetItem(r.pass ? "PASS" : "FAIL");
         st->setForeground(r.pass ? t.pass : t.fail);
         perfTable_->setItem(i, 4, st);

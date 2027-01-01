@@ -4,9 +4,11 @@
 // and optional LibreLane/Docker hardening, or exports a free GitHub Actions gds.yaml workflow
 // referencing TinyTapeout/tt-gds-action.
 // Note: Not affiliated with or endorsed by Tiny Tapeout (Apache-2.0 Section 6).
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -54,7 +56,31 @@ struct TtCheckItem {
     QString name;
     bool pass = false;
     QString detail;
+    double seconds = -1;  // how long it took; less than 0: not said
+
+    QJsonObject toJson() const;
 };
+
+// Where the shuttle's own check finds what it needs; what is left empty is looked for
+struct TtPlaces {
+    QString tools;     // the TinyTapeout/tt-support-tools folder
+    QString python;    // a Python that has precheck/requirements.txt installed
+    QString pdkRoot;   // the folder that holds sky130A or ihp-sg13g2
+    QString programs;  // a folder with klayout and magic, where they are not on the PATH
+};
+
+// The shuttle's own check (precheck/precheck.py), ready to be started: what it needs and whether that is there, of this computer and of the project
+struct TtPrecheck {
+    QList<TtCheckItem> computer, project;
+    TtPlaces found;
+    TtCommandSpec command;
+    QMap<QString, QString> env;  // on top of this process's own
+    QString results;             // the file its verdicts are written to, check by check
+    bool ready() const;
+};
+TtPrecheck planTtPrecheck(const QString& projectDir, const QString& pdk, const TtPlaces& given = {});
+// The verdicts of a finished check; none when the file is not there, does not read, or is older than `since` (another run's)
+QList<TtCheckItem> readTtResults(const QString& file, const QDateTime& since = {});
 
 struct TtRunResult {
     bool ok = false;
@@ -83,6 +109,6 @@ bool writeTtGdsWorkflow(const QString& projectDir, const QString& shuttleTag, co
 TtRunResult runTtPipeline(const QString& projectDir, const QString& pdk = QStringLiteral("sky130A"),
                           const QString& ttToolsDirOverride = {}, bool includeHarden = false,
                           bool useDocker = false, bool dryRun = true, const QString& dockerImage = {},
-                          int timeoutMs = 600000);
+                          int timeoutMs = 600000, const TtPlaces& places = {});
 
 }  // namespace flow
