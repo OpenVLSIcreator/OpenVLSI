@@ -1,6 +1,6 @@
 # Building an M1-Class Heterogeneous SoC Step-by-Step
 
-*OpenVLSI Academy Track 2 textbook accompanying `examples/open_m1_soc/`, `Help > Physics Visualizer...`, `Help > Virtual FPGA Workbench...`, and the Manual Full-Custom SoC Workbench.*
+*OpenVLSI Academy Track 2 guide accompanying `examples/open_m1_soc/`, `Help > Physics Visualizer...`, `Help > Virtual FPGA Workbench...`, and the Manual Full-Custom SoC Workbench.*
 
 ## 1. Architecture & PPACT Budgeting
 A unified-memory heterogeneous SoC integrates CPU cores, an INT8 systolic AI NPU, a tiled GPU, audio/video media engines, and mixed-signal power/clock/I/O blocks around a coherent memory fabric. Use **Physics Visualizer > SoC PPACT Explorer** to balance:

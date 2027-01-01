@@ -158,7 +158,7 @@ Exposes the command registry (`library_create`, `cell_create`, `view_create`, `s
 ## Documentation
 
 [Guide](docs/guide.md) | [API Reference](docs/api.md) | [Release Notes v0.1.4](docs/releases/v0.1.4.md) | [Industry Crosswalk](docs/industry-crosswalk.md) |
-[SI & Parasitics Textbook](docs/si-parasitics-textbook.md) | [M1-Class SoC Textbook](docs/soc-m1-textbook.md) |
+[SI & Parasitics Guide](docs/si-parasitics-guide.md) | [M1-Class SoC Guide](docs/soc-m1-guide.md) |
 [Kits](docs/kits.md) | [Menus](docs/menus.md) | [Lessons](docs/lessons.md) | [Shuttles](docs/shuttles.md) |
 [Open Tools](docs/open-tools.md) | [In a Browser](docs/web.md) | [Rebuild Status](docs/rebuild.md) | [Suite Map](docs/suite.md)
 

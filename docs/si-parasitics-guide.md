@@ -1,4 +1,4 @@
-# Signal Integrity, 2.5D/3D Parasitics & Post-Layout Correlation Textbook
+# Signal Integrity, 2.5D/3D Parasitics & Post-Layout Correlation Guide
 
 *OpenVLSI Academy reference accompanying `Help > 2.5D / 3D Layout & EM...` and `Help > SI Eye & PEX...`.*
 
