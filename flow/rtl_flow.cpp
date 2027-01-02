@@ -224,8 +224,9 @@ std::string platformDir(const Platform& p, const std::string& flowDir) {
 }
 
 std::string platformFile(const Platform& p, const std::string& flowDir, const std::string& file) {
+    if (file.rfind("~/eda/", 0) == 0) return host::eda(file.substr(6));
     if (file.rfind("~/", 0) == 0) return host::home() + file.substr(1);
-    if (file.rfind('/', 0) == 0) return file;
+    if (fs::path(file).is_absolute()) return file;
     for (const auto& folder : p.kitFolders)  // the kit's own; one built in names ORFS's
         if (const fs::path own = fs::path(folder) / file; folder.rfind(':', 0) != 0 && fs::exists(own)) return own.string();
     return (fs::path(platformDir(p, flowDir)) / file).string();
@@ -518,25 +519,30 @@ std::string sdfForIcarus(const std::string& sdf) {
 
 RtlFlowTools RtlFlowTools::detect() {
     RtlFlowTools t;
-    const std::string eda = host::home() + "/eda";
+#ifdef _WIN32
+    const std::string exe = ".exe", klayout = host::eda("klayout/klayout_app.exe");
+#else
+    const std::string exe, klayout = host::eda("bin/klayout");
+#endif
     auto pick = [](const char* env, const std::string& built, const char* name) -> std::string {
         if (const char* e = std::getenv(env)) return executable(e) ? e : "";  // never another tool than the one asked for
         if (executable(built)) return built;
         return onPath(name);
     };
     const char* flow = std::getenv("ORFS_FLOW_HOME");
-    t.flowDir = flow ? flow : eda + "/orfs/flow";
+    t.flowDir = flow ? flow : host::eda("orfs/flow");
     if (!fs::exists(fs::path(t.flowDir) / "Makefile")) t.flowDir.clear();
     t.make = pick("MAKE_EXE", "", "gmake");  // ORFS needs GNU make 4; macOS's make is 3.81
 #ifdef _WIN32  // (the flow's own make needs a shell and Python, which are not Windows')
     if (t.make.empty() && !std::getenv("MAKE_EXE")) t.make = (QCoreApplication::applicationDirPath() + "/openvlsi-flow.exe").toStdString();
 #endif
-    t.yosys = pick("YOSYS_EXE", "", "yosys");
-    t.openroad = pick("OPENROAD_EXE", eda + "/bin/openroad", "openroad");
-    t.klayout = pick("KLAYOUT_CMD", eda + "/bin/klayout", "klayout");
-    if (executable(eda + "/bin/pmap")) t.binDir = eda + "/bin";
-    t.iverilog = pick("IVERILOG_EXE", "", "iverilog");
-    t.vvp = pick("VVP_EXE", "", "vvp");
+    const auto came = [&](const char* name) { return host::eda(std::string("bin/") + name + exe); };
+    t.yosys = pick("YOSYS_EXE", came("yosys"), "yosys");
+    t.openroad = pick("OPENROAD_EXE", came("openroad"), "openroad");
+    t.klayout = pick("KLAYOUT_CMD", klayout, "klayout");
+    if (const std::string pmap = host::eda("bin/pmap"); executable(pmap)) t.binDir = fs::path(pmap).parent_path().string();
+    t.iverilog = pick("IVERILOG_EXE", came("iverilog"), "iverilog");
+    t.vvp = pick("VVP_EXE", came("vvp"), "vvp");
     t.verilator = pick("VERILATOR_EXE", "", "verilator");
     return t;
 }

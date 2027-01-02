@@ -85,7 +85,7 @@ std::string findOpenVaf() {
     if (const char* given = std::getenv("OPENVAF"); given && *given) return fs::exists(given) ? given : "";
     std::vector<std::string> dirs;
     if (const char* path = std::getenv("PATH")) dirs = split(path, ':');
-    if (const std::string home = host::home(); !home.empty()) dirs.push_back(home + "/eda/bin");
+    dirs.push_back(host::eda("bin"));
     for (const auto& d : dirs)
         for (const char* name : {"openvaf-r", "openvaf"})
             if (std::error_code ec; !d.empty() && fs::is_regular_file(fs::path(d) / name, ec)) return (fs::path(d) / name).string();

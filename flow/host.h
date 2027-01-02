@@ -14,7 +14,10 @@ bool processAlive(std::int64_t pid);
 // The user's own folder, or empty
 std::string home();
 
-// A program by name: on PATH, then where Homebrew, Linux and ~/eda/bin keep them. Empty when there is none
+// A file of the chip tools' folder: in ~/eda when it has it, else in what came with the app (eda beside its bin: packaging/windows/tools.sh), else where it would be in ~/eda
+std::string eda(const std::string& file);
+
+// A program by name: on PATH, then where Homebrew, Linux and the chip tools' folder keep them. Empty when there is none
 QString program(const QString& name);
 
 // `link`, a second name of the folder `target` beside it

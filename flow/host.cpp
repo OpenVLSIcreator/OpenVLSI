@@ -2,6 +2,7 @@
 
 #include "flow/subprocess.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QStandardPaths>
 
@@ -37,9 +38,17 @@ std::string home() {
     return "";
 }
 
+std::string eda(const std::string& file) {
+    const std::string own = home() + "/eda/" + file;
+    std::error_code ec;
+    if (std::filesystem::exists(own, ec) || !QCoreApplication::instance()) return own;
+    const std::string came = QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../eda/" + QString::fromStdString(file)).toStdString();
+    return std::filesystem::exists(came, ec) ? came : own;
+}
+
 QString program(const QString& name) {
     const QString exe = QStandardPaths::findExecutable(name);
-    return exe.isEmpty() ? QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", QString::fromStdString(home()) + "/eda/bin"}) : exe;
+    return exe.isEmpty() ? QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", QString::fromStdString(home()) + "/eda/bin", QString::fromStdString(eda("bin"))}) : exe;
 }
 
 void linkDirectory(const std::filesystem::path& target, const std::filesystem::path& link) {

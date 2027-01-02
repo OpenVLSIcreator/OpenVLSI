@@ -1,17 +1,20 @@
 name: Windows tools
 
-# openroad.exe (packaging/windows/openroad), which its own project does not build for Windows: kept as this run's artifact, which a release packs
+# The chip tools that go with OpenVLSI on Windows (packaging/windows/tools.sh): openroad.exe, which its own project does not build for Windows, and the others.
+# A chip is built with them, and they are kept as this run's artifact, which a release packs
 on:
   push:
     branches: [main]
     paths:
-      - 'packaging/windows/openroad/**'
+      - 'packaging/windows/**'
+      - 'flow/orfs_make.cpp'
       - 'web/openroad/prepare.py'
       - '.github/workflows/windows-tools.yml'
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: windows-tools
+  group: windows-tools-${{ github.workflow }}
   cancel-in-progress: true
 
 jobs:
@@ -34,10 +37,12 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            git rsync patch python autotools flex bison
+            git rsync patch python autotools flex bison unzip
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-ccache
             mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-eigen3 mingw-w64-ucrt-x86_64-spdlog mingw-w64-ucrt-x86_64-abseil-cpp
             mingw-w64-ucrt-x86_64-yaml-cpp mingw-w64-ucrt-x86_64-swig mingw-w64-ucrt-x86_64-tcl mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-yosys mingw-w64-ucrt-x86_64-iverilog
+            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-svg mingw-w64-ucrt-x86_64-qt6-shadertools mingw-w64-ucrt-x86_64-sqlite3
       - uses: actions/cache/restore@v4
         with:
           path: .ccache
@@ -52,12 +57,21 @@ jobs:
           key: windows-openroad-${{ github.run_id }}
       - name: It runs
         run: |
-          cd build-openroad-windows
-          openroad/src/openroad.exe -version
-          printf 'puts "tcl [info patchlevel]"\nputs [ord::openroad_version]\n' > hello.tcl
-          openroad/src/openroad.exe -exit hello.tcl
-          mkdir -p out && cp openroad/src/openroad.exe out/ && ldd out/openroad.exe | grep -i ucrt64 | awk '{print $3}' | xargs -I{} cp {} out/
+          build-openroad-windows/openroad/src/openroad.exe -version
+          printf 'puts "tcl [info patchlevel]"\n' > hello.tcl && build-openroad-windows/openroad/src/openroad.exe -exit hello.tcl
+      - name: The tools, as one folder
+        run: sh packaging/windows/tools.sh build-openroad-windows/openroad/src/openroad.exe eda
+      - name: The flow's driver
+        run: |
+          git submodule update --init --depth 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && cmake --build build --target openvlsi-flow
+          mkdir -p flow-bin && cp build/openvlsi-flow.exe flow-bin/ && sh packaging/windows/libraries.sh flow-bin
+      - name: From Verilog to a layout
+        run: sh packaging/windows/chip.sh "$PWD/flow-bin/openvlsi-flow.exe" eda
+      - name: One file, which keeps the folder's empty and long names
+        run: tar -I 'xz -T0 -6' -cf eda.tar.xz eda && ls -l eda.tar.xz
       - uses: actions/upload-artifact@v4
         with:
-          name: openroad-windows-x86_64
-          path: build-openroad-windows/out
+          name: chip-tools-windows-x86_64
+          path: eda.tar.xz
+          compression-level: 0

@@ -381,6 +381,8 @@ add_test(NAME kit_gate COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/kit_gat
 set_tests_properties(kit_gate PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME ship COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/ship_test.py --mcp $<TARGET_FILE:openvlsi-mcp>)
 set_tests_properties(ship PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME flow_driver COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/flow_driver_check.py $<TARGET_FILE:openvlsi-flow>)
+set_tests_properties(flow_driver PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME engine_isolation COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_engine_isolation.py
          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 

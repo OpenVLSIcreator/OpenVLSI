@@ -25,7 +25,7 @@ set(GUI_HOME ${CMAKE_SOURCE_DIR}/src/gui)
 set(CUDD_LIB ${DEPS}/cudd/lib/libcudd.a CACHE FILEPATH "" FORCE)
 set(CUDD_HEADER ${DEPS}/cudd/include/cudd.h CACHE FILEPATH "" FORCE)
 include(openroad)
-add_compile_definitions(NOMINMAX _USE_MATH_DEFINES WIN32_LEAN_AND_MEAN NOGDI BOOST_STACKTRACE_USE_NOOP BOOST_ALLOW_DEPRECATED_HEADERS GPU=0 BUILD_PYTHON=0 BUILD_GUI=0)
+add_compile_definitions(WIN32 NOMINMAX _USE_MATH_DEFINES WIN32_LEAN_AND_MEAN NOGDI BOOST_STACKTRACE_USE_NOOP BOOST_ALLOW_DEPRECATED_HEADERS GPU=0 BUILD_PYTHON=0 BUILD_GUI=0)
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${HERE}/posix.h>" -O2 -w -ffp-contract=off -Wa,-mbig-obj "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=openroad" "-ffile-prefix-map=${CMAKE_BINARY_DIR}=openroad")
 include_directories(SYSTEM ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src/web/include ${DEPS}/lemon/include)
 # What its parts look for and this build does without (macro placement and register banking by OR-Tools; prepare.py), or has here

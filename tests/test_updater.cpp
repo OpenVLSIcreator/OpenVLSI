@@ -87,6 +87,9 @@ int main(int argc, char** argv) {
           {"name": "SHA256SUMS.txt", "size": 200, "browser_download_url": "https://github.com/OpenVLSIcreator/OpenVLSI/releases/download/v0.2.0-rc1/SHA256SUMS.txt"},
           {"name": "OpenVLSI-v0.2.0-rc1-linux-x86_64.tar.gz", "size": 49000000, "browser_download_url": "https://github.com/OpenVLSIcreator/OpenVLSI/releases/download/v0.2.0-rc1/OpenVLSI-v0.2.0-rc1-linux-x86_64.tar.gz"},
           {"name": "OpenVLSI-v0.2.0-rc1-linux-x86_64.AppImage", "size": 51000000, "browser_download_url": "https://github.com/OpenVLSIcreator/OpenVLSI/releases/download/v0.2.0-rc1/OpenVLSI-v0.2.0-rc1-linux-x86_64.AppImage"},
+          {"name": "OpenVLSI-v0.2.0-rc1-windows-x86_64.zip", "size": 90000000, "browser_download_url": "https://github.com/OpenVLSIcreator/OpenVLSI/releases/download/v0.2.0-rc1/OpenVLSI-v0.2.0-rc1-windows-x86_64.zip"},
+          {"name": "OpenVLSI-v0.2.0-rc1-windows-x86_64-setup.exe", "size": 60000000, "browser_download_url": "https://github.com/OpenVLSIcreator/OpenVLSI/releases/download/v0.2.0-rc1/OpenVLSI-v0.2.0-rc1-windows-x86_64-setup.exe"},
+          {"name": "SHA256SUMS-windows.txt", "size": 210, "browser_download_url": "https://github.com/OpenVLSIcreator/OpenVLSI/releases/download/v0.2.0-rc1/SHA256SUMS-windows.txt"},
           {"name": "SHA256SUMS-linux.txt", "size": 210, "browser_download_url": "https://github.com/OpenVLSIcreator/OpenVLSI/releases/download/v0.2.0-rc1/SHA256SUMS-linux.txt"}
         ]
       },
@@ -118,6 +121,9 @@ int main(int argc, char** argv) {
     check(linPre.found && linPre.assetName == "OpenVLSI-v0.2.0-rc1-linux-x86_64.AppImage" &&
               linPre.checksumsName == "SHA256SUMS-linux.txt",
           "selectRelease prefers .AppImage + SHA256SUMS-linux.txt on Linux x86_64");
+    const auto winPre = Updater::selectRelease(sampleFeed, true, "windows", "x86_64");
+    check(winPre.found && winPre.assetName == "OpenVLSI-v0.2.0-rc1-windows-x86_64-setup.exe" && winPre.checksumsName == "SHA256SUMS-windows.txt",
+          "and the installer + SHA256SUMS-windows.txt on Windows");
 
     // 5. SHA-256 manifest parsing and file verification
     QTemporaryDir tmp;

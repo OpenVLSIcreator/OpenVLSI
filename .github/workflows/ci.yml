@@ -7,6 +7,9 @@ on:
       - 'web/**'
       - 'docs/**'
       - '*.md'
+      - 'packaging/**'
+      - '.github/workflows/windows-tools.yml'
+      - '.github/workflows/release.yml'
   pull_request:
     branches: [main]
   schedule:

@@ -2,7 +2,7 @@
 // Python: on Windows. It works out the settings of the design's, the platform's and the flow's own files as make does, and runs the flow's own scripts in turn,
 // in Yosys, OpenROAD and KLayout. web/openroad/flow.js is the same for a page.
 //   openvlsi-flow --as <name> <argument>...   does what those scripts ask of a system by exec: cp, touch, cat, and two small Python programs of the flow
-// (Options > EDA Tools, or MAKE_EXE, chooses between it and a make; tests/test_orfs_make.cpp compares the two where there are both)
+// (MAKE_EXE chooses it where there is a make; tools/flow_driver_check.py compares what the two leave)
 #include "flow/subprocess.h"
 
 #include <QCoreApplication>

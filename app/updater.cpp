@@ -115,6 +115,8 @@ QString Updater::detectInstallMode(const QString& exePath, const QString& appIma
         const QString norm = QDir::cleanPath(bundle);
         if (!norm.contains("/build/") && !norm.endsWith("/build/OpenVLSI.app")) return "macos_bundle";
     }
+    // Windows: the installer leaves its uninstaller beside bin (packaging/windows/openvlsi.nsi)
+    if (const QString exe = exePath.isEmpty() ? QCoreApplication::applicationFilePath() : exePath; exe.endsWith(".exe", Qt::CaseInsensitive) && QFileInfo::exists(QFileInfo(exe).path() + "/../uninstall.exe")) return "windows_setup";
     return "source_build";
 }
 
@@ -225,6 +227,7 @@ ReleaseInfo Updater::selectRelease(const QByteArray& releasesJson, bool includeP
             if (low.contains("sha256sum")) {
                 int sScore = 1;
                 if (platform == "linux" && low.contains("linux")) sScore = 10;
+                else if (platform == "windows" && low.contains("windows")) sScore = 10;
                 else if (platform == "macos" && !low.contains("linux") && !low.contains("win")) sScore = 10;
                 if (sScore > bestSumScore) {
                     bestSumScore = sScore;
@@ -244,6 +247,11 @@ ReleaseInfo Updater::selectRelease(const QByteArray& releasesJson, bool includeP
                 if (low.contains("linux") && (arch.isEmpty() || low.contains(arch))) {
                     if (low.endsWith(".appimage")) score = 100;  // preferred for atomic in-place AppImage swap
                     else if (low.endsWith(".tar.gz")) score = 70;
+                }
+            } else if (platform == "windows") {
+                if (low.contains("windows") && (arch.isEmpty() || low.contains(arch))) {
+                    if (low.endsWith("-setup.exe")) score = 100;  // it replaces what it installed
+                    else if (low.endsWith(".zip")) score = 70;
                 }
             }
             if (score > bestAssetScore) {
@@ -607,6 +615,18 @@ void Updater::finalizeDownload(const QString& downloadedPath, const QString& exp
         if (!QProcess::startDetached("/bin/sh", {scriptPath})) {
             setBusy(false);
             emit installFailed("Failed to launch detached Linux updater script.");
+            return;
+        }
+        setBusy(false);
+        emit installReadyToRestart("Verified " + latest_.tagName + " (SHA-256 OK). Relaunching OpenVLSI…");
+        return;
+    }
+
+    if (mode == "windows_setup" && downloadedPath.endsWith("-setup.exe", Qt::CaseInsensitive)) {
+        // it waits for this app to end, replaces it and starts it again
+        if (!QProcess::startDetached(downloadedPath, {"/S", "/RELAUNCH"})) {
+            setBusy(false);
+            emit installFailed("Failed to start the installer of " + latest_.tagName + ".");
             return;
         }
         setBusy(false);

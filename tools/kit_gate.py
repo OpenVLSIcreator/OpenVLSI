@@ -308,7 +308,8 @@ def extracted(m, work, put):
             m("config_set", **tb, view=view, top="x/tb/schematic", viewList=[first, "schematic", "spice"])
         r = m("simulate", **tb, view=view, cards=[".tran 10p 20n"])
         seen[view] = m("wave_eval", run=r["run"], expression="delay(VT(a), 0.5, VT(y), 0.5)") * 1e12
-    check(full["resistors"] > 4 and full["coupling_ff"] > 0 and 0 < seen["schematic"] < seen["laidout"] and seen["schematic"] < seen["laidout_rcc"],
+    # (with nothing to drive, the schematic's has no delay but that of where its output turns, a little before or after the middle of the input's edge)
+    check(full["resistors"] > 4 and full["coupling_ff"] > 0 and abs(seen["schematic"]) < 5 and seen["schematic"] < seen["laidout"] and seen["schematic"] < seen["laidout_rcc"],
           f"simulated with the kit's own models: {seen['schematic']:.0f} ps from its schematic, {seen['laidout']:.0f} with its layout's capacitance, {seen['laidout_rcc']:.0f} with its resistance and coupling too")
 
 
