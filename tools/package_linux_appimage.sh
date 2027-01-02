@@ -65,10 +65,23 @@ if [ ! -x "$LD_QT" ]; then
     chmod +x "$LD_QT"
 fi
 
-QMAKE_BIN=$(command -v qmake6 || command -v qmake || find /usr/lib/qt6/bin /usr/bin -maxdepth 1 -name 'qmake*' 2>/dev/null | head -n 1 || true)
+QMAKE_BIN="${QMAKE:-}"
+if [ -z "$QMAKE_BIN" ] && [ -n "${QT_ROOT_DIR:-}" ]; then
+    QMAKE_BIN=$(find "$QT_ROOT_DIR/bin" -maxdepth 1 \( -name 'qmake6' -o -name 'qmake' \) 2>/dev/null | head -n 1 || true)
+fi
+if [ -z "$QMAKE_BIN" ]; then
+    QMAKE_BIN=$(command -v qmake6 || command -v qmake || find /usr/lib/qt6/bin /usr/bin -maxdepth 1 -name 'qmake*' 2>/dev/null | head -n 1 || true)
+fi
 export QMAKE="$QMAKE_BIN"
 export APPIMAGE_EXTRACT_AND_RUN=1
-export EXTRA_QT_PLUGINS="svg;platforms;xcbglintegrations;wayland-graphics-integration-client"
+QT_PLUGINS_DIR=$("$QMAKE" -query QT_INSTALL_PLUGINS 2>/dev/null || true)
+PLUGINS=""
+for p in svg platforms xcbglintegrations wayland-graphics-integration-client; do
+    if [ -z "$QT_PLUGINS_DIR" ] || [ -d "$QT_PLUGINS_DIR/$p" ]; then
+        PLUGINS="${PLUGINS:+${PLUGINS};}${p}"
+    fi
+done
+export EXTRA_QT_PLUGINS="${PLUGINS:-svg;platforms;xcbglintegrations}"
 export OUTPUT="$OUT_DIR/${BASE}.AppImage"
 
 "$LD_BIN" \

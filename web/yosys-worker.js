@@ -5,7 +5,8 @@ async function load() {
   const eng = await import('/studio/engine.js');
   await eng.ready();
   const modPromise = eng.wasm('openroad/yosys.wasm.gz');
-  if (!loadedJs) { eng.importScript('openroad/yosys.js'); loadedJs = true; }
+  modPromise.catch(() => {});
+  if (!loadedJs) { await eng.importScript('openroad/yosys.js'); loadedJs = true; }
   return modPromise;
 }
 

@@ -6,6 +6,13 @@
   <title>OpenVLSI Studio</title>
   <meta name="description" content="Chip design in the browser: schematics, SPICE simulation and layout on OpenVLSI's own C++ engine, compiled to WebAssembly. Designs stay on your computer.">
   <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="OpenVLSI Studio">
+  <meta property="og:description" content="Full-custom analog schematics, foundry models, KLayout DRC/LVS, Yosys + OpenROAD Verilog-to-GDS, and 14 lessons in one browser tab.">
+  <meta property="og:url" content="https://openvlsi.vercel.app/studio">
+  <meta property="og:image" content="https://openvlsi.vercel.app/assets/analog_split_crossprobe.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/studio/studio.css">
 </head>
 <body>
@@ -25,6 +32,6 @@
   <div id="side"><aside id="learn" aria-label="Lesson" hidden></aside><aside id="panel" aria-label="Properties" hidden></aside></div>
   <section id="below" aria-label="Commands" hidden><div id="log"></div><div class="line"><input id="run" placeholder='command {json}, as cell_list {"library": "mychip"}' aria-label="Run a command" autocomplete="off" spellcheck="false"><span id="count"></span></div></section>
   <noscript>OpenVLSI Studio needs JavaScript.</noscript>
-  <script type="module" src="/studio/main.js"></script>
+  <script type="module" src="/studio/app.bundle.js"></script>
 </body>
 </html>

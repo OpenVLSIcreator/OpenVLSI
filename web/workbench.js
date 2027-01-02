@@ -142,3 +142,7 @@ initAcademyLab(switchTab);
 
 const initialHash = window.location.hash.replace(/^#/, '');
 switchTab(initialHash || 'overview', false);
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}

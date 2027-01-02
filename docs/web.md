@@ -11,9 +11,10 @@
 | `web/klayout/` | `klayout.wasm`: KLayout without its window, and the Ruby its rule decks are written in |
 | `web/icarus/` | Icarus Verilog's four programs, and what starts one from another |
 | `web/studio/gpu-worker.js`, `gpu.wgsl` | Large transistor circuits on the browser's GPU |
-| `web/studio/engine.js`, `web/stamp.mjs` | Content-hashed engine assets (`web/e/` + `web/studio/engine.json`): big files load from [jsDelivr](https://cdn.jsdelivr.net/gh/OpenVLSIcreator/openvlsi-engine@e1/) with SHA-256 Subresource Integrity and fall back to Vercel `/e/` if blocked or altered; scripts stay on Vercel. Without `engine.json`, plain `/engine/*` paths are used for local development |
+| `web/studio/engine.js`, `web/stamp.mjs`, `web/release.mjs` | Content-hashed engine assets (`web/e/` + `web/studio/engine.json`): big files load from [jsDelivr](https://cdn.jsdelivr.net/gh/OpenVLSIcreator/openvlsi-engine@e1/) with SHA-256 Subresource Integrity, an 8 s stall watchdog, and a 24-hour blocked-CDN cache, falling back to Vercel `/e/` if blocked, stalled, or altered; scripts stay on Vercel. Without a fresh `web/e/`, `web/serve.mjs` falls back to plain `/engine/*` paths for local development |
 | `web/studio/core-worker.js` | Owns the module, in a worker. The project is the folder `/work` in its memory; every change is written through to the browser's private storage (OPFS) |
-| `web/studio/` | The interface, plain modules with no build step: `main` (window, navigator, command palette), `schematic`, `layout` (WebGL 2; `solid` raises it to 3D, each layer where the process puts it), `simulate`, `waves`, `rtl`, `chip` and `inside` (a built chip), with its `timing` at every corner and its power, `explore` (a design built several ways), `measure` (a standard cell's speed beside the foundry's figures), `jobs` (what runs and has run, with Stop and its log), `device` (a transistor to bias, how it is made, and a chip by its numbers), `eye` (a fast link and its eye), `field` (wires cut, and the field about them), `board` (a design's own gates run with switches and lights, by `gates`), `soc` (a chip put together by hand); these five on `bench`; `ship` (what a shuttle asks of a chip, and the folder to hand in) |
+| `web/studio/` | The interface, bundled into `app.bundle.js` via `web/bundle-studio.mjs` (cutting Studio load requests from ~30 to 9) while keeping modules directly runnable: `main` (window, navigator, command palette), `schematic`, `layout` (WebGL 2; `solid` raises it to 3D, each layer where the process puts it), `simulate`, `waves`, `rtl`, `chip` and `inside` (a built chip), with its `timing` at every corner and its power, `explore` (a design built several ways), `measure` (a standard cell's speed beside the foundry's figures), `jobs` (what runs and has run, with Stop and its log), `kits` (create, inspect, edit, attach models/decks, validate, and export custom process kits), `device` (a transistor to bias, how it is made, and a chip by its numbers), `eye` (a fast link and its eye), `field` (wires cut, and the field about them), `board` (a design's own gates run with switches and lights, by `gates`), `soc` (a chip put together by hand); these five on `bench`; `ship` (what a shuttle asks of a chip, and the folder to hand in) |
+| `web/sw.js` | Offline service worker: cache-first for immutable `/e/*` and jsDelivr `openvlsi-engine@*` assets, network-first with offline fallback for the app shell, preserving COOP/COEP headers |
 
 Any command can be run from **Find a command** (⌘K): its form is made from its own schema, so a command added to the desktop app is in the browser too.
 
@@ -28,14 +29,16 @@ node web/studio/check.mjs       # the whole page in a real Chrome, by keys and c
 node web/studio/check-site.mjs  # the site's first page and its tabs
 node web/studio/check-lessons.mjs   # the lessons, each step of them
 node web/studio/check-digital.mjs   # a testbench, its waveforms, an FPGA's bitstream; the three can run at once
+node web/bundle-studio.mjs          # bundles Studio static UI modules into web/studio/app.bundle.js
 node web/stamp.mjs                  # stamps web/engine and web/wasm into content-hashed web/e/ + web/studio/engine.json
-node web/studio/check-engine.mjs    # checks CDN loading, blocked/tampered fallback, repeat-visit cache, and plain-path mode
+node web/studio/check-engine.mjs    # checks CDN loading, stalled/blocked/tampered fallback, 24h cache, Process Kits, mobile, and plain-path mode
 node web/verify-cdn.mjs             # verifies every file on jsDelivr matches its SHA-256 SRI checksum and COEP headers
+node web/release.mjs --tag e2 --deploy prod  # one-command bundle, stamp, tag/push openvlsi-engine, verify CDN, test, and deploy
 ```
 
 The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`): browsers give threads to isolated pages only.
 
-**Delivery & privacy:** Production serves big immutable WebAssembly modules and process packs from jsDelivr (`OpenVLSIcreator/openvlsi-engine`, immutable tags `e1`, `e2`, ...) verified by SHA-256 Subresource Integrity, with Vercel `/e/` as an automatic backup if jsDelivr is blocked, slow (>4 s probe), or returns altered bytes. Setting `"cdn": ""` in `web/studio/engine.json` and redeploying disables jsDelivr cleanly. Because assets fetch from jsDelivr, jsDelivr sees visitors' IP addresses when Studio opens; designs and projects still never leave your browser.
+**Delivery & privacy:** Production serves big immutable WebAssembly modules and process packs (39.7 MB gzipped across 31 files: core 5.2 MB, KLayout 5.2 MB, Yosys 9.9 MB, OpenROAD 11.0 MB, Icarus 1.0 MB, TreeSPICE 0.9 MB, plus packs) from jsDelivr (`OpenVLSIcreator/openvlsi-engine`, immutable tags `e1`, `e2`, ...) verified by SHA-256 Subresource Integrity, with Vercel `/e/` as an automatic backup if jsDelivr is blocked, slow (>4 s probe), stalls mid-transfer (>8 s without data), or returns altered bytes. Blocked networks are remembered for 24 hours in Cache Storage so repeat visits skip the probe. Setting `"cdn": ""` in `web/studio/engine.json` and redeploying disables jsDelivr cleanly. Because assets fetch from jsDelivr, jsDelivr sees visitors' IP addresses when Studio opens; designs and projects still never leave your browser.
 
 ## One net in every view
 
@@ -68,7 +71,7 @@ Every one of those says the same in both, word for word, but for the size of a c
 
 **Look inside** draws the chip from above: a map of its cells, pins, power or wires tile by tile, the clock's tree, and the slowest paths from cell to cell; a click says all there is about the cell or net under it.
 
-**Test the chip** then tries what was built with the design's own testbench: **Test its gates** runs the routed netlist in Icarus with its wires' delays (IHP, whose cells come with Verilog models), and **Run its transistors** every transistor of the layout with its wires' resistance and capacitance, in TreeSPICE's fast transient, each output compared with the testbench's at each clock. The counter's 1,418 transistors take 3 s for twenty clocks. The tools are about 25 MB to fetch, once.
+**Test the chip** then tries what was built with the design's own testbench: **Test its gates** runs the routed netlist in Icarus with its wires' delays (IHP, whose cells come with Verilog models), and **Run its transistors** every transistor of the layout with its wires' resistance and capacitance, in TreeSPICE's fast transient, each output compared with the testbench's at each clock. The counter's 1,418 transistors take 3 s for twenty clocks. The flow tools are about 21 MB gzipped to fetch, once (Yosys 9.9 MB, OpenROAD 11.0 MB, plus process pack).
 
 ```bash
 OPENROAD_DIR=... YOSYS_DIR=... (and the libraries web/openroad/build.sh names) sh web/openroad/build.sh   # half an hour, once
@@ -132,7 +135,7 @@ BSIM3 and EKV are left out: their Verilog-A sources do not say that they may be 
 
 ## Design rules, LVS and parasitics
 
-**DRC** and **LVS** in a layout's toolbar run the foundry's own decks, unchanged, in KLayout itself. It is a program of its own (GPL version 3) that the worker fetches with the first check (4.6 MB) and lends to the engine, which starts it as the desktop app does. A run is a fresh instance that reads and writes the project's files, and is gone after it. What was found is listed by rule, and a click shows each place. When LVS matches, **Simulate it as laid out** reads the wires' resistance and capacitance back, runs the cell's own test bench on them beside the schematic (`verify_extract`, `ade_layout_compare`), and shows both curves and what each result became.
+**DRC** and **LVS** in a layout's toolbar run the foundry's own decks, unchanged, in KLayout itself. It is a program of its own (GPL version 3) that the worker fetches with the first check (5.2 MB gzipped) and lends to the engine, which starts it as the desktop app does. A run is a fresh instance that reads and writes the project's files, and is gone after it. What was found is listed by rule, and a click shows each place. When LVS matches, **Simulate it as laid out** reads the wires' resistance and capacitance back, runs the cell's own test bench on them beside the schematic (`verify_extract`, `ade_layout_compare`), and shows both curves and what each result became.
 
 ```bash
 KLAYOUT_DIR=... RUBY_SOURCE=... sh web/klayout/build.sh             # ten minutes, once
@@ -164,6 +167,7 @@ The desktop app has these and the page has not:
 - **Windows:** timing constraints, power intent, scan and test patterns, clock crossings, equivalence, and other specialist views. Their commands can be run from **Find a command** where the engine has them.
 - **Waveforms:** the Smith chart, strips, markers and saved setups. The page has expressions and two cursors.
 - **Scripts:** the Tcl and Python consoles, recorded scripts and menus of one's own.
-- **A process kit of one's own:** the commands are there (`kit_create`, `kit_set`, `kit_check`), a screen for them is not.
+
+Custom process kits can be created, edited, attached with local model/deck files, validated (`kit_check`), installed, and exported from **Project > Process kits...** (or `/studio?open=kits`).
 
 A page has 4 GB of memory at most, so check a whole chip on the desktop. It is tested in Chrome only.

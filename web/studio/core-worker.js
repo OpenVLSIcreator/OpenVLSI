@@ -88,6 +88,17 @@ async function ensureEngine() {
   }
   return eng;
 }
+// Preload engine.json and openvlsi_core.wasm as soon as the worker spawns, while main.js finishes initializing
+const preloadedCore = ensureEngine().then((e) => e.wasm('openvlsi_core.wasm'));
+preloadedCore.catch(() => {});
+
+function progressOf(label) {
+  return ({ loaded, total }) => {
+    const mb = (n) => (n / (1024 * 1024)).toFixed(1);
+    const detail = total > 0 ? `${label} (${mb(loaded)} / ${mb(total)} MB)` : `${label} (${mb(loaded)} MB)`;
+    postMessage({ event: 'fetching', what: detail });
+  };
+}
 
 // ---- The processes' own model files (web/core/models/build.sh), fetched when a project first simulates in that process
 const PACKS = ['sky130hd', 'ihp-sg13g2'], packs = new Map();
@@ -98,7 +109,10 @@ function pack(kit) {
   if (!packs.has(kit)) {
     packs.set(kit, (async () => {
       postMessage({ event: 'fetching', what: `the models and rules of ${kit}` });
-      const e = await ensureEngine(), [{ unzip }, buf] = await Promise.all([import('/studio/zip.js'), e.bytes(`packs/${kit}.zip`)]);
+      const e = await ensureEngine(), [{ unzip }, buf] = await Promise.all([
+        import('/studio/zip.js'),
+        e.bytes(`packs/${kit}.zip`, { onProgress: progressOf(`models and rules of ${kit}`) }),
+      ]);
       for (const [f, bytes] of Object.entries(await unzip(buf))) put(f.startsWith('flow/') ? `/flow/platforms/${kit}/${f.slice(5)}` : `/packs/${kit}/${f}`, bytes);
       put('/flow/Makefile', new Uint8Array());  // where the engine looks for rule decks
       postMessage({ event: 'fetched', what: `The models and rules of ${kit}` });
@@ -118,8 +132,9 @@ function fetchKlayout() {
   return klayout ??= (async () => {
     postMessage({ event: 'fetching', what: 'KLayout, which checks layouts' });
     const e = await ensureEngine();
-    const programPromise = e.wasm('klayout.wasm');
-    e.importScript('klayout.js');
+    const programPromise = e.wasm('klayout.wasm', { onProgress: progressOf('KLayout') });
+    programPromise.catch(() => {});
+    await e.importScript('klayout.js');
     const program = await programPromise;
     (m.tools ??= {}).klayout = (args, dir) => {
       const check = /report(?:_file)?=\S*\/6_(drc|lvs)\./.exec(args.join(' '))?.[1];
@@ -140,8 +155,9 @@ function fetchIcarus() {
     const names = ['iverilog', 'ivlpp', 'ivl', 'vvp'];
     const modsPromise = Promise.all(names.map(async (n) => [n, await e.wasm(`icarus/${n}.wasm`)]));
     const incPromise = Promise.all(['constants.vams', 'disciplines.vams'].map(async (f) => [f, await e.text(`icarus/${f}`)]));
-    e.importScript('icarus/icarus.js');
-    for (const n of names) e.importScript(`icarus/${n}.js`);
+    modsPromise.catch(() => {}); incPromise.catch(() => {});
+    await e.importScript('icarus/icarus.js');
+    for (const n of names) await e.importScript(`icarus/${n}.js`);
     const programs = Object.fromEntries((await modsPromise).map(([n, module]) => [n, { create: self[`create_${n}`], module }]));
     const includes = Object.fromEntries(await incPromise);
     const stop = m.ccall('ov_stop', 'number'), run = icarusOn(m.FS, programs, includes, () => Atomics.load(new Uint8Array(m.HEAPF32.buffer), stop) === 1);
@@ -162,19 +178,18 @@ function fetchCells(kit) {
 // keeps it. Nothing of it is in this site.
 const things = new Map();
 async function fetchThings(kit, paths, more = []) {  // those the files name, and more by name
+  const e = await ensureEngine();
   const list = (await (things.list ??= fetch('/studio/assets.json').then((r) => r.json())))[kit];
   if (!list) return;
   const text = paths.map((f) => { try { return m.FS.readFile(f, { encoding: 'utf8' }); } catch { return ''; } }).join('\n');
   await Promise.all(Object.entries(list.things).filter(([name]) => more.includes(name) || new RegExp(`\\b${name}\\b`).test(text)).map(([name, files]) => {
     if (!things.has(name)) things.set(name, (async () => {
       postMessage({ event: 'fetching', what: `${name} (${(files.reduce((a, f) => a + f[1], 0) / 1e6).toFixed(1)} MB, once): ${list.whose}` });
-      const kept = await caches?.open('openvlsi-assets').catch(() => null);
-      await Promise.all(files.map(async ([f, , sum]) => {
-        const url = list.from + f, r = await kept?.match(url) ?? await fetch(url);
-        if (!r.ok) throw new Error(`${f} did not load (${r.status})`);
-        const copy = r.clone(), bytes = new Uint8Array(await r.arrayBuffer()), got = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('');
-        if (got !== sum) { await kept?.delete(url); throw new Error(`${f} is not the file it should be`); }
-        await kept?.put(url, copy).catch(() => {});
+      await Promise.all(files.map(async ([f, expectedBytes, sum]) => {
+        const bytes = await e.fetchChecked(list.from + f, sum, {
+          expectedBytes,
+          onProgress: expectedBytes > 2e6 ? progressOf(name) : null,
+        });
         put(`/flow/platforms/${kit}/${f}`, bytes);
       }));
       put('/flow/Makefile', new Uint8Array());  // by which the engine knows the folder: a memory is also simulated with no flow here
@@ -200,11 +215,11 @@ const stopper = () => { const stop = m.ccall('ov_stop', 'number'); return () => 
 let yosys = null;  // by itself it makes gates of a design, to count or to run
 function fetchYosys() {
   return yosys ??= (async () => {
-    postMessage({ event: 'fetching', what: 'Yosys, which makes gates of Verilog (10 MB, once)' });
+    postMessage({ event: 'fetching', what: 'Yosys, which makes gates of Verilog (9.5 MB, once)' });
     const e = await ensureEngine();
-    const module = await e.wasm('openroad/yosys.wasm.gz');  // (first: a script can be loaded but once, should this be tried again)
-    e.importScript('openroad/flow.js');
-    e.importScript('openroad/yosys.js');
+    const module = await e.wasm('openroad/yosys.wasm.gz', { onProgress: progressOf('Yosys') });  // (first: a script can be loaded but once, should this be tried again)
+    await e.importScript('openroad/flow.js');
+    await e.importScript('openroad/yosys.js');
     (m.tools ??= {}).yosys = toolOn(m.FS, 'yosys', { create: createYosys, module }, stopper());
     given('yosys');
     postMessage({ event: 'fetched', what: 'Yosys' });
@@ -213,10 +228,17 @@ function fetchYosys() {
 function fetchFlow(kit, builds) {
   flow ??= (async () => {
     await fetchYosys();
-    postMessage({ event: 'fetching', what: 'OpenROAD, which builds chips (about 18 MB, once)' });
+    postMessage({ event: 'fetching', what: 'OpenROAD, which builds chips (about 11 MB, once)' });
     const e = await ensureEngine();
-    const work = Promise.all([e.wasm('openroad/openroad.wasm.gz'), e.text('openroad/merge.rb'), e.text('openroad/macros.tcl'), unpack('flow', (f) => `/flow/${f}`), fetchKlayout()]);
-    e.importScript('openroad/openroad.js');
+    const work = Promise.all([
+      e.wasm('openroad/openroad.wasm.gz', { onProgress: progressOf('OpenROAD') }),
+      e.text('openroad/merge.rb'),
+      e.text('openroad/macros.tcl'),
+      unpack('flow', (f) => `/flow/${f}`),
+      fetchKlayout(),
+    ]);
+    work.catch(() => {});
+    await e.importScript('openroad/openroad.js');
     const [openroad, merge, macros] = await work;
     put('/tools/merge.rb', new TextEncoder().encode(merge)); put('/tools/macros.tcl', new TextEncoder().encode(macros)); put('/flow/Makefile', new Uint8Array());
     const tools = { openroad: toolOn(m.FS, 'openroad', { create: createOpenROAD, module: openroad, hands }, stopper()), yosys: m.tools.yosys, klayout: m.tools.klayout };
@@ -246,19 +268,25 @@ const asks = {
     step('loading the engine');
     const e = await ensureEngine();
     const coreJs = e.at('openvlsi_core.js');
-    const coreModPromise = e.wasm('openvlsi_core.wasm');
-    coreModPromise.catch(() => {});
-    e.importScript('openvlsi_core.js');
-    const coreMod = await coreModPromise;
-    m = await createOpenVLSI({
-      locateFile: (f) => e.at(f),
-      mainScriptUrlOrBlob: coreJs,
-      instantiateWasm(info, receive) {
-        WebAssembly.instantiate(coreMod, info).then((inst) => receive(inst, coreMod)).catch((err) => { postMessage({ event: 'log', line: String(err) }); });
-        return {};
-      },
-      print: (l) => l.trim() && postMessage({ event: 'log', line: l }), printErr: (l) => l.trim() && !l.startsWith('QCoreApplication') && postMessage({ event: 'log', line: l }),
-    });
+    await e.importScript('openvlsi_core.js');
+    const coreMod = await preloadedCore;
+    let failInst;
+    const instFail = new Promise((_, rej) => { failInst = rej; });
+    m = await Promise.race([
+      createOpenVLSI({
+        locateFile: (f) => e.at(f),
+        mainScriptUrlOrBlob: coreJs,
+        instantiateWasm(info, receive) {
+          WebAssembly.instantiate(coreMod, info)
+            .then((inst) => receive(inst, coreMod))
+            .catch((err) => failInst(err instanceof Error ? err : new Error(String(err))));
+          return {};
+        },
+        print: (l) => l.trim() && postMessage({ event: 'log', line: l }),
+        printErr: (l) => l.trim() && !l.startsWith('QCoreApplication') && postMessage({ event: 'log', line: l }),
+      }),
+      instFail,
+    ]);
     // Large transistor circuits run on this browser's GPU, where it has one: a worker of its own, which the engine reaches through shared memory
     if (self.navigator.gpu) {
       const gpu = new Worker('/studio/gpu-worker.js');

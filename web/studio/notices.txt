@@ -44,7 +44,7 @@ nextpnr, Project IceStorm and Project Trellis, as built by YoWASP, fetched from 
     Copyright their contributors. ISC license. https://github.com/YosysHQ/nextpnr , https://github.com/YosysHQ/icestorm ,
     https://github.com/YosysHQ/prjtrellis
 
-The processes' models and the transistor models compiled into the engine: /engine/models-notices.txt
+The processes' models and the transistor models compiled into the engine are listed below (and in MODELS-NOTICES.txt in https://github.com/OpenVLSIcreator/openvlsi-engine).
 
 The example "A RISC-V computer"
     The processor is riscv32i from OpenROAD-flow-scripts, made for a course at Oregon State University: Apache License 2.0, whose text comes with it.

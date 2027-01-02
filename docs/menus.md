@@ -31,16 +31,16 @@ written once, and a person's own item (`menu_item_set`, menu `Right-click`) goes
 | A select filter: which kinds a click or a box may take | 2 | hidden layers are left out |
 | Command options (F3): what a running command can be told, in a strip over the canvas | 1 | the layout's tools |
 | Return to Top, Descend for reading or editing, edit in place | 1 | Descend, Return; Edit in Place in a layout |
-| Hierarchy tree of the open design; where a cell is used | 1 | — |
+| Hierarchy tree of the open design; where a cell is used | 1 | - |
 | Replace across a cell or a library; find in a whole library | 1 | Find in a cell, then the Properties of all that was found |
 | Zoom to area, previous and next view | 1 | Fit, Fit Selection, In, Out, wheel, arrows |
-| Repeat the last command | 2 | — |
+| Repeat the last command | 2 | - |
 | Bindkey editor, with Virtuoso's and KLayout's sets to choose from | 2 | a list to read |
 | Display options: grid, snap, what is drawn, how deep | 2 | layout: levels, layers |
-| Align, distribute, array of copies | 2 | — |
+| Align, distribute, array of copies | 2 | - |
 | Bookmarks of a view; two cells side by side; an overview window | 3 | tabs |
-| Compare two versions of a cell, and show what changed | 2 | — |
-| Notes on the drawing | 3 | — |
+| Compare two versions of a cell, and show what changed | 2 | - |
+| Notes on the drawing | 3 | - |
 | Save an image, print | 2 | `ui_grab`, no menu item |
 
 ## Schematic and symbol
@@ -52,14 +52,14 @@ written once, and a person's own item (`menu_item_set`, menu `Right-click`) goes
 | Edit a parameter where it is written | 1 | the form |
 | Check and Save, with a list to step through and marks on the drawing | 1 | Check, a message box |
 | Highlight a net, through the hierarchy; clear | 1 | select a net |
-| Annotate: node voltages, currents, operating points (gm, vth, region) | 1 | — |
+| Annotate: node voltages, currents, operating points (gm, vth, region) | 1 | - |
 | Swap a pin | 2 | another cell for an instance: Properties |
 | Renumber instances | 2 | rename one |
 | Wide wires and buses drawn as such; split a bus | 2 | buses by name |
-| Net expressions, inherited supplies | 2 | — |
-| Off-sheet connectors, several sheets **(k)** | 3 | — |
+| Net expressions, inherited supplies | 2 | - |
+| Off-sheet connectors, several sheets **(k)** | 3 | - |
 | Symbol: pin table, arcs, selection box, a symbol from a text block, pins by side | 2 | shapes, a symbol of a schematic |
-| Print the hierarchy; a bill of devices | 2 | — |
+| Print the hierarchy; a bill of devices | 2 | - |
 
 ## Layout
 
@@ -81,7 +81,7 @@ written once, and a person's own item (`menu_item_set`, menu `Right-click`) goes
 | Rulers: angle, radius, area, several segments | 3 | Ruler |
 | Snap angles (right, diagonal, any), gravity on and off | 2 | edges within 6 pixels |
 | Layer sets saved by name; only used layers; order, stipple | 2 | Show All, Hide All, a click |
-| Trace a net's resistance; a density map | 3 | — |
+| Trace a net's resistance; a density map | 3 | - |
 | Compare two layouts (XOR) | 2 | in a gate only |
 
 ## Simulation and waveforms
@@ -94,13 +94,13 @@ written once, and a person's own item (`menu_item_set`, menu `Right-click`) goes
 | Markers: point, vertical, horizontal, delta, at an edge, at a specification; a table of them | 1 | cursors |
 | Strips: split, combine, move a trace; a second Y axis; log axes; one signal against another | 1 | one plot |
 | Calculator window: keys, a stack, functions by group, a signal by a click | 1 | a line to type in |
-| Results as a table; CSV | 1 | — |
-| Plots saved and loaded; image out | 2 | — |
+| Results as a table; CSV | 1 | - |
+| Plots saved and loaded; image out | 2 | - |
 | Histogram, eye diagram, spectrum | 2 | numbers only |
 | Overlay two runs | 2 | Compare, as a table |
 | Save and load an ADE state; copy a test; run one point | 2 | history |
 | Optimize sizes to the specifications | 2 | sweeps |
-| Report as a page | 2 | — |
+| Report as a page | 2 | - |
 
 **Calculator functions** to add to `sim/calc.h`, from ngspice's own functions and commands, Xyce's measures and the public data sheet of Synopsys's Custom WaveView: exp, ln, sin and the other plain mathematics; integral, derivative,
 running average, interpolation, a piece cut out, phase unwrapped, group delay; fft and its inverse, power density, windows; frequency, period and duty cycle against time; peak, peak to peak, mean, standard deviation, a wave's
@@ -111,11 +111,11 @@ least and greatest place; SNR, SNDR, SFDR, ENOB; INL, DNL, histogram; jitter aga
 
 | Add | | Here now |
 |---|---|---|
-| Trace a signal's driver and loads, with values from a waveform beside the code **(k)** | 1 | — |
-| Schematic of the RTL and of the gates; a path's cone of logic | 1 | — |
+| Trace a signal's driver and loads, with values from a waveform beside the code **(k)** | 1 | - |
+| Schematic of the RTL and of the gates; a path's cone of logic | 1 | - |
 | Design tree of modules, with area, cells and power | 1 | totals a stage |
 | Inspector: click a cell, net or pin and see all there is, with links | 1 | layout picks |
-| Clock tree viewer: skew and latency by branch, picked on the layout | 1 | — |
+| Clock tree viewer: skew and latency by branch, picked on the layout | 1 | - |
 | Heat maps: placement density, congestion (estimated and routed), power, voltage drop | 1 | voltage drop |
 | Slack histogram; paths by group; a path and its cones drawn | 1 | the worst paths, one drawn |
 | Floorplan: cores by utilization and ratio, rows, halos, blockages, regions; pins placed by side | 1 | die, memories |
@@ -123,10 +123,10 @@ least and greatest place; SNR, SNDR, SFDR, ENOB; INL, DNL, histogram; jitter aga
 | Run one stage, stop after one, go on from one | 1 | whole runs |
 | Constraints editor: clocks, delays in and out, exceptions, and what they leave out | 1 | an SDC file |
 | Filler, tap and spare cells as choices | 2 | in the flow |
-| Highlight by module, by net, by selection, in colours | 2 | — |
+| Highlight by module, by net, by selection, in colours | 2 | - |
 | Resize or buffer from the layout, too | 2 | from a path |
 | DRC and antenna findings of the router, stage by stage | 2 | the final DRC |
-| Power domains (UPF) | 3 | — |
+| Power domains (UPF) | 3 | - |
 
 ## Terminal
 

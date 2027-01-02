@@ -9,15 +9,17 @@ async function ensureLoaded() {
     eng = await import('/studio/engine.js');
     await eng.ready();
   }
-  const modPromise = compiledModule ? null : eng.wasm('wasm/treespice.wasm');
+  const modPromise = compiledModule ? null : eng.wasmWithSize('wasm/treespice.wasm');
+  modPromise?.catch(() => {});
   if (!factoryFn) {
-    eng.importScript('wasm/treespice.js');
+    await eng.importScript('wasm/treespice.js');
     factoryFn = self.createTreeSpice || (typeof createTreeSpice === 'function' ? createTreeSpice : null);
     if (!factoryFn) throw new Error('createTreeSpice factory not found');
   }
   if (!compiledModule) {
-    compiledModule = await modPromise;
-    wasmByteLength = eng.size('wasm/treespice.wasm') || 2437871;
+    const res = await modPromise;
+    compiledModule = res.module;
+    wasmByteLength = res.bytes;
   }
 }
 

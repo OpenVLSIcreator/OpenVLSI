@@ -128,6 +128,10 @@ class Shell {
   }
 
   // ---- Making things
+  async kits(kitName = null) {
+    const { KitView } = await import('./kits.js');
+    return this.show(new KitView(this, kitName), 'design', 'Process kits', { kits: true });
+  }
   async bench(what = 'device', design = null) {
     const of = { device: ['DeviceView', 'A transistor'], eye: ['EyeView', 'A fast link'], field: ['FieldView', 'Wires and their field'], board: ['BoardView', design ? `${design.design} on a board` : 'A board'], soc: ['SocView', 'A chip by hand'] }[what], v = new (await import(`./${what}.js`))[of[0]](this, this.active, design);
     this.show(v, 'wave', of[1]); return v;
@@ -198,7 +202,7 @@ class Shell {
   // ---- Any command
   palette() {
     const find = el('input', { placeholder: 'Find a command or a cell', 'aria-label': 'Find a command or a cell', autocomplete: 'off' }), list = el('div', { class: 'choices', role: 'listbox' });
-    const all = [{ name: 'New library', run: () => this.newLibrary() }, { name: 'New digital design', run: () => this.newRtl() }, { name: 'Standard cells of a process', run: () => this.standardCells() }, { name: 'A transistor to try', run: () => this.bench() }, { name: 'A fast link to try', run: () => this.bench('eye') }, { name: 'Wires and their field, of this layout or an example', run: () => this.bench('field') }, { name: 'A board to try, its design run gate by gate', run: () => this.bench('board') }, { name: 'A chip put together by hand', run: () => this.bench('soc') }, { name: 'Jobs', run: jobs }, { name: 'Export the project', run: () => this.exportProject() }, { name: 'Open a project file', run: () => this.importProject() }, { name: 'Keyboard shortcuts', run: keys }, { name: 'What it is made of (licenses)', run: notices },
+    const all = [{ name: 'New library', run: () => this.newLibrary() }, { name: 'New digital design', run: () => this.newRtl() }, { name: 'Process kits', about: 'Create, inspect, and edit process kits', run: () => this.kits() }, { name: 'Standard cells of a process', run: () => this.standardCells() }, { name: 'A transistor to try', run: () => this.bench() }, { name: 'A fast link to try', run: () => this.bench('eye') }, { name: 'Wires and their field, of this layout or an example', run: () => this.bench('field') }, { name: 'A board to try, its design run gate by gate', run: () => this.bench('board') }, { name: 'A chip put together by hand', run: () => this.bench('soc') }, { name: 'Jobs', run: jobs }, { name: 'Export the project', run: () => this.exportProject() }, { name: 'Open a project file', run: () => this.importProject() }, { name: 'Keyboard shortcuts', run: keys }, { name: 'What it is made of (licenses)', run: notices },
       ...[...cellsKnown].sort((a, b) => GIVEN.test(a.library) - GIVEN.test(b.library)).map((c) => ({ name: `${c.cell} ${c.view}`, about: c.library, run: () => this.open(c, c.type) })), ...[...commands.values()].map((c) => ({ name: c.name, about: c.description, run: () => this.command(c.name) }))];
     let shown = [], k = 0;
     const show = () => {
@@ -223,7 +227,7 @@ class Shell {
     const [all, whole, learn] = await Promise.all([look('starter_list'), look('rtl_examples'), this.lessons.cards()]), mine = cellsKnown.filter((c) => c.type !== 'symbol' && !GIVEN.test(c.library)).slice(0, 12);
     renew($('start'), el('div', { class: 'welcome' }, el('h1', {}, 'OpenVLSI Studio'), el('p', {}, 'Draw, simulate and lay out a circuit. The engine is the desktop app\'s own, running in this browser; your designs stay on this computer.'),
       el('div', { class: 'cols' },
-        el('section', {}, el('h2', {}, 'Start'), el('button', { class: 'link', onclick: () => this.newLibrary() }, 'New library'), el('button', { class: 'link', onclick: () => this.newRtl() }, 'New digital design'), el('button', { class: 'link', onclick: () => this.importProject() }, 'Open a project file'), el('button', { class: 'link', onclick: () => this.palette() }, 'Find a command'),
+        el('section', {}, el('h2', {}, 'Start'), el('button', { class: 'link', onclick: () => this.newLibrary() }, 'New library'), el('button', { class: 'link', onclick: () => this.newRtl() }, 'New digital design'), el('button', { class: 'link', onclick: () => this.kits() }, 'Process kits'), el('button', { class: 'link', onclick: () => this.importProject() }, 'Open a project file'), el('button', { class: 'link', onclick: () => this.palette() }, 'Find a command'),
           mine.length ? el('h2', {}, 'In this project') : null, mine.map((c) => el('button', { class: 'link', onclick: () => this.open(c, c.type) }, `${c.cell} ${c.view}`, el('small', {}, c.library)))),
         el('section', {}, el('h2', {}, 'Learn by doing: the app looks at your drawing and ticks each step'), learn, el('h2', {}, 'Examples, made and simulated here'), whole.map((s) => el('button', { class: 'example', title: s.whose, onclick: () => this.example(s.example) }, el('b', {}, s.title), el('span', {}, s.summary))), all.map((s) => el('button', { class: 'example', onclick: () => this.starter(s.id) }, el('b', {}, s.title), el('span', {}, s.summary)))))));
   }
@@ -258,7 +262,7 @@ async function notices() {
   ]);
   dialog({ title: 'What OpenVLSI Studio is made of', wide: true, body: el('pre', { class: 'notices', tabindex: '0' }, `${own}\n${models}`) });
 }
-$('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, { text: 'Standard cells of a process…', run: () => shell.standardCells() }, { text: 'A transistor to try…', run: () => shell.bench() }, { text: 'A fast link to try…', run: () => shell.bench('eye') }, { text: 'Wires and their field…', run: () => shell.bench('field') }, { text: 'A board to try…', run: () => shell.bench('board') }, { text: 'A chip by hand…', run: () => shell.bench('soc') }, { text: 'Jobs…', run: jobs }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'What it is made of', run: notices }, '-', { text: 'Keyboard shortcuts', run: keys }]); });
+$('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, { text: 'Process kits…', run: () => shell.kits() }, { text: 'Standard cells of a process…', run: () => shell.standardCells() }, { text: 'A transistor to try…', run: () => shell.bench() }, { text: 'A fast link to try…', run: () => shell.bench('eye') }, { text: 'Wires and their field…', run: () => shell.bench('field') }, { text: 'A board to try…', run: () => shell.bench('board') }, { text: 'A chip by hand…', run: () => shell.bench('soc') }, { text: 'Jobs…', run: jobs }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'What it is made of', run: notices }, '-', { text: 'Keyboard shortcuts', run: keys }]); });
 // A key pressed while nothing has the focus is for the drawing in front: its shortcuts work without a click in it first
 addEventListener('keydown', (e) => {
   const c = shell.active?.surface?.canvas;
@@ -311,7 +315,12 @@ try {
   const asked = new URLSearchParams(location.search), lesson = asked.get('lesson'), view = asked.get('open');  // (from the site's first page)
   if (lesson || view) history.replaceState(null, '', location.pathname);
   if (lesson && (await shell.lessons.list()).some((l) => l.lesson === lesson)) shell.lessons.start(lesson);
+  else if (view === 'kits') shell.kits();
   else if (['device', 'eye', 'field', 'board', 'soc'].includes(view)) shell.bench(view);
   else shell.lessons.resume();
   shell.say({ kept: cellsKnown.length ? 'Your project, as you left it' : '', 'other-tab': 'Open in another tab too: what you do here is not kept', none: 'This browser keeps no files here (a private window?): export the project to keep it' }[storage]);
 } catch (e) { $('loading')?.replaceChildren(el('p', {}, `The engine did not start: ${e.message}`)); }
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}

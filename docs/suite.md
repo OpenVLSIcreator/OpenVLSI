@@ -28,14 +28,14 @@ Seen in our own app:
 | A form by device type, from the kit: fields in order, prompt, unit, default, limits | 1 | COL, BUF | names and values |
 | Width, length, fingers, multiplier that follow each other | 1 | COL, BUF | w, l, ng, m, unlinked |
 | A table of all devices: a row each, a column a parameter; group, filter, copy down, out to a file | 1 | KIC | the selection only |
-| Value on a slider, with least, most and step; keep it or go back | 1 | QS, KIC | — |
+| Value on a slider, with least, most and step; keep it or go back | 1 | QS, KIC | - |
 | A model from a file: search it, see its code, a table of the symbol's pins to the model's | 1 | KIC | typed |
-| One device left out of simulation, of layout, or of LVS; or shorted; seen at a glance | 2 | XS, KIC | — |
+| One device left out of simulation, of layout, or of LVS; or shorted; seen at a glance | 2 | XS, KIC | - |
 | What is written beside a symbol: chosen texts, size, by rule from a parameter | 2 | XS, REV | fixed labels |
-| A drawing whose pins change with a parameter (a bus's width, a switch's ways) | 3 | REV | — |
+| A drawing whose pins change with a parameter (a bus's width, a switch's ways) | 3 | REV | - |
 | Change one kind of device for another over: this one, those connected, the cell, the library, all; pins matched by place; parameters kept | 1 | EL | one instance |
-| Size from gm/Id curves | 1 | PYG | — |
-| Gate sizes by logical effort: equal delays, step-up, wire's share | 3 | EL | — |
+| Size from gm/Id curves | 1 | PYG | - |
+| Gate sizes by logical effort: equal delays, step-up, wire's share | 3 | EL | - |
 
 ## 2. Parts for a test bench
 
@@ -58,7 +58,7 @@ Here: `res cap ind vdc idc vsin vpulse vcvs iprobe port`.
 |---|---|---|---|
 | **The datasheet as the bench** (CACE): name, authors, kit; pins with kind, direction, least and most voltage and current; conditions as typical, least, most, a list, or steps (linear, logarithmic); each result with its least, typical and most, and what a miss means | 1 | CA | outputs with min and max |
 | In the same sheet: area, DRC, antenna and LVS as results that pass or fail | 1 | CA | apart |
-| A row's buttons: simulate, check, edit, copy, delete, plot, **hints**; run all; stop | 1 | CA | — |
+| A row's buttons: simulate, check, edit, copy, delete, plot, **hints**; run all; stop | 1 | CA | - |
 | What it runs on: schematic, layout or extracted; make the netlist again or not; how many at once | 1 | CA | config view |
 | Results of a row: table, the conditions held, the one to use as x axis; a page as HTML | 1 | CA | Detail |
 | Named benches in a drop-list, a corner matrix with each (libraries, variables by range, temperature) | 1 | MON, KIC | tests |
@@ -97,20 +97,20 @@ resistor on nodes left hanging. **(XY)** P1.
 | A run rerun as it was; a failed step packed up to send to someone | 2 | SC | runs kept |
 | Click a net for its voltage, a pin for its current | 1 | KIC, COL | Plot Net |
 | Outputs chosen on the drawing | 1 | COL, VEM | typed |
-| Operating point beside each device, at the plot's cursor | 1 | XS | — |
-| A plot on the schematic itself | 1 | XS | — |
+| Operating point beside each device, at the plot's cursor | 1 | XS | - |
+| A plot on the schematic itself | 1 | XS | - |
 | Kinds of plot: x-y, polar, Smith (impedance, admittance), table, 3D, timing, truth table | 1 | QS | one plot |
-| Its form: line and marker styles, colour by sweep step, left and right axis, log, limits, number format | 1 | QS | — |
+| Its form: line and marker styles, colour by sweep step, left and right axis, log, limits, number format | 1 | QS | - |
 | Marker's form: place, digits, real and imaginary or size and angle, Z0 | 1 | QS | cursors |
-| Live readouts fixed to a plot: slope, delta, mean, peak to peak, RMS | 1 | CWV | — |
+| Live readouts fixed to a plot: slope, delta, mean, peak to peak, RMS | 1 | CWV | - |
 | Measurement tool: time, frequency, statistics, level, S; drawn on the wave; saved and used on the next run | 1 | CWV | expressions |
-| Toolboxes: ADC (histogram, INL, DNL, SNR, SFDR, ENOB); jitter against an ideal or real reference; eye with its opening found | 2 | CWV | — |
-| Analog to digital and back; data thinned to an error | 2 | CWV | — |
-| Out: a trace or the whole plot as CSV, PNG, SVG | 1 | QS, KIC | — |
+| Toolboxes: ADC (histogram, INL, DNL, SNR, SFDR, ENOB); jitter against an ideal or real reference; eye with its opening found | 2 | CWV | - |
+| Analog to digital and back; data thinned to an error | 2 | CWV | - |
+| Out: a trace or the whole plot as CSV, PNG, SVG | 1 | QS, KIC | - |
 | Corners with their variables, libraries, temperature | 1 | MON, CA | a table |
 | Requirements first, tests given out, linked; late and missing ones shown; a report | 1 | CWP | tables |
 | Extracted netlist with every corner in one; from a net to its R and C on the layout and back; parts from layout, the rest from the schematic | 1 | CWP | Compare |
-| RF helpers: matching (L, stubs, stages), attenuators, filters active and passive, combiners, line calculator, receiver budget | 3 | QS | — |
+| RF helpers: matching (L, stubs, stages), attenuators, filters active and passive, combiners, line calculator, receiver budget | 3 | QS | - |
 
 ## 6. Schematic, symbol and layout
 
@@ -166,56 +166,56 @@ a program (MAGICAL, ALIGN) are proposed, and can be changed.
 |---|---|---|---|
 | Run window: a column of steps (rules, inputs, outputs, run control, transcript), those not filled in marked; run; results open after | 1 | TAM, NUS | a few fields |
 | DRC inputs: whole hierarchy or flat; from the window or a file; top cell; an area; ticks from the deck: off-grid, angle, antenna, recommended rules | 1 | TAM, ETH | recommended on or off |
-| Outputs: results file, a summary replaced or added to | 2 | NUS | — |
+| Outputs: results file, a summary replaced or added to | 2 | NUS | - |
 | Results: every check with a tick or cross and its count; filters: all, not solved; numbered results, two clicks to go there; the rule's words and place in the deck beneath | 1 | TAM, NUS | markers by rule |
-| Only the layers a rule is about, lit as one steps | 1 | NUS, RVE | — |
-| Antenna and density results with their numbers: ratio, area a layer, window | 2 | SIE | — |
-| Left out with a reason; kept over runs, and dropped when the shape changes; a page of them | 1 | RVE | — |
+| Only the layers a rule is about, lit as one steps | 1 | NUS, RVE | - |
+| Antenna and density results with their numbers: ratio, area a layer, window | 2 | SIE | - |
+| Left out with a reason; kept over runs, and dropped when the shape changes; a page of them | 1 | RVE | - |
 | LVS run: layout against netlist, netlist against netlist, or extraction alone; cells that match by name | 1 | TAM | layout against schematic |
 | LVS results: extraction's and comparison's apart; a table by cell of nets, devices, ports on each side and the difference; wrong nets, ports, devices | 1 | SIE, ETH | differences listed |
-| Both netlists drawn side by side, lit together | 2 | SIE | — |
-| Each error in a plain sentence; a short walked, cut for trial, and checked again without a new run | 1 | RVE | — |
+| Both netlists drawn side by side, lit together | 2 | SIE | - |
+| Each error in a plain sentence; a short walked, cut for trial, and checked again without a new run | 1 | RVE | - |
 | LVS settings: pins that may be traded, series and parallel joined, tolerances, classes said to be equal, cells as black boxes, smallest C and largest R, split gates | 1 | NET, KL | fixed |
 | Extraction: R, C, both; coupled or to ground; ground's name; nets chosen; names of layout or schematic | 1 | NJI, UCR | R and coupling |
-| Its finer settings: halo, step, thresholds for C and R, short pieces joined or not | 2 | MG | — |
-| Nets by resistance and capacitance, sorted; between two points, the path lit | 1 | SIE, RVE | — |
+| Its finer settings: halo, step, thresholds for C and R, short pieces joined or not | 2 | MG | - |
+| Nets by resistance and capacitance, sorted; between two points, the path lit | 1 | SIE, RVE | - |
 | Checks by path: ESD, overvoltage by voltages carried through devices, domains crossed, current density, rules by voltage | 2 | PER | rules on one net |
 | Well check: contact in each well, farthest tap | 2 | EL | well with no tap |
 | Checks written by hand: the measures a rule may use (width, space, separation, notch, enclosure, overlap, grid, angles, area, holes, density, antenna) offered as a list, syntax checked | 2 | KL, KIC | kit editor's rules |
-| **Repair**: a failed check has an ordered list of cures (diodes, more passes, lower density, one cell not used, a pin moved); one is tried, run again from the stage it touches, and kept only if nothing else got worse; the deck itself is never changed | 1 | R2G | — |
+| **Repair**: a failed check has an ordered list of cures (diodes, more passes, lower density, one cell not used, a pin moved); one is tried, run again from the stage it touches, and kept only if nothing else got worse; the deck itself is never changed | 1 | R2G | - |
 
 ## 8. RTL, simulation and proof
 
 | Add | P | From | Here |
 |---|---|---|---|
 | **One time for all panes**; beside every variable, line and message, a jump: what caused this, when next, when last | 1 | IND | cursor |
-| Tree of possible causes; go back and try another | 1 | IND | — |
+| Tree of possible causes; go back and try another | 1 | IND | - |
 | Log as a table: filters on any column, kept; errors lit; messages on the wave | 1 | IND | text |
-| A print added to a line after the run, with no new run | 2 | IND | — |
-| Step forward and back through a recorded run; variables; lines that ran | 2 | IND | — |
-| Two waves compared: where they first part, signals sorted by when | 1 | WM | — |
-| A wrong value, or an X, followed back through its drivers | 1 | WM | — |
-| Values at the marker written in the source and on the schematic | 1 | SVP | — |
-| Wave as a timing drawing, and a register's fields as a picture | 2 | WD, VP | — |
+| A print added to a line after the run, with no new run | 2 | IND | - |
+| Step forward and back through a recorded run; variables; lines that ran | 2 | IND | - |
+| Two waves compared: where they first part, signals sorted by when | 1 | WM | - |
+| A wrong value, or an X, followed back through its drivers | 1 | WM | - |
+| Values at the marker written in the source and on the schematic | 1 | SVP | - |
+| Wave as a timing drawing, and a register's fields as a picture | 2 | WD, VP | - |
 | Simulator's run form: build, elaborate, run apart; what may be looked at; warnings off by code or raised to errors; X carried on; threads; time limit; seed | 1 | OT, HAM, NVC | few choices |
 | Coverage: line, branch, expression, toggle, state, user; which modules; toggles of ports only | 1 | OT, VER, NVC | one run's |
-| Runs merged, by union or by what they share; report by instance or by type, short or long | 2 | OT, NVC | — |
-| Left out by a file, with a comment and a reason | 2 | OT, NVC | — |
-| Which test earns the most | 2 | VER | — |
+| Runs merged, by union or by what they share; report by instance or by type, short or long | 2 | OT, NVC | - |
+| Left out by a file, with a comment and a reason | 2 | OT, NVC | - |
+| Which test earns the most | 2 | VER | - |
 | Regressions: a tree of tests with filters; only what a change touches; likely failures first; the same seed again; how many at once; results as XML | 1 | VU, CO | one test a run |
-| Requirements followed to tests; a page | 2 | OSV | — |
-| This warning left out: writes the line itself | 1 | VER | — |
-| Schematic of RTL: width, sign, colours, links to the source; and a simpler drawing of the flow of data | 1 | YO | — |
-| Logic played with: switches, lamps, step, next event | 1, for learners | DJ | — |
+| Requirements followed to tests; a page | 2 | OSV | - |
+| This warning left out: writes the line itself | 1 | VER | - |
+| Schematic of RTL: width, sign, colours, links to the source; and a simpler drawing of the flow of data | 1 | YO | - |
+| Logic played with: switches, lamps, step, next event | 1, for learners | DJ | - |
 | **Proof's form**: bounded, for ever, cover, liveness; depth; first steps skipped; time limit; several clocks; engines and solvers | 1 | SBY | prove |
 | Equivalence's table: matched, joined, split; a strategy each | 2 | EQY | button |
-| Connections proved from a table of source and destination, a path checked first | 2 | OT, JAS | — |
-| Setup for proof: signal cut and left free, clocks with ratio and edges, reset, assumptions | 1 | OT | — |
+| Connections proved from a table of source and destination, a path checked first | 2 | OT, JAS | - |
+| Setup for proof: signal cut and left free, clocks with ratio and edges, reset, assumptions | 1 | OT | - |
 | More uses of proof: registers, X, unreachable code, security, low power, datapath, a circuit against its later version | 2 | JAS, VCF | equivalence |
-| A RISC-V core proved: which checks, how deep each | 2 | RVF | — |
-| Registers from a table or SystemRDL: RTL, C header, pages, UVM model, IP-XACT | 2 | PRD, RGG | — |
-| IP blocks: bus interfaces, ports, memory maps, files, and a drawing that joins them | 2 | KAC | — |
-| C to RTL: clock, unroll, arrays, pipeline; several settings compared; delay seen on its graph | 3 | XLS, DYN | — |
+| A RISC-V core proved: which checks, how deep each | 2 | RVF | - |
+| Registers from a table or SystemRDL: RTL, C header, pages, UVM model, IP-XACT | 2 | PRD, RGG | - |
+| IP blocks: bus interfaces, ports, memory maps, files, and a drawing that joins them | 2 | KAC | - |
+| C to RTL: clock, unroll, arrays, pipeline; several settings compared; delay seen on its graph | 3 | XLS, DYN | - |
 
 ## 9. Synthesis, place and route
 
@@ -226,16 +226,16 @@ Sections of one window over a run: most is data OpenROAD already gives us.
 | Add | P | From | Here |
 |---|---|---|---|
 | **What is seen and selectable**, a row a kind: nets (signal, power, ground, clock, reset, tie, scan, analog); cells (plain, sequential, clock buffer, clock gate, level shifter, fill, tap, tie, antenna, macro, pad, bump); rows, tracks, grids, pins, regions; saved | 1 | OR | layers |
-| Tree of modules with counts and area; choose or light what is inside; its colour | 1 | OR | — |
+| Tree of modules with counts and area; choose or light what is inside; its colour | 1 | OR | - |
 | Inspector: next and back over the selection, its paths, a buffer put on a net | 1 | OR | layout picks |
-| Highlight in eight numbered groups; a window of what is chosen and lit | 1 | OR | — |
-| Right click: nets in, nets out, its buffer tree; clear by kind | 1 | OR | — |
-| Find by kind, name and property, by command too | 1 | OR | — |
-| Focus on chosen nets, the rest hidden; cone before and after a pin | 1 | OR | — |
+| Highlight in eight numbered groups; a window of what is chosen and lit | 1 | OR | - |
+| Right click: nets in, nets out, its buffer tree; clear by kind | 1 | OR | - |
+| Find by kind, name and property, by command too | 1 | OR | - |
+| Focus on chosen nets, the rest hidden; cone before and after a pin | 1 | OR | - |
 | **Heat maps**: density, pins, routing, estimated wires, power, drop; grid, least, most, log, reversed, numbers shown, legend | 1 | OR | voltage drop |
-| Clock tree: by clock and corner; drawn on the layout; a branch hidden; its path lit | 1 | OR, BRE | — |
+| Clock tree: by clock and corner; drawn on the layout; a branch hidden; its path lit | 1 | OR, BRE | - |
 | Labels, rulers with names | 2 | OR | Ruler |
-| Pictures and films by script; the whole run as one page to send | 2 | OR | — |
+| Pictures and films by script; the whole run as one page to send | 2 | OR | - |
 | Flow as a graph: click a step for numbers and files; a table of runs side by side | 1 | SC | runs, stages |
 | A list of steps, each with state, run, settings, log, and "stop after this" | 1 | QF | whole runs |
 
@@ -244,7 +244,7 @@ Sections of one window over a run: most is data OpenROAD already gives us.
 | Add | P | From | Here |
 |---|---|---|---|
 | Modes, corners and wiring as a table of cases | 1 | STA | by command |
-| Constraints checked, a tick each: inputs with no delay, outputs, no clock, several clocks, ends with no limit, loops | 1 | STA | — |
+| Constraints checked, a tick each: inputs with no delay, outputs, no clock, several clocks, ends with no limit, loops | 1 | STA | - |
 | Synthesis form: strategy, hierarchy kept or not and from what size, adders, multipliers, clock gating, cells not used, warnings that stop the run | 1 | LL, ORF | text |
 | Several strategies tried and compared | 1 | LL | exploration |
 | Reports: timing, area, gates, clock gating, power | 1 | BRE | per stage |
@@ -258,9 +258,9 @@ Sections of one window over a run: most is data OpenROAD already gives us.
 | Floorplan as a picture before the run | 1 | HAM | tab |
 | Global connections: rows of cell pattern, pin pattern, net, region; run; clear | 1 | OR | the flow's |
 | Rings (width, space, offset), straps by pitch or by a share of the tracks, rails | 1 | LL, HAM | straps by layer |
-| Grid checked before it is built; failed vias listed; taken out again | 1 | OR | — |
-| Power switches in a chain or star | 3 | OR | — |
-| Bumps: a grid with some left out, seen from the chip and from the board | 3 | HAM | — |
+| Grid checked before it is built; failed vias listed; taken out again | 1 | OR | - |
+| Power switches in a chain or star | 3 | OR | - |
+| Bumps: a grid with some left out, seen from the chip and from the board | 3 | HAM | - |
 | Memory made of standard cells, or by a compiler: words, bits, write mask, ports; corners; what comes out | 2 | OR, RAM | IHP's |
 
 ### Placement, clock, routing
@@ -268,7 +268,7 @@ Sections of one window over a run: most is data OpenROAD already gives us.
 | Add | P | From | Here |
 |---|---|---|---|
 | Clock's form: groups by size and diameter, buffers for root and leaves, limits, wire rule, useful skew | 1 | LL, BRE | the flow's |
-| Its debugger: tree against time, longest path lit in a colour | 1 | BRE | — |
+| Its debugger: tree against time, longest path lit in a colour | 1 | BRE | - |
 | Wells' taps, ties, fillers, decoupling to a wished total | 2 | HAM, OR | in the flow |
 | Repair's form: which moves, in what order, margins, power given back | 1 | ORF, LL | margins |
 | Antennas by jumps or by diodes | 1 | LL | the flow's |
@@ -276,7 +276,7 @@ Sections of one window over a run: most is data OpenROAD already gives us.
 | Changes by hand from a list: buffers, diodes, cells swapped | 1 | LL | from a path |
 | Block handed on: outline, timing model a corner, its edge logic | 2 | BRE, STA | Make Block |
 | Settings searched: least, most, step a knob; way of searching; weights for speed, power, area; runs drawn against each other | 2 | ORF | exploration |
-| Closure in one cockpit: netlist, slack, path, layout; many changes at once; **why this one cannot be mended** | 1 | PC | — |
+| Closure in one cockpit: netlist, slack, path, layout; many changes at once; **why this one cannot be mended** | 1 | PC | - |
 
 ### Several dies
 
@@ -291,8 +291,8 @@ Sections of one window over a run: most is data OpenROAD already gives us.
 | Add | P | From | Here |
 |---|---|---|---|
 | Timing table: columns chosen; setup, hold; from, through, to; corner; one path an end; clock spelled out; ends with no limit | 1 | OR | worst paths |
-| Slack histogram, by group and clock; a click filters the table | 1 | OR | — |
-| A path's logic levels and delay, buffers left out | 2 | OR | — |
+| Slack histogram, by group and clock; a click filters the table | 1 | OR | - |
+| A path's logic levels and delay, buffers left out | 2 | OR | - |
 | Fastest each clock can go; a path to SPICE; a margin on a path | 1 | STA | minimum period |
 | Variation, crosstalk, glitches as choices; what two clocks share taken out | 2 | HAM | derates, crosstalk |
 | Power from a stretch of a recording, or by set activity; how much was covered; the worst cells | 1 | STA | by kind and cell |
@@ -300,13 +300,13 @@ Sections of one window over a run: most is data OpenROAD already gives us.
 | Drop: still, moving with a recording, or without one; supplies as bumps, straps or all, with resistance; electromigration | 2 | OR, HAM | still and moving |
 | Scan's form: longest and most chains, clocks mixed or not, names | 2 | OR | chain count |
 | Patterns' form: coverage wished, how many to begin with, most | 2 | FA | patterns |
-| Test tool's three states (build, check, test); fault list; fail after which limit; formats out | 2 | KGP, NYC | — |
-| Failing chips to a place on the layout | 3 | CWP | — |
-| Low-power checks in three steps: intent, design, supplies; one error for each group alike | 2 | VLP | — |
+| Test tool's three states (build, check, test); fault list; fail after which limit; formats out | 2 | KGP, NYC | - |
+| Failing chips to a place on the layout | 3 | CWP | - |
+| Low-power checks in three steps: intent, design, supplies; one error for each group alike | 2 | VLP | - |
 | Libraries: corners foretold, and worked out between two | 3 | CWP | per cell |
-| Heat: still or over time; what the board and package hold; maps by layer; the loop with currents | 3 | CEL | — |
+| Heat: still or over time; what the board and package hold; maps by layer; the loop with currents | 3 | CEL | - |
 | **Ship it**: a shuttle chosen, its own checks as lights; see below | 1 | TT, WS, CF, IHP | seal ring, fill |
-| **After the chip comes back**: pick a design, set clock and pins, switches and lamps; the same Python tests on the board as in simulation | 2 | TT | — |
+| **After the chip comes back**: pick a design, set clock and pins, switches and lamps; the same Python tests on the board as in simulation | 2 | TT | - |
 
 **Shuttles as kits' files (each its own list of checks):**
 - **Tiny Tapeout (TT)**: Magic and KLayout DRC, pins, boundary, power pins, layers, cell names, analog pins, the Verilog's syntax; the form asks for title, how it works, how to test, clock, pinout.
@@ -374,13 +374,13 @@ The names are from the makers' product pages; which matches which is general kno
 | Custom layout | Virtuoso Layout | Custom Compiler | yes | basic |
 | DRC, LVS | Pegasus | IC Validator | KLayout | yes |
 | Extraction | Quantus | StarRC | ours, OpenRCX | yes |
-| Electromagnetics | EMX, Clarity | — | — | — |
+| Electromagnetics | EMX, Clarity | - |: | - |
 | Logic simulation | Xcelium | VCS, Verdi | Icarus, Verilator | basic |
 | Verification planning | vManager | Verdi | coverage | basic |
 | Formal | Jasper | VC Formal | Yosys, ABC | basic |
 | Lint, clock crossings | Jasper | SpyGlass | lint | list |
 | Equivalence | Conformal | Formality | yes | button |
-| High-level synthesis | Stratus | — | — | — |
+| High-level synthesis | Stratus | - |: | - |
 | Synthesis | Genus, Joules | Design Compiler, Fusion Compiler | Yosys | settings |
 | Place and route | Innovus | IC Compiler II, Fusion Compiler | OpenROAD | runs, floorplan |
 | Search of settings | Cerebrus | DSO.ai | yes | yes |
@@ -388,12 +388,12 @@ The names are from the makers' product pages; which matches which is general kno
 | Power, voltage drop | Voltus | PrimePower | yes | map |
 | Test | Modus | TestMAX | yes | patterns |
 | Libraries | Liberate | PrimeLib, SiliconSmart | yes | form |
-| Several dies, package | Integrity 3D-IC, Allegro X | 3DIC Compiler | — | — |
-| Heat | Celsius | — | — | — |
+| Several dies, package | Integrity 3D-IC, Allegro X | 3DIC Compiler | - |: |
+| Heat | Celsius | - |: | - |
 | System tests | Perspec | VC Portable Stimulus | firmware tests | basic |
-| Photonics | Virtuoso | OptoCompiler | — | — |
-| Device and process physics | — | Sentaurus | — | — |
-| Emulation, prototypes | Palladium, Protium | ZeBu, HAPS | out of scope: hardware | — |
+| Photonics | Virtuoso | OptoCompiler | - |: |
+| Device and process physics | - | Sentaurus | - |: |
+| Emulation, prototypes | Palladium, Protium | ZeBu, HAPS | out of scope: hardware | - |
 
 ## Order (proposed)
 

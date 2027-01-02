@@ -33,9 +33,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 ::selection { background: var(--stamp); color: #fff; }
 
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; overflow-x: clip; }
 body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: clip;
   background-color: var(--bg);
   background-image:
     radial-gradient(circle at 88% -8%, rgba(18, 155, 196, 0.11) 0%, transparent 40%),
@@ -147,12 +149,13 @@ code {
 }
 
 main {
-  max-width: 1240px; margin: 0 auto;
+  max-width: 1240px; width: 100%; margin: 0 auto;
   padding: 1.8rem clamp(1rem, 4vw, 2.5rem) 4rem;
-  display: grid; gap: 2rem;
+  display: grid; gap: 2rem; min-width: 0;
 }
 
-.tab-panel { display: grid; gap: 1.8rem; }
+.tab-panel { display: grid; gap: 1.8rem; min-width: 0; }
+.hero-copy, .panel, .section-head, .section-head > div, .tt-metrics-col, .side-col, .lay-canvas-col, .svg-stage, figure { min-width: 0; max-width: 100%; }
 .tab-panel[hidden] { display: none !important; }
 .tab-panel.entering > * {
   animation: sheet-rise 0.38s var(--ease-out) both;
@@ -236,7 +239,7 @@ h2::before {
 /* Quick-start command box with rubber-stamp copy animation (blood-lang.org nod) */
 .start-box {
   position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  background: var(--scope); color: #e8eef7;
+  background: var(--scope); color: #e8eef7; max-width: 100%; min-width: 0;
   border: 1px solid #243044; border-radius: var(--radius);
   padding: 0.72rem 0.9rem; margin-bottom: 1.25rem;
   box-shadow: 0 4px 0 rgba(20, 24, 31, 0.08);
@@ -244,7 +247,7 @@ h2::before {
 }
 .start-box code {
   background: transparent; border: 0; padding: 0; color: #dbeafe;
-  overflow-x: auto; white-space: nowrap; flex: 1;
+  overflow-x: auto; white-space: nowrap; flex: 1; min-width: 0;
 }
 .start-box .prompt { color: #ff7b6b; margin-right: 0.5rem; user-select: none; }
 .copy-btn {
@@ -390,7 +393,7 @@ select:focus, textarea:focus, .text-input:focus {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 select { padding: 0.44rem 0.7rem; font-size: 0.88rem; }
-.text-input { padding: 0.44rem 0.65rem; font-family: var(--mono); font-size: 0.82rem; min-width: 210px; }
+.text-input { padding: 0.44rem 0.65rem; font-family: var(--mono); font-size: 0.82rem; min-width: 0; width: min(260px, 100%); }
 .muted { color: var(--muted); font-size: 0.85rem; }
 .small-note { font-size: 0.8rem; margin: 0.4rem 0 0; }
 
@@ -609,6 +612,21 @@ tbody th { position: sticky; inset-inline-start: 0; background: var(--panel); fo
 @media (max-width: 920px) {
   .hero, .lab-grid, .tt-grid, .showcase-row, .three-col-plots, .two-col-plots, .sch-grid, .lay-grid, .academy-grid { grid-template-columns: 1fr; }
   .launcher-grid, .stat-strip, .card-row, .slider-grid, .slider-grid.three, .slider-grid.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .site-header { gap: 0.5rem; padding: 0.6rem 0.85rem; }
+  .header-tag { display: none; }
+  .header-actions { margin-inline-start: auto; }
+  .workbench-tabs { padding: 0 0.5rem; }
+  main { padding: 1.1rem 0.85rem 3rem; gap: 1.25rem; }
+  h1 { font-size: 1.95rem; }
+  .hero-actions .btn { flex: 1 1 auto; }
+  .start-box { padding: 0.55rem 0.65rem; font-size: 0.72rem; }
+  .stat-strip dd { font-size: 0.88rem; }
+  .panel { padding: 0.95rem; }
+  .launcher-grid, .card-row, .card-row.two-col, .slider-grid, .slider-grid.three, .slider-grid.five { grid-template-columns: 1fr; }
+  .insp-field { grid-template-columns: 96px 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

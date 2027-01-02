@@ -76,20 +76,16 @@ Manual Full-Custom SoC Builder with a `manual_only` policy that locks out automa
 | `kits/` | Process kits as data |
 | `web/` | The app in a browser: its engine and the open tools as WebAssembly, and the page's own interface |
 
-## Download (macOS Apple Silicon & Linux x86_64)
+## Download (macOS Apple Silicon & Linux Source / AppImage)
 
-Prebuilt self-contained bundles containing `OpenVLSI`, `treespice`, and `openvlsi-mcp` (ready to run for analog schematic capture, TreeSPICE simulation, layout editing, post-PEX cross-probing, 3D/EM, physics visualizer, and Academy) are published on [GitHub Releases](https://github.com/OpenVLSIcreator/OpenVLSI/releases):
+Prebuilt self-contained macOS bundles containing `OpenVLSI`, `treespice`, and `openvlsi-mcp` (ready to run for analog schematic capture, TreeSPICE simulation, layout editing, post-PEX cross-probing, 3D/EM, physics visualizer, and Academy) are published on [GitHub Releases](https://github.com/OpenVLSIcreator/OpenVLSI/releases):
 
-- **macOS (`arm64`):** Download `OpenVLSI-<version>-macos-arm64.dmg`, drag `OpenVLSI.app` to `/Applications`, and clear the macOS Gatekeeper quarantine flag on the ad-hoc signed bundle once:
+- **macOS (`arm64`):** Download `OpenVLSI-<version>-macos-arm64.dmg` (or `.zip`), drag `OpenVLSI.app` to `/Applications`, and clear the macOS Gatekeeper quarantine flag on the ad-hoc signed bundle once:
   ```bash
   xattr -dr com.apple.quarantine /Applications/OpenVLSI.app
   ```
-- **Linux (`x86_64`):** Download `OpenVLSI-<version>-linux-x86_64.AppImage`, make it executable, and run:
-  ```bash
-  chmod +x OpenVLSI-*-linux-x86_64.AppImage
-  ./OpenVLSI-*-linux-x86_64.AppImage
-  ```
-- **In-App Updates:** Installed macOS `.app` bundles and Linux AppImages include a built-in updater (`Help > Check for Updates…`, `update_check` / `update_prefs`) that checks GitHub Releases, verifies downloads against `SHA256SUMS`, and performs an atomic swap and relaunch.
+- **Linux (`x86_64`):** Releases `v0.1.0` through `v0.1.4` publish macOS binaries only; prebuilt Linux AppImages are not attached to those releases yet. On Linux, build from source below (requires Qt 6.5+ with `ShaderTools`, `Svg`, and `GuiPrivate`) and optionally package a local AppImage with `bash tools/package_linux_appimage.sh build <version>`.
+- **In-App Updates:** Installed macOS `.app` bundles (and locally packaged Linux AppImages once Linux release artifacts publish) include a built-in updater (`Help > Check for Updates...`, `update_check` / `update_prefs`) that checks GitHub Releases, verifies downloads against `SHA256SUMS`, and performs an atomic swap and relaunch.
 
 The Start tab lists four examples that open with one click (an op-amp before and after layout, an RC filter with its simulation, SkyWater's metals in 3D, a Tiny Tapeout design), the lessons with how far you are in each, and what this computer still lacks.
 
@@ -113,14 +109,17 @@ cmake --build build
 ctest --test-dir build
 ```
 
-Ubuntu 24.04 (`x86_64`):
+Ubuntu 24.04 (`x86_64`, requires Qt 6.5+; Ubuntu 24.04 apt ships Qt 6.4.2, so install Qt 6.8+ with `qtshadertools` via `aqtinstall` or the Qt installer):
 
 ```bash
 sudo apt-get install -y cmake ninja-build g++ pkg-config libsqlite3-dev tcl-dev \
-  qt6-base-dev qt6-base-private-dev libqt6svg6-dev qt6-shadertools-dev libgl1-mesa-dev libxkbcommon-dev
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+  libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libdbus-1-3 \
+  libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 \
+  libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0
+# Example with Qt 6.8.3 installed at $QT_ROOT_DIR (e.g. via `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtshadertools`):
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
 cmake --build build
-QT_QPA_PLATFORM=offscreen ctest --test-dir build
+LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:${LD_LIBRARY_PATH:-}" QT_QPA_PLATFORM=offscreen ctest --test-dir build
 ```
 
 Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` on macOS (`tools/package_macos_release.sh`) or `bash tools/package_linux_appimage.sh build v0.1.4` on Linux to produce release archives.
@@ -151,7 +150,7 @@ Exposes the command registry (`library_create`, `cell_create`, `view_create`, `s
 
 ## Current Limitations
 
-- Continuous integration runs on macOS (`arm64`) and Ubuntu 24.04 (`x86_64`); Windows is untested.
+- Continuous integration targets macOS (`arm64`, `macos-15`) and Ubuntu 24.04 (`x86_64`, Qt 6.8.3); Windows is untested.
 - Built-in `ihp-sg13g2` ships without SPICE compact models; extend the kit with `kit_create` and `kit_set` to attach simulation `.lib` files.
 - Compiled OSDI models such as `bsim4.osdi` require building via OpenVAF-Reloaded.
 

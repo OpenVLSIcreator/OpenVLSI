@@ -149,7 +149,9 @@ qtlogo.svg
 # ============================================
 *.html
 !webapp/*.html
+!web/*.html
 *.svg
+!web/favicon.svg
 server.pid
 worker.pid
 worker.log
@@ -245,5 +247,4 @@ build-klayout/
 build-icarus/
 web/engine/
 web/e/
-web/studio/engine.json
 build-openroad/

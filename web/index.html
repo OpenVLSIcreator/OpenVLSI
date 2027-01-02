@@ -4,7 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenVLSI Web Workbench + TreeSPICE WASM</title>
-  <meta name="description" content="Client-side VLSI workbench running TreeSPICE WebAssembly, schematic capture, custom layout with live DRC/PEX/GDSII export, device physics, 2.5D/3D EM solver, Yosys RTL synthesis and gate simulation, SI/RF eye/TDR/Smith tools, and OpenVLSI Academy.">
+  <meta name="description" content="Client-side VLSI workbench running TreeSPICE WebAssembly, OpenVLSI Studio, schematic capture, custom layout with live DRC/LVS/PEX/GDSII export, device physics, 2.5D/3D EM solver, Yosys RTL synthesis, SI/RF tools, and 14 Academy lessons.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="OpenVLSI: Design a Chip in Your Browser">
+  <meta property="og:description" content="Schematics, TreeSPICE WebAssembly (200k BSIM4 transistors in 0.62 s), foundry DRC/LVS, Verilog-to-GDS, and 14 guided lessons. Runs 100% client-side.">
+  <meta property="og:url" content="https://openvlsi.vercel.app/">
+  <meta property="og:image" content="https://openvlsi.vercel.app/assets/analog_split_crossprobe.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="OpenVLSI: Design a Chip in Your Browser">
+  <meta name="twitter:description" content="Open-source VLSI suite and TreeSPICE SPICE engine running directly in your browser.">
+  <meta name="twitter:image" content="https://openvlsi.vercel.app/assets/analog_split_crossprobe.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -417,7 +427,10 @@
         </div>
         <div class="tt-grid">
           <figure class="media-card">
-            <img src="assets/tt_sky130_layout.png" alt="Routed SkyWater 130nm 1x1 tile layout for tt_um_openvlsi_mac_dsp" loading="lazy">
+            <picture>
+              <source srcset="assets/tt_sky130_layout.webp" type="image/webp">
+              <img src="assets/tt_sky130_layout.png" alt="Routed SkyWater 130nm 1x1 tile layout for tt_um_openvlsi_mac_dsp" loading="lazy">
+            </picture>
             <figcaption>1x1 tile (161.00 × 111.52 µm, <code>met4</code> max layer, 1,599 stdcells).</figcaption>
           </figure>
           <div class="tt-metrics-col">
