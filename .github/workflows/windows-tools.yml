@@ -47,7 +47,6 @@ jobs:
           path: build-magic-windows/magic
 
   openroad:
-    needs: magic
     runs-on: windows-2022
     timeout-minutes: 350
     defaults:
@@ -70,8 +69,6 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-ccache
             mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-eigen3 mingw-w64-ucrt-x86_64-spdlog mingw-w64-ucrt-x86_64-abseil-cpp
             mingw-w64-ucrt-x86_64-yaml-cpp mingw-w64-ucrt-x86_64-swig mingw-w64-ucrt-x86_64-tcl mingw-w64-ucrt-x86_64-zlib
-            mingw-w64-ucrt-x86_64-yosys mingw-w64-ucrt-x86_64-iverilog
-            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-svg mingw-w64-ucrt-x86_64-qt6-shadertools mingw-w64-ucrt-x86_64-sqlite3
       - uses: actions/cache/restore@v4
         with:
           path: .ccache
@@ -88,6 +85,39 @@ jobs:
         run: |
           build-openroad-windows/openroad/src/openroad.exe -version
           printf 'puts "tcl [info patchlevel]"\n' > hello.tcl && build-openroad-windows/openroad/src/openroad.exe -exit hello.tcl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openroad-windows-x86_64
+          path: |
+            build-openroad-windows/openroad/src/openroad.exe
+            build-openroad-windows/OpenROAD/LICENSE
+            build-openroad-windows/OpenROAD/src/sta/LICENSE
+
+  tools:  # all of them as one folder, and a chip built with it
+    needs: [magic, openroad]
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Line endings as they are in the repository
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git unzip
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-spdlog mingw-w64-ucrt-x86_64-abseil-cpp mingw-w64-ucrt-x86_64-yaml-cpp
+            mingw-w64-ucrt-x86_64-tcl mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-yosys mingw-w64-ucrt-x86_64-iverilog
+            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-svg mingw-w64-ucrt-x86_64-qt6-shadertools mingw-w64-ucrt-x86_64-sqlite3
+      - uses: actions/download-artifact@v4
+        with:
+          name: openroad-windows-x86_64
+          path: build-openroad-windows
       - uses: actions/download-artifact@v4
         with:
           name: magic-windows-x86_64
@@ -97,7 +127,7 @@ jobs:
       - name: The flow's driver
         run: |
           git submodule update --init --depth 1
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && cmake --build build --target openvlsi-flow
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --target openvlsi-flow
           mkdir -p flow-bin && cp build/openvlsi-flow.exe flow-bin/ && sh packaging/windows/libraries.sh flow-bin
       - name: From Verilog to a layout
         run: sh packaging/windows/chip.sh "$PWD/flow-bin/openvlsi-flow.exe" eda
