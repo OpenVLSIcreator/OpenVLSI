@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A copy of OpenROAD's source with the parts a page is built of: python3 prepare.py <OpenROAD> <copy>. The source itself is not touched, which its own build would."""
+"""A copy of OpenROAD's source with the parts a page is built of: python3 prepare.py <OpenROAD> <copy> [<folder>]. The source itself is not touched, which its own
+build would. With a folder, the build for Windows (packaging/windows/openroad): the same parts, its CMakeLists.txt and src.cmake in place of the page's, and threads."""
 import re
 import subprocess
 import sys
@@ -7,6 +8,8 @@ from pathlib import Path
 
 source, copy = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 here = Path(__file__).resolve().parent
+build = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else here
+page = build == here
 KEPT = "ant cts dbSta dpl drt dst est fin grt gpl gui ifp odb pad pdn ppl psm rcx rsz sta stt tap upf utl web cmake".split()
 LEFT_OUT = "cgt cut dft exa mpl par ram rmp syn web wmk".split()  # what needs OR-Tools or ABC, a server, or is not on the way from a netlist to its layout (of web, what the others draw with stays)
 
@@ -40,8 +43,9 @@ for m in LEFT_OUT:
         text = re.sub(rf"^  delete {members[m]};\n", "", text, flags=re.M)
         text = re.sub(rf"^  {members[m]}\s*= new {m}::[^;]*;\n", "", text, flags=re.M)
 text, n = re.subn(r"  if \(web_server_[^{]*\{[^}]*\}\n", "", text)
-text, k = re.subn(r"sta_->setThreadCount\(threads_\)", "sta_->setThreadCount(1)", text)  # the page's threads are the router's (omp.cpp)
-assert k == 1
+if page:
+    text, k = re.subn(r"sta_->setThreadCount\(threads_\)", "sta_->setThreadCount(1)", text)  # the page's threads are the router's (omp.cpp)
+    assert k == 1
 write(copy / "src/OpenRoad.cc", text)
 write(copy / "src/Design.cc", (source / "src/Design.cc").read_text().replace('#include "wmk/Watermark.h"\n', ""))
 for f in ("Tech.cc", "Design.i", "options.i", "OpenRoad.i", "OpenRoad.tcl", "Metrics.tcl", "Exception.i"):
@@ -68,7 +72,10 @@ edit("odb/src/db/dbBTerm.h", ("class _dbBTerm : public", "class alignas(8) _dbBT
 edit("odb/src/db/dbModITerm.h", ("class _dbModITerm : public", "class alignas(8) _dbModITerm : public"))
 edit("odb/src/db/dbCore.h", ("  uint32_t page_addr_;\n  uint32_t alloc_cnt_;\n", "  uint32_t page_addr_;\n  uint32_t alloc_cnt_;\n  uint32_t filler_;\n"))
 # Its test that OpenMP gives it two threads: here there may be one (omp.cpp)
-edit("drt/src/TritonRoute.cpp", ("omp_get_num_threads() != 2", "false"))
+edit("drt/src/TritonRoute.cpp", *([("omp_get_num_threads() != 2", "false")] if page else []))
+if not page:  # a folder and a file that Windows has under other names
+    edit("utl/src/ScopedTemporaryFile.cpp", ('strncpy(path_, "/tmp/openroad_CFileUtilsTest_XXXXXX", sizeof(path_) - 1);', 'strncpy(path_, "openroad_XXXXXX", sizeof(path_) - 1);'))
+    edit("utl/src/SuppressStdout.cpp", ('"/dev/null"', '"NUL"'))
 write(copy / "src/gpl/src/mbff.cpp", (here / "stand-ins/mbff.cpp").read_text())
-write(copy / "src/CMakeLists.txt", (here / "src.cmake").read_text())
-write(copy / "CMakeLists.txt", (here / "CMakeLists.txt").read_text())
+write(copy / "src/CMakeLists.txt", (build / "src.cmake").read_text())
+write(copy / "CMakeLists.txt", (build / "CMakeLists.txt").read_text())
