@@ -1,7 +1,13 @@
 // Yosys for the site's Verilog tab: the site's own, the one the Studio builds chips with.
-importScripts('/engine/openroad/yosys.js');
 let program = null;
-const load = async () => { const r = await fetch('/engine/openroad/yosys.wasm.gz'); if (!r.ok) throw new Error(`Yosys did not load (${r.status})`); return WebAssembly.compile(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+let loadedJs = false;
+async function load() {
+  const eng = await import('/studio/engine.js');
+  await eng.ready();
+  const modPromise = eng.wasm('openroad/yosys.wasm.gz');
+  if (!loadedJs) { eng.importScript('openroad/yosys.js'); loadedJs = true; }
+  return modPromise;
+}
 
 self.onmessage = async ({ data: { id, type, verilog, top } }) => {
   if (type !== 'synth') return;

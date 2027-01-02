@@ -80,6 +80,15 @@ function save() {
   });
 }
 
+let eng = null;
+async function ensureEngine() {
+  if (!eng) {
+    eng = await import('/studio/engine.js');
+    await eng.ready();
+  }
+  return eng;
+}
+
 // ---- The processes' own model files (web/core/models/build.sh), fetched when a project first simulates in that process
 const PACKS = ['sky130hd', 'ihp-sg13g2'], packs = new Map();
 let ready = Promise.resolve();  // what a command that writes or simulates waits for; reading and drawing go on
@@ -89,9 +98,8 @@ function pack(kit) {
   if (!packs.has(kit)) {
     packs.set(kit, (async () => {
       postMessage({ event: 'fetching', what: `the models and rules of ${kit}` });
-      const r = await fetch(`/engine/packs/${kit}.zip`), { unzip } = await import('/studio/zip.js');
-      if (!r.ok) throw new Error(`the models of ${kit} did not load (${r.status})`);
-      for (const [f, bytes] of Object.entries(await unzip(await r.arrayBuffer()))) put(f.startsWith('flow/') ? `/flow/platforms/${kit}/${f.slice(5)}` : `/packs/${kit}/${f}`, bytes);
+      const e = await ensureEngine(), [{ unzip }, buf] = await Promise.all([import('/studio/zip.js'), e.bytes(`packs/${kit}.zip`)]);
+      for (const [f, bytes] of Object.entries(await unzip(buf))) put(f.startsWith('flow/') ? `/flow/platforms/${kit}/${f.slice(5)}` : `/packs/${kit}/${f}`, bytes);
       put('/flow/Makefile', new Uint8Array());  // where the engine looks for rule decks
       postMessage({ event: 'fetched', what: `The models and rules of ${kit}` });
     })());
@@ -109,8 +117,10 @@ let klayout = null, lessonChecks = false, lessonBuilds = false;  // the lesson b
 function fetchKlayout() {
   return klayout ??= (async () => {
     postMessage({ event: 'fetching', what: 'KLayout, which checks layouts' });
-    importScripts('/engine/klayout.js');
-    const program = await WebAssembly.compileStreaming(fetch('/engine/klayout.wasm'));
+    const e = await ensureEngine();
+    const programPromise = e.wasm('klayout.wasm');
+    e.importScript('klayout.js');
+    const program = await programPromise;
     (m.tools ??= {}).klayout = (args, dir) => {
       const check = /report(?:_file)?=\S*\/6_(drc|lvs)\./.exec(args.join(' '))?.[1];
       if (check) postMessage({ event: 'flow', what: check });
@@ -126,10 +136,14 @@ let icarus = null;
 function fetchIcarus() {
   return icarus ??= (async () => {
     postMessage({ event: 'fetching', what: 'Icarus Verilog' });
-    const names = ['iverilog', 'ivlpp', 'ivl', 'vvp'], get = async (f) => { const r = await fetch(`/engine/icarus/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; };
-    importScripts('/engine/icarus/icarus.js', ...names.map((n) => `/engine/icarus/${n}.js`));
-    const programs = Object.fromEntries(await Promise.all(names.map(async (n) => [n, { create: self[`create_${n}`], module: await WebAssembly.compileStreaming(get(`${n}.wasm`)) }])));
-    const includes = Object.fromEntries(await Promise.all(['constants.vams', 'disciplines.vams'].map(async (f) => [f, await (await get(f)).text()])));
+    const e = await ensureEngine();
+    const names = ['iverilog', 'ivlpp', 'ivl', 'vvp'];
+    const modsPromise = Promise.all(names.map(async (n) => [n, await e.wasm(`icarus/${n}.wasm`)]));
+    const incPromise = Promise.all(['constants.vams', 'disciplines.vams'].map(async (f) => [f, await e.text(`icarus/${f}`)]));
+    e.importScript('icarus/icarus.js');
+    for (const n of names) e.importScript(`icarus/${n}.js`);
+    const programs = Object.fromEntries((await modsPromise).map(([n, module]) => [n, { create: self[`create_${n}`], module }]));
+    const includes = Object.fromEntries(await incPromise);
     const stop = m.ccall('ov_stop', 'number'), run = icarusOn(m.FS, programs, includes, () => Atomics.load(new Uint8Array(m.HEAPF32.buffer), stop) === 1);
     for (const n of ['iverilog', 'vvp']) { (m.tools ??= {})[n] = (args, dir) => run(n, args, dir); m.FS.writeFile(`/tools/${n}`, 'in the page\n'); m.FS.chmod(`/tools/${n}`, 0o755); }
     postMessage({ event: 'fetched', what: 'Icarus Verilog' });
@@ -139,7 +153,7 @@ function fetchIcarus() {
 // Fetched with the first run, and with it the process's cells.
 const FLOW = /^(flow_(run|continue|make_chip|make_macro|stage|eco|explore|slacks|clock_tree|heat_map|inspect|modules|stage_layout|cell_alternatives|floorplan)|timing_analyze|power_analyze)$/, cells = new Map();
 let flow = null;
-const unpack = async (name, to) => { const { unzip } = await import('/studio/zip.js'), r = await fetch(`/engine/packs/${name}.zip`); if (!r.ok) throw new Error(`${name} did not load (${r.status})`); for (const [f, bytes] of Object.entries(await unzip(await r.arrayBuffer()))) if (!f.endsWith('/')) put(to(f), bytes); };
+const unpack = async (name, to) => { const e = await ensureEngine(), [{ unzip }, buf] = await Promise.all([import('/studio/zip.js'), e.bytes(`packs/${name}.zip`)]); for (const [f, bytes] of Object.entries(await unzip(buf))) if (!f.endsWith('/')) put(to(f), bytes); };
 function fetchCells(kit) {
   if (PACKS.includes(kit) && !cells.has(kit)) { cells.set(kit, unpack(`${kit}-flow`, (f) => (f.startsWith('home/') ? `/home/web_user/${f.slice(5)}` : `/flow/platforms/${kit}/${f.replace(/^flow\//, '')}`))); cells.get(kit).catch(() => cells.delete(kit)); }
   return Promise.all([cells.get(kit), pack(kit)]);
@@ -173,20 +187,24 @@ async function fetchThings(kit, paths, more = []) {  // those the files name, an
 const HELPERS = Math.min(8, navigator.hardwareConcurrency) - 1;
 const hands = { free: [], busy: [], size: () => Math.min(HELPERS, hands.free.length), take() { hands.busy.push(hands.free.pop()); return hands.busy.at(-1); }, done() { for (const w of hands.busy.splice(0)) w.terminate(); } };
 // builds: how many will route before this thread is free again (an exploration's), each with helpers of its own; from the fourth on they route on one
-const readyHands = (builds = 1) => Promise.all(Array.from({ length: Math.max(0, HELPERS * Math.min(3, builds) - hands.free.length) }, () => new Promise((yes) => {
-  const w = new Worker('/engine/openroad/thread.js', { name: 'em-pthread' });
-  w.onmessage = () => { hands.free.push(w); yes(); }; w.onerror = yes;
-})));
-const get = async (f) => { const r = await fetch(`/engine/openroad/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; };
-const program = async (name) => WebAssembly.compile(await new Response((await get(`${name}.wasm.gz`)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+const readyHands = async (builds = 1) => {
+  const e = await ensureEngine();
+  const threadUrl = `${e.at('openroad/thread.js')}?or=${encodeURIComponent(e.at('openroad/openroad.js'))}`;
+  return Promise.all(Array.from({ length: Math.max(0, HELPERS * Math.min(3, builds) - hands.free.length) }, () => new Promise((yes) => {
+    const w = new Worker(threadUrl, { name: 'em-pthread' });
+    w.onmessage = () => { hands.free.push(w); yes(); }; w.onerror = yes;
+  })));
+};
 const given = (name) => { m.FS.writeFile(`/tools/${name}`, 'in the page\n'); m.FS.chmod(`/tools/${name}`, 0o755); };
 const stopper = () => { const stop = m.ccall('ov_stop', 'number'); return () => Atomics.load(new Uint8Array(m.HEAPF32.buffer), stop) === 1; };
 let yosys = null;  // by itself it makes gates of a design, to count or to run
 function fetchYosys() {
   return yosys ??= (async () => {
     postMessage({ event: 'fetching', what: 'Yosys, which makes gates of Verilog (10 MB, once)' });
-    const module = await program('yosys');  // (first: a script can be loaded but once, should this be tried again)
-    importScripts('/engine/openroad/flow.js', '/engine/openroad/yosys.js');
+    const e = await ensureEngine();
+    const module = await e.wasm('openroad/yosys.wasm.gz');  // (first: a script can be loaded but once, should this be tried again)
+    e.importScript('openroad/flow.js');
+    e.importScript('openroad/yosys.js');
     (m.tools ??= {}).yosys = toolOn(m.FS, 'yosys', { create: createYosys, module }, stopper());
     given('yosys');
     postMessage({ event: 'fetched', what: 'Yosys' });
@@ -196,8 +214,10 @@ function fetchFlow(kit, builds) {
   flow ??= (async () => {
     await fetchYosys();
     postMessage({ event: 'fetching', what: 'OpenROAD, which builds chips (about 18 MB, once)' });
-    importScripts('/engine/openroad/openroad.js');
-    const [openroad, merge, macros] = await Promise.all([program('openroad'), get('merge.rb').then((r) => r.text()), get('macros.tcl').then((r) => r.text()), unpack('flow', (f) => `/flow/${f}`), fetchKlayout()]);
+    const e = await ensureEngine();
+    const work = Promise.all([e.wasm('openroad/openroad.wasm.gz'), e.text('openroad/merge.rb'), e.text('openroad/macros.tcl'), unpack('flow', (f) => `/flow/${f}`), fetchKlayout()]);
+    e.importScript('openroad/openroad.js');
+    const [openroad, merge, macros] = await work;
     put('/tools/merge.rb', new TextEncoder().encode(merge)); put('/tools/macros.tcl', new TextEncoder().encode(macros)); put('/flow/Makefile', new Uint8Array());
     const tools = { openroad: toolOn(m.FS, 'openroad', { create: createOpenROAD, module: openroad, hands }, stopper()), yosys: m.tools.yosys, klayout: m.tools.klayout };
     Object.assign(m.tools, tools, { gmake: makeOn(m.FS, tools, (what) => postMessage({ event: 'flow', what })) });
@@ -224,9 +244,19 @@ const asks = {
   async start() {
     const step = (what) => postMessage({ event: 'step', what });
     step('loading the engine');
-    importScripts('/engine/openvlsi_core.js');
+    const e = await ensureEngine();
+    const coreJs = e.at('openvlsi_core.js');
+    const coreModPromise = e.wasm('openvlsi_core.wasm');
+    coreModPromise.catch(() => {});
+    e.importScript('openvlsi_core.js');
+    const coreMod = await coreModPromise;
     m = await createOpenVLSI({
-      locateFile: (f) => `/engine/${f}`, mainScriptUrlOrBlob: '/engine/openvlsi_core.js',
+      locateFile: (f) => e.at(f),
+      mainScriptUrlOrBlob: coreJs,
+      instantiateWasm(info, receive) {
+        WebAssembly.instantiate(coreMod, info).then((inst) => receive(inst, coreMod)).catch((err) => { postMessage({ event: 'log', line: String(err) }); });
+        return {};
+      },
       print: (l) => l.trim() && postMessage({ event: 'log', line: l }), printErr: (l) => l.trim() && !l.startsWith('QCoreApplication') && postMessage({ event: 'log', line: l }),
     });
     // Large transistor circuits run on this browser's GPU, where it has one: a worker of its own, which the engine reaches through shared memory

@@ -250,7 +250,12 @@ $('rail').append(...[['design', 'design', 'Design'], ['rtl', 'rtl', 'Digital'], 
 $('filter').addEventListener('input', () => shell.navigator());
 $('find').addEventListener('click', () => shell.palette());
 async function notices() {
-  const [own, models] = await Promise.all(['/studio/notices.txt', '/engine/models-notices.txt'].map(async (u) => { const r = await fetch(u); return r.ok ? r.text() : ''; }));
+  const eng = await import('./engine.js');
+  await eng.ready();
+  const [own, models] = await Promise.all([
+    fetch('/studio/notices.txt').then((r) => (r.ok ? r.text() : '')),
+    eng.text('models-notices.txt').catch(() => ''),
+  ]);
   dialog({ title: 'What OpenVLSI Studio is made of', wide: true, body: el('pre', { class: 'notices', tabindex: '0' }, `${own}\n${models}`) });
 }
 $('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, { text: 'Standard cells of a process…', run: () => shell.standardCells() }, { text: 'A transistor to try…', run: () => shell.bench() }, { text: 'A fast link to try…', run: () => shell.bench('eye') }, { text: 'Wires and their field…', run: () => shell.bench('field') }, { text: 'A board to try…', run: () => shell.bench('board') }, { text: 'A chip by hand…', run: () => shell.bench('soc') }, { text: 'Jobs…', run: jobs }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'What it is made of', run: notices }, '-', { text: 'Keyboard shortcuts', run: keys }]); });

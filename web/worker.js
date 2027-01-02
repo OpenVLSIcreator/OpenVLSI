@@ -2,19 +2,22 @@
 let compiledModule = null;
 let factoryFn = null;
 let wasmByteLength = 0;
+let eng = null;
 
 async function ensureLoaded() {
+  if (!eng) {
+    eng = await import('/studio/engine.js');
+    await eng.ready();
+  }
+  const modPromise = compiledModule ? null : eng.wasm('wasm/treespice.wasm');
   if (!factoryFn) {
-    importScripts('./wasm/treespice.js');
+    eng.importScript('wasm/treespice.js');
     factoryFn = self.createTreeSpice || (typeof createTreeSpice === 'function' ? createTreeSpice : null);
-    if (!factoryFn) throw new Error('createTreeSpice factory not found after loading ./wasm/treespice.js');
+    if (!factoryFn) throw new Error('createTreeSpice factory not found');
   }
   if (!compiledModule) {
-    const res = await fetch('./wasm/treespice.wasm', { credentials: 'same-origin' });
-    if (!res.ok) throw new Error(`Failed to fetch ./wasm/treespice.wasm (HTTP ${res.status})`);
-    const bytes = await res.arrayBuffer();
-    wasmByteLength = bytes.byteLength;
-    compiledModule = await WebAssembly.compile(bytes);
+    compiledModule = await modPromise;
+    wasmByteLength = eng.size('wasm/treespice.wasm') || 2437871;
   }
 }
 
@@ -36,7 +39,7 @@ self.onmessage = async (ev) => {
   try {
     await ensureLoaded();
     const mod = await factoryFn({
-      locateFile: (p) => './wasm/' + p,
+      locateFile: (p) => eng.at(`wasm/${p}`),
       instantiateWasm: (imports, receiveInstance) => {
         WebAssembly.instantiate(compiledModule, imports).then((instance) => {
           receiveInstance(instance, compiledModule);

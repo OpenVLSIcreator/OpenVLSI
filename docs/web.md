@@ -11,6 +11,7 @@
 | `web/klayout/` | `klayout.wasm`: KLayout without its window, and the Ruby its rule decks are written in |
 | `web/icarus/` | Icarus Verilog's four programs, and what starts one from another |
 | `web/studio/gpu-worker.js`, `gpu.wgsl` | Large transistor circuits on the browser's GPU |
+| `web/studio/engine.js`, `web/stamp.mjs` | Content-hashed engine assets (`web/e/` + `web/studio/engine.json`): big files load from [jsDelivr](https://cdn.jsdelivr.net/gh/OpenVLSIcreator/openvlsi-engine@e1/) with SHA-256 Subresource Integrity and fall back to Vercel `/e/` if blocked or altered; scripts stay on Vercel. Without `engine.json`, plain `/engine/*` paths are used for local development |
 | `web/studio/core-worker.js` | Owns the module, in a worker. The project is the folder `/work` in its memory; every change is written through to the browser's private storage (OPFS) |
 | `web/studio/` | The interface, plain modules with no build step: `main` (window, navigator, command palette), `schematic`, `layout` (WebGL 2; `solid` raises it to 3D, each layer where the process puts it), `simulate`, `waves`, `rtl`, `chip` and `inside` (a built chip), with its `timing` at every corner and its power, `explore` (a design built several ways), `measure` (a standard cell's speed beside the foundry's figures), `jobs` (what runs and has run, with Stop and its log), `device` (a transistor to bias, how it is made, and a chip by its numbers), `eye` (a fast link and its eye), `field` (wires cut, and the field about them), `board` (a design's own gates run with switches and lights, by `gates`), `soc` (a chip put together by hand); these five on `bench`; `ship` (what a shuttle asks of a chip, and the folder to hand in) |
 
@@ -27,9 +28,14 @@ node web/studio/check.mjs       # the whole page in a real Chrome, by keys and c
 node web/studio/check-site.mjs  # the site's first page and its tabs
 node web/studio/check-lessons.mjs   # the lessons, each step of them
 node web/studio/check-digital.mjs   # a testbench, its waveforms, an FPGA's bitstream; the three can run at once
+node web/stamp.mjs                  # stamps web/engine and web/wasm into content-hashed web/e/ + web/studio/engine.json
+node web/studio/check-engine.mjs    # checks CDN loading, blocked/tampered fallback, repeat-visit cache, and plain-path mode
+node web/verify-cdn.mjs             # verifies every file on jsDelivr matches its SHA-256 SRI checksum and COEP headers
 ```
 
 The page needs the headers in `web/vercel.json` (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`): browsers give threads to isolated pages only.
+
+**Delivery & privacy:** Production serves big immutable WebAssembly modules and process packs from jsDelivr (`OpenVLSIcreator/openvlsi-engine`, immutable tags `e1`, `e2`, ...) verified by SHA-256 Subresource Integrity, with Vercel `/e/` as an automatic backup if jsDelivr is blocked, slow (>4 s probe), or returns altered bytes. Setting `"cdn": ""` in `web/studio/engine.json` and redeploying disables jsDelivr cleanly. Because assets fetch from jsDelivr, jsDelivr sees visitors' IP addresses when Studio opens; designs and projects still never leave your browser.
 
 ## One net in every view
 
