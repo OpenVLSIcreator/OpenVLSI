@@ -386,12 +386,7 @@ std::string onPath(const std::string& name) {
     return "";
 }
 
-std::string slurp(const fs::path& p) {
-    std::ifstream f(p);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
+std::string slurp(const fs::path& p) { return host::textOf(p); }
 
 // A file the flow reads, written only when it differs: make takes a newer one as a reason to build again
 void put(const fs::path& p, const std::string& text) {

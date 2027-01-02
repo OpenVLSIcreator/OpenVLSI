@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
             const bool started = ade->highSigma();
             auto* pane = ade->findChild<QPlainTextEdit*>();
             t.restart();
-            while (!ade->status().contains(": done") && t.elapsed() < 90000) qapp.processEvents(QEventLoop::AllEvents, 50);
+            while (!ade->status().contains(": done") && t.elapsed() < 400000) qapp.processEvents(QEventLoop::AllEvents, 50);  // (some 3,000 simulations: a minute and more on two cores)
             static const QRegularExpression sigma("or ([0-9.]+) sigma");
             const double s = sigma.match(pane->toPlainText()).captured(1).toDouble();
             check(started && std::abs(s - 3.333) < 0.06 && pane->toPlainText().contains("RVAL"), "High Sigma on the selected output: " + pane->toPlainText().toStdString() + " [" + ade->status().toStdString() + "]");

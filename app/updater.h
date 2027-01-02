@@ -22,6 +22,7 @@ struct SemVer {
     int major = 0;
     int minor = 0;
     int patch = 0;
+    int build = 0;
     QString prerelease;
     bool valid = false;
 };

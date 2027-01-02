@@ -1,5 +1,7 @@
 #include "flow/tinytapeout.h"
 
+#include "flow/host.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -37,12 +39,6 @@ QString stripInlineComment(const QString& line) {
         else if (c == '#' && !inSingle && !inDouble) return line.left(i);
     }
     return line;
-}
-
-QString findExe(const QString& name) {
-    QString p = QStandardPaths::findExecutable(name);
-    if (p.isEmpty()) p = QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"});
-    return p;
 }
 
 QString shellDisplayArg(const QString& a) {
@@ -189,7 +185,7 @@ TtInfoYaml parseTtInfoYaml(const QString& yamlText) {
 
 TtEnvironment detectTtEnvironment(const QString& projectDir, const QString& ttToolsDirOverride, bool probeDockerDaemon) {
     TtEnvironment env;
-    env.dockerPath = findExe("docker");
+    env.dockerPath = host::program("docker");
     env.hasDocker = !env.dockerPath.isEmpty();
 #if QT_CONFIG(process)
     if (env.hasDocker && probeDockerDaemon) {
@@ -198,9 +194,9 @@ TtEnvironment detectTtEnvironment(const QString& projectDir, const QString& ttTo
         env.dockerRunning = p.waitForFinished(3000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
     }
 #endif
-    env.gitPath = findExe("git");
+    env.gitPath = host::program("git");
     env.hasGit = !env.gitPath.isEmpty();
-    env.python3Path = findExe("python3");
+    env.python3Path = host::python();
     env.hasPython3 = !env.python3Path.isEmpty();
 
     QString toolsDir = ttToolsDirOverride.trimmed();
@@ -375,7 +371,7 @@ TtPrecheck planTtPrecheck(const QString& projectDir, const QString& pdk, const T
         for (const QString& at : {tools + "/venv", tools + "/.venv", tools + "/../venv", tools + "/../../venv"})
             for (const char* there : {"/bin/python3", "/Scripts/python.exe"})  // (the second is Windows')
                 if (python.isEmpty() && QFileInfo(at + there).isExecutable()) python = QDir::cleanPath(at + there);
-    if (python.isEmpty()) python = findExe("python3");
+    if (python.isEmpty()) python = host::python();
     out.found.python = python;
     bool has = false;
 #if QT_CONFIG(process)
@@ -388,8 +384,8 @@ TtPrecheck planTtPrecheck(const QString& projectDir, const QString& pdk, const T
     out.computer.append({"Python, with the packages they use", has, has ? python : (python.isEmpty() ? QString("no python3") : python + " lacks them") + ". Get them with: python3 -m venv venv, then venv/bin/pip install -r " +
                          (tools.isEmpty() ? QString("tt-support-tools") : tools) + "/precheck/requirements.txt"});
     const auto program = [&](const QString& name) {
-        const QString own = given.programs.isEmpty() ? QString() : QDir(given.programs).filePath(name);
-        return !own.isEmpty() && QFileInfo(own).isExecutable() ? own : findExe(name);
+        const QString own = given.programs.isEmpty() ? QString() : QStandardPaths::findExecutable(name, {given.programs});
+        return own.isEmpty() ? host::program(name) : own;
     };
     QStringList path;
     if (!python.isEmpty()) path << QFileInfo(python).absolutePath();

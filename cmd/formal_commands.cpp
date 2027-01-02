@@ -11,6 +11,7 @@
 // ponytail: one clock for what is followed through time; assertions are Verilog's (inside always blocks, or continuous), as Yosys's own reader
 // takes them: no SystemVerilog sequences.
 #include "cmd/registry.h"
+#include "flow/host.h"
 #include "cmd/run_record.h"
 #include "flow/rtl_flow.h"
 #include "flow/subprocess.h"
@@ -37,10 +38,7 @@ using acutesim::compute::orchestration::RtlFlowTools;
 std::string s(const QJsonObject& a, const char* k) { return a[k].toString().toStdString(); }
 QString q(const std::string& v) { return QString::fromStdString(v); }
 fs::path base(Context& c) { return fs::absolute(fs::path(c.workspace.file()).parent_path()); }
-std::string slurp(const fs::path& f) {
-    std::ifstream in(f, std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
+std::string slurp(const fs::path& f) { return host::textOf(f); }
 QJsonObject readJson(const fs::path& f) { return QJsonDocument::fromJson(QByteArray::fromStdString(slurp(f))).object(); }
 void identifier(const std::string& name, const char* what) {
     static const std::regex good("[A-Za-z_][A-Za-z0-9_$]*");

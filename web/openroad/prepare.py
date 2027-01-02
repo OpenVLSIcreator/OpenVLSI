@@ -76,6 +76,7 @@ edit("drt/src/TritonRoute.cpp", *([("omp_get_num_threads() != 2", "false")] if p
 if not page:  # a folder and a file that Windows has under other names
     edit("utl/src/ScopedTemporaryFile.cpp", ('strncpy(path_, "/tmp/openroad_CFileUtilsTest_XXXXXX", sizeof(path_) - 1);', 'strncpy(path_, "openroad_XXXXXX", sizeof(path_) - 1);'))
     edit("utl/src/SuppressStdout.cpp", ('"/dev/null"', '"NUL"'))
+    edit("utl/src/mem_stats.cpp", ("#include <psapi.h>\n#include <windows.h>\n", "#include <windows.h>\n\n#include <psapi.h>\n"))  # (the second needs the first)
 write(copy / "src/gpl/src/mbff.cpp", (here / "stand-ins/mbff.cpp").read_text())
 write(copy / "src/CMakeLists.txt", (build / "src.cmake").read_text())
 write(copy / "CMakeLists.txt", (build / "CMakeLists.txt").read_text())

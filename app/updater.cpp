@@ -124,13 +124,14 @@ SemVer Updater::parseVersion(const QString& raw) {
     SemVer sv;
     QString s = raw.trimmed();
     if (s.startsWith('v') || s.startsWith('V')) s = s.mid(1);
-    static const QRegularExpression rx(R"(^(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.\-]+))?(?:\+[0-9A-Za-z.\-]+)?$)");
+    static const QRegularExpression rx(R"(^(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.\-]+))?(?:\+[0-9A-Za-z.\-]+)?$)");
     const auto m = rx.match(s);
     if (!m.hasMatch()) return sv;
     sv.major = m.captured(1).toInt();
     sv.minor = m.captured(2).toInt();
     sv.patch = m.captured(3).isEmpty() ? 0 : m.captured(3).toInt();
-    sv.prerelease = m.captured(4);
+    sv.build = m.captured(4).isEmpty() ? 0 : m.captured(4).toInt();
+    sv.prerelease = m.captured(5);
     sv.valid = true;
     return sv;
 }
@@ -141,6 +142,7 @@ int Updater::compareVersions(const QString& a, const QString& b) {
     if (va.major != vb.major) return va.major < vb.major ? -1 : 1;
     if (va.minor != vb.minor) return va.minor < vb.minor ? -1 : 1;
     if (va.patch != vb.patch) return va.patch < vb.patch ? -1 : 1;
+    if (va.build != vb.build) return va.build < vb.build ? -1 : 1;
     if (va.prerelease.isEmpty() && vb.prerelease.isEmpty()) return 0;
     if (va.prerelease.isEmpty()) return 1;   // stable > prerelease
     if (vb.prerelease.isEmpty()) return -1;

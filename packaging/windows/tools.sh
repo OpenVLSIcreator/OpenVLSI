@@ -19,6 +19,7 @@ v=0.30.12; k=klayout-$v-win64-ucrt
 [ -f "$get/$k.zip" ] || curl -fsSL -o "$get/$k.zip" "https://www.klayout.org/downloads/Windows/$k.zip"
 rm -rf "$get/k"; mkdir "$get/k"; unzip -q "$get/$k.zip" -d "$get/k"
 rm -rf "$to/klayout"; mv "$get"/k/* "$to/klayout"
+[ -f "$to/klayout/klayout.exe" ] || cp "$to/klayout/klayout_app.exe" "$to/klayout/klayout.exe"  # (by the name that other programs start it)
 du -a "$to/klayout" | sort -rn | head -40
 # The flow's scripts and processes, at the version OpenROAD is of
 orfs=8b5e62fbba91fda9680d117caf05373fac9dbd44

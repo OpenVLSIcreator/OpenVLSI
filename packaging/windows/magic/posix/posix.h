@@ -2,6 +2,7 @@
    system without the thing would give. A run of magic.exe is a script's, with no terminal, no display and no other process of its own. */
 #ifndef OPENVLSI_POSIX_H
 #define OPENVLSI_POSIX_H
+#include <direct.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
@@ -33,6 +34,12 @@ static inline int geteuid(void) { return 0; }
 #define lstat(path, st) stat((path), (st))
 #ifndef S_ISLNK
 #define S_ISLNK(mode) 0
+#endif
+#ifndef S_IFLNK
+#define S_IFLNK 0120000
+#endif
+#ifndef S_IFSOCK
+#define S_IFSOCK 0140000
 #endif
 #define fchmod(fd, mode) 0
 #define mkdir(path, mode) _mkdir(path)
@@ -98,6 +105,7 @@ static inline int kill(int pid, int signal) { (void)pid, (void)signal; errno = E
 #define SIGUSR1 115
 #define SIGUSR2 116
 #define SIGEMT 117
+#define SIGSTOP 118
 struct sigaction { void (*sa_handler)(int); int sa_mask, sa_flags; };
 #define SA_RESTART 0
 #define sigemptyset(set) (*(set) = 0)
@@ -154,7 +162,7 @@ struct termios { int c_iflag, c_oflag, c_cflag, c_lflag; unsigned char c_cc[32];
 #define TCSADRAIN 1
 #define tcgetattr(fd, t) (memset((t), 0, sizeof *(t)), -1)
 #define tcsetattr(fd, how, t) 0
-#define ttyname(fd) ((char*)0)
+static inline char* ttyname() { return 0; }
 #define FIONREAD 1
 static inline int ioctl(int fd, unsigned long what, ...) { (void)fd, (void)what; errno = ENOTTY; return -1; }
 #ifndef FD_SETSIZE

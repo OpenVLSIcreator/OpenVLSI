@@ -10,8 +10,8 @@ source = Path(sys.argv[1])
 def edit(name, *changes):
     path = source / name
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
-    if "rooted(" in text or "uintptr_t pointertype" in text:
-        return
+    if changes[0][1] in text:
+        return  # done already
     for old, new, times in changes:
         if text.count(old) != times:
             sys.exit(f"{name} has {text.count(old)} times, and not {times}: {old}")
@@ -30,3 +30,5 @@ edit("database/DBio.c",
      ("(file == NULL) || (*file == '/') ||", "(file == NULL) || rooted(file) ||", 1), ("((*pathptr != '/') && (*pathptr != '~'))", "(!rooted(pathptr) && (*pathptr != '~'))", 1),
      ("(cellDef->cd_file != NULL) && (cellDef->cd_file[0] == '/')", "(cellDef->cd_file != NULL) && rooted(cellDef->cd_file)", 1))
 edit("calma/CalmaWrite.c", ("(fi == NULL) && (*filename != '/') &&", "(fi == NULL) && !rooted(filename) &&", 1))
+edit("debug/debugFlags.c", ("(unsigned long)clientID", "(unsigned long)(pointertype)clientID", 1))
+edit("plot/plotInt.h", ("!defined(CYGWIN) &&", "!defined(CYGWIN) && !defined(_WIN32) &&", 1))  # (which lacks vfont.h too)

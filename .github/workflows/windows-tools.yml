@@ -83,13 +83,13 @@ jobs:
           key: windows-openroad-${{ github.run_id }}
       - name: It runs
         run: |
-          build-openroad-windows/openroad/src/openroad.exe -version
-          printf 'puts "tcl [info patchlevel]"\n' > hello.tcl && build-openroad-windows/openroad/src/openroad.exe -exit hello.tcl
+          build-openroad-windows/made/src/openroad.exe -version
+          printf 'puts "tcl [info patchlevel]"\n' > hello.tcl && build-openroad-windows/made/src/openroad.exe -exit hello.tcl
       - uses: actions/upload-artifact@v4
         with:
           name: openroad-windows-x86_64
           path: |
-            build-openroad-windows/openroad/src/openroad.exe
+            build-openroad-windows/made/src/openroad.exe
             build-openroad-windows/OpenROAD/LICENSE
             build-openroad-windows/OpenROAD/src/sta/LICENSE
 
@@ -123,7 +123,7 @@ jobs:
           name: magic-windows-x86_64
           path: build-magic-windows/magic
       - name: The tools, as one folder
-        run: sh packaging/windows/tools.sh build-openroad-windows/openroad/src/openroad.exe eda
+        run: sh packaging/windows/tools.sh build-openroad-windows/made/src/openroad.exe eda
       - name: The flow's driver
         run: |
           git submodule update --init --depth 1

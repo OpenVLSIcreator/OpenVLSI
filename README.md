@@ -84,7 +84,8 @@ Prebuilt self-contained macOS bundles containing `OpenVLSI`, `treespice`, and `o
   ```bash
   xattr -dr com.apple.quarantine /Applications/OpenVLSI.app
   ```
-- **Linux (`x86_64`):** Releases `v0.1.0` through `v0.1.4` publish macOS binaries only; prebuilt Linux AppImages are not attached to those releases yet. On Linux, build from source below (requires Qt 6.5+ with `ShaderTools`, `Svg`, and `GuiPrivate`) and optionally package a local AppImage with `bash tools/package_linux_appimage.sh build <version>`.
+- **Linux (`x86_64`):** Download `OpenVLSI-v0.1.4.1-linux-x86_64.AppImage` (or `.tar.gz`) from [Releases](https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.4.1), verify `SHA256SUMS-linux.txt`, and run `chmod +x OpenVLSI-v0.1.4.1-linux-x86_64.AppImage && ./OpenVLSI-v0.1.4.1-linux-x86_64.AppImage`. To build from source, see below (requires Qt 6.5+ with `ShaderTools`, `Svg`, and `GuiPrivate`).
+- **Windows (`x86_64`):** Download `OpenVLSI-v0.1.4.1-windows-x86_64-setup.exe` (or portable `.zip`) from [Releases](https://github.com/OpenVLSIcreator/OpenVLSI/releases/tag/v0.1.4.1) once the Windows release build completes. See [docs/windows.md](docs/windows.md).
 - **In-App Updates:** Installed macOS `.app` bundles (and locally packaged Linux AppImages once Linux release artifacts publish) include a built-in updater (`Help > Check for Updates...`, `update_check` / `update_prefs`) that checks GitHub Releases, verifies downloads against `SHA256SUMS`, and performs an atomic swap and relaunch.
 
 The Start tab lists four examples that open with one click (an op-amp before and after layout, an RC filter with its simulation, SkyWater's metals in 3D, a Tiny Tapeout design), the lessons with how far you are in each, and what this computer still lacks.
@@ -122,7 +123,7 @@ cmake --build build
 LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:${LD_LIBRARY_PATH:-}" QT_QPA_PLATFORM=offscreen ctest --test-dir build
 ```
 
-Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` on macOS (`tools/package_macos_release.sh`) or `bash tools/package_linux_appimage.sh build v0.1.4` on Linux to produce release archives.
+Pass `-DOPENVLSI_GPU=ON` to build Dawn for TreeSPICE GPU fronts. Run `cmake --build build --target bundle` on macOS (`tools/package_macos_release.sh`) or `bash tools/package_linux_appimage.sh build v0.1.4.1` on Linux to produce release archives.
 
 ### External EDA Tools
 
@@ -156,7 +157,7 @@ Exposes the command registry (`library_create`, `cell_create`, `view_create`, `s
 
 ## Documentation
 
-[Guide](docs/guide.md) | [API Reference](docs/api.md) | [Release Notes v0.1.4](docs/releases/v0.1.4.md) | [Industry Crosswalk](docs/industry-crosswalk.md) |
+[Guide](docs/guide.md) | [API Reference](docs/api.md) | [Release Notes v0.1.4.1](docs/releases/v0.1.4.1.md) | [Industry Crosswalk](docs/industry-crosswalk.md) |
 [SI & Parasitics Guide](docs/si-parasitics-guide.md) | [M1-Class SoC Guide](docs/soc-m1-guide.md) |
 [Kits](docs/kits.md) | [Menus](docs/menus.md) | [Lessons](docs/lessons.md) | [Shuttles](docs/shuttles.md) |
 [Open Tools](docs/open-tools.md) | [In a Browser](docs/web.md) | [Rebuild Status](docs/rebuild.md) | [Suite Map](docs/suite.md)

@@ -1,5 +1,6 @@
 // test_tinytapeout: offline verification of Tiny Tapeout-compatible info.yaml parsing,
 // command generation (native + Docker), precheck output parsing, free gds.yaml workflow export, and dry-run pipeline.
+#include "flow/host.h"
 #include "flow/tinytapeout.h"
 
 #include <QDateTime>
@@ -109,10 +110,6 @@ project:
     check(dry.ok && dry.dryRun && dry.mode == "dry_run" && dry.commands.size() >= 2,
           "runTtPipeline dry-run validates info.yaml and builds execution plan");
 
-#ifdef _WIN32  // (Magic, which it runs, is not Windows', and the stand-ins for the programs here are shell scripts)
-    std::printf("  SKIP: Tiny Tapeout's own check\n");
-    if (false)
-#endif
     // 6b. The real check: what it needs, and its verdicts from the file it writes
     {
         const QString t = tmp.filePath("tt"), top = "tt_um_openvlsi_mac_dsp";
@@ -128,12 +125,18 @@ bad = '<testcase name="Pin check" time="0.5"><error message="pin ui_in[0] is not
 open(here + "/reports/results.xml", "w").write('<testsuites><testsuite name="x"><testcase name="Magic DRC" time="1.98" />' + bad + '</testsuite></testsuites>')
 sys.exit(mode == "fail")
 )");
-        write(tmp.filePath("bin/python3"), "#!/bin/sh\n[ \"$1\" = -c ] && exit 0\nexec " + QStandardPaths::findExecutable("python3").toUtf8() + " \"$@\"\n", true);  // (by its path: this one is first on the PATH)
-        for (const char* p : {"klayout", "magic"}) write(tmp.filePath(QString("bin/") + p), "#!/bin/sh\n", true);
+        for (const char* p : {"gdstk.py", "yaml.py", "klayout/__init__.py", "klayout/db.py"}) write(tmp.filePath(QString("packages/") + p), "");  // the packages it asks Python for
+        qputenv("PYTHONPATH", tmp.filePath("packages").toUtf8());
+#ifdef _WIN32
+        const QString exe = ".exe";
+#else
+        const QString exe;
+#endif
+        for (const char* p : {"klayout", "magic"}) write(tmp.filePath(QString("bin/") + p + exe), "#!/bin/sh\n", true);
         write(tmp.filePath("pdk/sky130A/libs.tech/x"), "");
         write(t + "/tt_tool.py", "");
         for (const char* e : {".gds", ".lef", ".v"}) write(tmp.filePath("tt_submission/" + top + e), "x");
-        const flow::TtPlaces there{t, tmp.filePath("bin/python3"), tmp.filePath("pdk"), tmp.filePath("bin")};
+        const flow::TtPlaces there{t, host::python(), tmp.filePath("pdk"), tmp.filePath("bin")};
         check(flow::planTtPrecheck(tmp.path(), "sky130A", there).ready(), "and with all of it there it is ready");
         const auto run = [&](const char* mode) { write(t + "/precheck/mode", mode); return flow::runTtPipeline(tmp.path(), "sky130A", {}, false, false, false, {}, 60000, there); };
         const auto passed = run("pass"), failed = run("fail"), crashed = run("crash");

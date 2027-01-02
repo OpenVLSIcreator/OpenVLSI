@@ -26,6 +26,9 @@ QString program(const QString& name);
 // `link`, a second name of the folder `target` beside it
 void linkDirectory(const std::filesystem::path& target, const std::filesystem::path& link);
 
+// A tool's text file whole, its lines ended by \n alone: a program of Windows ends them with \r\n. Empty when there is none
+std::string textOf(const std::filesystem::path& file);
+
 // Renames `made` to `file`, in place of what has that name: a reader finds the one or the other. Windows refuses while somebody reads the old one, so there it waits for that
 void replaceFile(const std::filesystem::path& made, const std::filesystem::path& file);
 

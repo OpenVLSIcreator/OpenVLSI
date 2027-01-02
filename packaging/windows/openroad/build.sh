@@ -1,6 +1,6 @@
 #!/bin/sh
 # openroad.exe, in MSYS2's UCRT64 shell (docs/windows.md): CUDD and LEMON first, which MSYS2 has no packages of, then OpenROAD at the version the flow's scripts are of.
-# Into build-openroad-windows/openroad/src.   sh packaging/windows/openroad/build.sh
+# Into build-openroad-windows/made/src (not openroad: to Windows that is OpenROAD, the source beside it).   sh packaging/windows/openroad/build.sh
 set -eu
 cd "$(dirname "$0")/../../.."
 here=$PWD/packaging/windows/openroad; B=$PWD/build-openroad-windows; mkdir -p "$B"; jobs=${JOBS:-$(nproc)}
@@ -26,6 +26,6 @@ if [ ! -f "$B/lemon/lib/libemon.a" ]; then
 fi
 mkdir -p "$B/flex"; cp /usr/include/FlexLexer.h "$B/flex/"  # (the shell's flex, whose header Windows' compiler does not look for)
 /usr/bin/python3 web/openroad/prepare.py "$B/OpenROAD" "$B/source" "$here"
-cmake -G Ninja -S "$B/source" -B "$B/openroad" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="$here/deps.cmake" -DFLEX_INCLUDE_DIR="$B/flex" -DDEPS="$B" -DHERE="$here" -DVERSION_TEXT="$(echo $commit | cut -c1-10)-windows" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+cmake -G Ninja -S "$B/source" -B "$B/made" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="$here/deps.cmake" -DFLEX_INCLUDE_DIR="$B/flex" -DDEPS="$B" -DHERE="$here" -DVERSION_TEXT="$(echo $commit | cut -c1-10)-windows" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   ${CCACHE_DIR:+-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache}
-cmake --build "$B/openroad" --target openroad -j"$jobs" -- ${KEEP_GOING:+-k 0}
+cmake --build "$B/made" --target openroad -j"$jobs" -- ${KEEP_GOING:+-k 0}

@@ -20,7 +20,7 @@ bad=
 for m in bplane calma cif cmwind commands database dbwind debug drc ext2sim ext2spice extflat extract garouter gcr graphics grouter irouter lef mzrouter netmenu plot plow resis router select sim tcltk textio tiles utils windows wiring; do
   make -C $m -k -j"$jobs" lib$m.o >"$B/$m.log" 2>&1 || bad="$bad $m"
 done
-[ -z "$bad" ] || { for m in $bad; do echo "== $m"; grep -E "error|Error" "$B/$m.log" | head -${ERRORS:-30}; done; exit 1; }
+[ -z "$bad" ] || { for m in $bad; do echo "== $m"; grep -E "error:" "$B/$m.log" | head -${ERRORS:-30}; done; exit 1; }
 make techs >"$B/techs.log" 2>&1 || { tail -20 "$B/techs.log"; exit 1; }
 make -C tcltk magic.tcl >/dev/null
 to=$B/magic; rm -rf "$to"; mkdir -p "$to/bin" "$to/lib/magic/sys" "$to/lib/magic/tcl"

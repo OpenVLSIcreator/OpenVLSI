@@ -108,6 +108,12 @@ int main() {
     setenv("MAKE_EXE", fake.c_str(), 1);
     for (const char* e : {"YOSYS_EXE", "OPENROAD_EXE", "KLAYOUT_CMD"}) setenv(e, (bin / "tool").c_str(), 1);
 
+    // ── what a program of Windows writes, read as any other's ──
+    {
+        std::ofstream(dir / "said.txt", std::ios::binary) << "top/clk\r\ntop/a\rb\r\n";
+        check(host::textOf(dir / "said.txt") == "top/clk\ntop/a\rb\n" && host::textOf(dir / "nothing.txt").empty(), "a tool's lines end with a newline alone, whatever it ends them with");
+    }
+
     // ── refusals ──
     {
         auto refused = [&](const QJsonObject& a, const char* needle, const std::string& what) {

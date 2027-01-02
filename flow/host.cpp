@@ -8,6 +8,8 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <thread>
 
@@ -58,7 +60,7 @@ std::string eda(const std::string& file) {
 
 QString program(const QString& name) {
     const QString exe = QStandardPaths::findExecutable(name);
-    return exe.isEmpty() ? QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", QString::fromStdString(home()) + "/eda/bin", QString::fromStdString(eda("bin"))}) : exe;
+    return exe.isEmpty() ? QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", QString::fromStdString(home()) + "/eda/bin", QString::fromStdString(eda("bin")), QString::fromStdString(eda("klayout"))}) : exe;
 }
 
 void linkDirectory(const std::filesystem::path& target, const std::filesystem::path& link) {
@@ -68,6 +70,16 @@ void linkDirectory(const std::filesystem::path& target, const std::filesystem::p
 #else
     std::filesystem::create_directory_symlink(target.filename(), link);
 #endif
+}
+
+std::string textOf(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    size_t to = 0;
+    for (size_t from = 0; from < text.size(); ++from)
+        if (!(text[from] == '\r' && from + 1 < text.size() && text[from + 1] == '\n')) text[to++] = text[from];
+    text.resize(to);
+    return text;
 }
 
 void replaceFile(const std::filesystem::path& made, const std::filesystem::path& file) {

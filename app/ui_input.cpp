@@ -225,7 +225,11 @@ void addInputCommands(Session& session, Shell& shell) {
                      if (b->isVisible() && (plain(b->text()) == text || (!text.isEmpty() && b->accessibleName() == text))) return QJsonValue(globalRect(b, b->rect()));  // one of many alike by its name
                  for (QToolButton* b : top->findChildren<QToolButton*>())  // a toolbar's
                      if (b->isVisible() && plain(b->text()) == text) return QJsonValue(globalRect(b, b->rect()));
-                 refuse("no visible button '" + text + "'");
+                 QStringList there;  // what there is, for who looks for it by another name or in another window
+                 for (QAbstractButton* b : top->findChildren<QAbstractButton*>())
+                     if (b->isVisible() && !plain(b->text()).isEmpty() && there.size() < 40) there << plain(b->text());
+                 there.removeDuplicates();
+                 refuse("no visible button '" + text + "' in " + (top->windowTitle().isEmpty() ? QString("this window") : top->windowTitle()) + "; there are: " + there.join(", "));
              }
              if (kind == "tab" || kind == "tab_close") {
                  QTabBar* bar = sh->tabs()->tabBar();

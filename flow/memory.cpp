@@ -1,4 +1,5 @@
 #include "flow/memory.h"
+#include "flow/host.h"
 
 #include <algorithm>
 #include <cctype>
@@ -15,10 +16,7 @@ namespace flow {
 
 namespace {
 
-std::string slurp(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
+std::string slurp(const fs::path& p) { return host::textOf(p); }
 
 std::string standing(const std::string& pattern, const std::string& star) {
     const size_t at = pattern.find('*');

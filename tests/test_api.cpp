@@ -1,6 +1,7 @@
 // test_api: nothing in the window without its command. One of each tool is opened; every menu item and button in it, and in the
 // shell, must name a command that exists. A new control with no API fails here. docs/api.md must list every command:
 // OpenVLSI --dump-api docs/api.md regenerates it.
+#include "flow/host.h"
 #include "app/ade_explorer.h"
 #include "app/implement.h"
 #include "app/layout_viewer.h"
@@ -97,11 +98,18 @@ int main(int argc, char** argv) {
             std::ofstream(t / "precheck.py") << "import os, sys, time\nhere = os.path.dirname(os.path.abspath(__file__)); mode = open(here + '/mode').read()\nprint('INFO: Running pins', flush=True)\n"
                                                 "if mode == 'long': time.sleep(60)\nos.makedirs(here + '/reports', exist_ok=True)\n"
                                                 "open(here + '/reports/results.xml', 'w').write('<t><testcase name=\"Pins\" time=\"0.2\">' + ('<error message=\"off by one\"/>' if mode == 'fail' else '') + '</testcase></t>')\n";
-            std::ofstream(p / "bin/python3") << "#!/bin/sh\n[ \"$1\" = -c ] && exit 0\nexec " << QStandardPaths::findExecutable("python3").toStdString() << " \"$@\"\n";
-            std::ofstream(p / "bin/klayout") << "#!/bin/sh\n";
-            for (const char* f : {"bin/python3", "bin/klayout"}) fs::permissions(p / f, fs::perms::owner_all);
+            fs::create_directories(p / "packages/klayout");  // the packages it asks Python for
+            for (const char* f : {"gdstk.py", "yaml.py", "klayout/__init__.py", "klayout/db.py"}) std::ofstream(p / "packages" / f) << "";
+            qputenv("PYTHONPATH", QByteArray::fromStdString((p / "packages").string()));
+#ifdef _WIN32
+            const fs::path klayout = p / "bin/klayout.exe";
+#else
+            const fs::path klayout = p / "bin/klayout";
+#endif
+            std::ofstream(klayout) << "#!/bin/sh\n";
+            fs::permissions(klayout, fs::perms::owner_all);
             const auto q = [](const fs::path& x) { return QString::fromStdString(x.string()); };
-            const QJsonObject places{{"project_dir", q(p)}, {"tt_tools_dir", q(p / "tt")}, {"python", q(p / "bin/python3")}, {"pdk_root", q(p / "pdk")}, {"programs", q(p / "bin")}};
+            const QJsonObject places{{"project_dir", q(p)}, {"tt_tools_dir", q(p / "tt")}, {"python", host::python()}, {"pdk_root", q(p / "pdk")}, {"programs", q(p / "bin")}};
             const auto run = [&](const char* mode) {
                 std::ofstream(t / "mode") << mode;
                 QJsonObject now = session.call("ship_view_check", with(places)).value.toObject();
@@ -116,12 +124,10 @@ int main(int argc, char** argv) {
             };
             const QJsonObject lacks = session.call("ship_view_check", with({{"project_dir", q(dir / "nowhere")}, {"tt_tools_dir", q(dir / "nowhere")}})).value.toObject();
             check(!lacks["running"].toBool() && lacks["verdict"].toString().startsWith("It cannot run yet"), "Tiny Tapeout's check says what is missing: " + lacks["verdict"].toString().toStdString());
-#ifndef _WIN32  // (the stand-ins for its programs are shell scripts, and Magic, which it runs, is not Windows')
             const QJsonObject good = run("pass"), bad = run("fail"), cut = run("long");
             check(good["verdict"] == "All 1 checks passed" && good["note"].toString().contains("not of the chip above") && bad["verdict"] == "1 of 1 checks failed" &&
                       bad["steps"].toArray()[2].toObject()["items"].toArray()[0].toObject()["detail"] == "off by one" && cut["verdict"] == "Stopped",
                   "and runs as steps: " + (good["verdict"].toString() + "; " + bad["verdict"].toString() + "; " + cut["verdict"].toString()).toStdString());
-#endif
         }
         must("ui_library_manager", {});
 
