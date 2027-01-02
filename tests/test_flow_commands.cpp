@@ -127,10 +127,10 @@ int main() {
         refused(with("top", "gcd\nexport X = 1"), "top module", "a top that would write make");
         refused(with("clock_port", "clk}] ; exit ;#"), "clock port", "a clock port that would write Tcl");
         refused(with("verilog", QJsonArray{}), "Verilog", "no sources");
-        refused(with("verilog", QJsonArray{(dir / "absent.v").c_str()}), "absent.v", "a source that is not there");
+        refused(with("verilog", QJsonArray{QString::fromStdString((dir / "absent.v").string())}), "absent.v", "a source that is not there");
         refused(with("verilog", QJsonArray{"gcd.v"}), "absolute", "a relative source");
         std::ofstream(dir / "a b.v") << "";
-        refused(with("verilog", QJsonArray{(dir / "a b.v").c_str()}), "file name", "a source name with a space");
+        refused(with("verilog", QJsonArray{QString::fromStdString((dir / "a b.v").string())}), "file name", "a source name with a space");
         const cmd::Result unknown = call("flow_run", with("platform", "sky130"));
         check(!unknown.ok && unknown.error.contains("sky130") && unknown.error.contains("ihp-sg13g2") && unknown.error.contains("asap7"),
               "an unknown platform is an error listing the known ones (" + unknown.error.toStdString() + ")");
