@@ -15,6 +15,7 @@ const PRECACHE = [
   '/studio/core.js',
   '/studio/app.bundle.js',
   '/studio/kits.js',
+  '/studio/analysis.js',
   '/studio/core-worker.js',
   '/studio/gpu-worker.js',
   '/studio/gpu.wgsl',
@@ -63,8 +64,8 @@ self.addEventListener('fetch', (ev) => {
 
   // 2. Same-origin app shell & assets: network-first with offline cache fallback
   if (url.origin !== self.location.origin) return;
-  // Never intercept local dev /engine/* or /wasm/* or test probes
-  if (url.pathname.startsWith('/engine/') || url.pathname.startsWith('/wasm/')) return;
+  // Never intercept local dev /engine/*, /wasm/*, or Vercel analytics /_vercel/*
+  if (url.pathname.startsWith('/engine/') || url.pathname.startsWith('/wasm/') || url.pathname.startsWith('/_vercel/')) return;
 
   ev.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
