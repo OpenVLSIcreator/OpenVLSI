@@ -7,6 +7,8 @@
 
 #include <unistd.h>
 
+#include <QCoreApplication>
+
 #include <algorithm>
 #include <mutex>
 #include <memory>
@@ -526,6 +528,9 @@ RtlFlowTools RtlFlowTools::detect() {
     t.flowDir = flow ? flow : eda + "/orfs/flow";
     if (!fs::exists(fs::path(t.flowDir) / "Makefile")) t.flowDir.clear();
     t.make = pick("MAKE_EXE", "", "gmake");  // ORFS needs GNU make 4; macOS's make is 3.81
+#ifdef _WIN32  // (the flow's own make needs a shell and Python, which are not Windows')
+    if (t.make.empty() && !std::getenv("MAKE_EXE")) t.make = (QCoreApplication::applicationDirPath() + "/openvlsi-flow.exe").toStdString();
+#endif
     t.yosys = pick("YOSYS_EXE", "", "yosys");
     t.openroad = pick("OPENROAD_EXE", eda + "/bin/openroad", "openroad");
     t.klayout = pick("KLAYOUT_CMD", eda + "/bin/klayout", "klayout");

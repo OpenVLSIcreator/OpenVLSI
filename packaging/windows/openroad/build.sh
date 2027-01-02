@@ -18,8 +18,8 @@ if [ ! -f "$B/cudd/lib/libcudd.a" ]; then
     mkdir -p "$B/cudd/lib" "$B/cudd/include" && cp cudd/.libs/libcudd.a "$B/cudd/lib" && cp cudd/cudd.h "$B/cudd/include") >"$B/cudd.log" 2>&1 || { tail -40 "$B/cudd.log"; exit 1; }
 fi
 if [ ! -f "$B/lemon/lib/libemon.a" ]; then
-  # (OpenROAD's own patch of it; of its two files the one that C++20 needs)
-  (mkdir -p "$B/lemon/include" "$B/lemon/lib" && cp -R "$B/lemon-source/lemon" "$B/lemon/include/" && cd "$B/lemon/include" && sed '/^diff .*path\.h$/,$d' "$B/OpenROAD/third-party/lemon/patches/allocator-patch.patch" | patch -p1 &&
+  # (its project's copy, which has C++20's allocators already)
+  (mkdir -p "$B/lemon/include" "$B/lemon/lib" && cp -R "$B/lemon-source/lemon" "$B/lemon/include/" && cd "$B/lemon/include" &&
     printf '#define LEMON_VERSION "1.3.1"\n#define LEMON_HAVE_LONG_LONG 1\n#define LEMON_USE_PTHREAD 1\n' > lemon/config.h &&
     for f in base random; do g++ -O2 -std=c++17 -w -I. -c lemon/$f.cc -o ../lib/$f.o; done && if [ -f lemon/bits/windows.cc ]; then g++ -O2 -std=c++17 -w -I. -c lemon/bits/windows.cc -o ../lib/windows.o; fi &&
     ar rcs ../lib/libemon.a ../lib/*.o) >"$B/lemon.log" 2>&1 || { tail -40 "$B/lemon.log"; exit 1; }

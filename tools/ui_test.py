@@ -822,7 +822,7 @@ def run(ov, hands, gpu, work):
     record()
     def there():
         try:
-            return hands.at("tree_item", text="Test")
+            return ov.ui_locate(kind="button", text="Jobs: 1 running")  # (a row that only holds the word, as Write a first testbench, is no job)
         except openvlsi.OpenVlsiError:
             return None
     check(until(there), "a job another process started appears in Jobs by itself")

@@ -62,7 +62,7 @@ std::string normalizeRelativeOrAbsolute(const fs::path& wsDir, const fs::path& p
     const fs::path abs = fs::weakly_canonical(p, ec);
     const fs::path base = fs::weakly_canonical(wsDir, ec);
     const fs::path rel = fs::relative(abs.empty() ? p : abs, base.empty() ? wsDir : base, ec);
-    if (!ec && !rel.empty() && rel.native().find("..") != 0) return rel.generic_string();
+    if (!ec && !rel.empty() && rel.string().find("..") != 0) return rel.generic_string();
     return (abs.empty() ? p : abs).generic_string();
 }
 

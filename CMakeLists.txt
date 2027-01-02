@@ -133,6 +133,10 @@ if(EMSCRIPTEN)
     add_subdirectory(web/core)
     return()
 endif()
+# The chip flow's steps without make, a shell or Python (Windows has none)
+add_executable(openvlsi-flow flow/orfs_make.cpp)
+target_link_libraries(openvlsi-flow PRIVATE openvlsi_proc Qt6::Core)
+qt_add_resources(openvlsi-flow "flow" PREFIX "/flow" BASE "${CMAKE_CURRENT_SOURCE_DIR}/web/openroad" FILES "${CMAKE_CURRENT_SOURCE_DIR}/web/openroad/macros.tcl")
 add_executable(openvlsi-mcp mcp/main.cpp)
 target_link_libraries(openvlsi-mcp PRIVATE openvlsi_mcp Qt6::Network)
 # each executable that simulates finds treespice beside it, copied on every build: as the executable's POST_BUILD the
@@ -143,6 +147,7 @@ function(treespice_beside target)
     add_dependencies(${target} ${target}_treespice)
 endfunction()
 treespice_beside(openvlsi-mcp)
+add_dependencies(openvlsi-mcp openvlsi-flow)  # Windows' programs start it from beside them
 
 # ── The app: the CIW and the tools' windows, every action a command through app::Session ───────────────────────────
 set(CMAKE_AUTOMOC ON)
@@ -170,6 +175,7 @@ qt_add_resources(OpenVLSI "docs" PREFIX "/docs" BASE "${CMAKE_CURRENT_SOURCE_DIR
 # The Python client, for the Python console (it places a copy where python3 finds it)
 qt_add_resources(OpenVLSI "python" PREFIX "/python" BASE "${CMAKE_CURRENT_SOURCE_DIR}/tools" FILES "${CMAKE_CURRENT_SOURCE_DIR}/tools/openvlsi.py")
 treespice_beside(OpenVLSI)
+add_dependencies(OpenVLSI openvlsi-flow)
 set_target_properties(OpenVLSI PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER org.openvlsi.OpenVLSI
                       MACOSX_BUNDLE_BUNDLE_NAME OpenVLSI MACOSX_BUNDLE_SHORT_VERSION_STRING ${OPENVLSI_RELEASE_VERSION})
 
