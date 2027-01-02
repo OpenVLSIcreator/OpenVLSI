@@ -2,6 +2,7 @@
 // meet and do not (across the clock's period too), the file it writes, and a bump against its closed form
 #include "flow/crosstalk.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>

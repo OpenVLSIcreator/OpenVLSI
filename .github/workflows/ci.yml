@@ -3,6 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'web/**'
+      - 'docs/**'
+      - '*.md'
   pull_request:
     branches: [main]
   schedule:
@@ -14,34 +18,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos-arm64:
-    name: macos-arm64
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Install build dependencies
-        run: |
-          brew install ninja qt@6 tcl-tk > /dev/null
-          echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6)" >> "$GITHUB_ENV"
-
-      - name: Compiler cache
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: macos-arm64
-          max-size: 2G
-
-      - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-
-      - name: Build
-        run: cmake --build build -j4
-
-      - name: Test
-        run: ctest --test-dir build --output-on-failure --timeout 900
-
   linux-x86_64:
     name: ubuntu-24.04-x86_64
     runs-on: ubuntu-24.04
@@ -82,3 +58,52 @@ jobs:
 
       - name: Test
         run: LD_LIBRARY_PATH="${QT_ROOT_DIR}/lib:${LD_LIBRARY_PATH:-}" QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --timeout 900
+
+  windows-x86_64:
+    name: windows-2022-x86_64
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtshadertools'
+          cache: true
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
+          key: vcpkg-win64-sqlite3-tcl-v1
+
+      - name: Install SQLite3 and Tcl via vcpkg
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install sqlite3:x64-windows tcl:x64-windows
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $vcpkg = "$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          $vcpkgInst = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$vcpkg" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR;$vcpkgInst" `
+            -DTCL_INCLUDE_DIR="$vcpkgInst/include"
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release -j4
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin;$env:PATH"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          ctest --test-dir build -C Release --output-on-failure --timeout 900

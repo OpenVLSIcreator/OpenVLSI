@@ -2,6 +2,7 @@
 // harmonics (SNR, SNDR, SFDR, ENOB), an ADC ramp with chosen errors (INL, DNL), and what must be refused.
 #include "sim/calc.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <map>

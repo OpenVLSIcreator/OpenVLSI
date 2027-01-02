@@ -11,9 +11,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 if(WIN32)  # as the engine's CMakeLists: windows.h's min/max macros; M_PI needs _USE_MATH_DEFINES
     add_compile_definitions(NOMINMAX _USE_MATH_DEFINES)
+    include_directories(${CMAKE_CURRENT_SOURCE_DIR}/compat/win32)
 endif()
 if(MSVC)
-    add_compile_options(/fp:strict)
+    add_compile_options(/fp:strict /utf-8 /bigobj)
 else()
     add_compile_options(-fno-fast-math -frounding-math -ffp-contract=off)  # floating-point determinism
 endif()
