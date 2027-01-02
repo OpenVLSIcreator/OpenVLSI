@@ -5,6 +5,35 @@
 // One program that Tcl scripts drive (OpenROAD, Yosys). Gives run(args, dir, env), which returns {code, said}
 // Ends the program that called into JavaScript: a trap, as an error thrown here would be caught by the program's own catch (...), which goes on
 const halt = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 5, 1, 1, 116, 0, 0, 10, 5, 1, 3, 0, 0, 11]))).exports.t;
+// Reuse one shared WebAssembly.Memory across sequential Yosys and OpenROAD invocations.
+// Without reuse, a 17-step makeOn() run creates 17 separate 4 GB-max SharedArrayBuffer reservations
+// synchronously before GC can reclaim earlier ones, causing RangeError: Out of memory mid-flow.
+const freeMem = [];
+let memIdleTimer = null;
+function acquireMemory() {
+  if (memIdleTimer) { clearTimeout(memIdleTimer); memIdleTimer = null; }
+  if (freeMem.length) {
+    const mem = freeMem.pop();
+    new BigUint64Array(mem.buffer).fill(0n);
+    return mem;
+  }
+  let lastErr;
+  for (const maximum of [65536, 32768, 16384, 8192]) {
+    try { return new WebAssembly.Memory({ initial: 2048, maximum, shared: true }); } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+function releaseMemory(mem, keep) {
+  if (!mem || !keep) return;
+  freeMem.push(mem);
+  if (memIdleTimer) clearTimeout(memIdleTimer);
+  memIdleTimer = setTimeout(() => { freeMem.length = 0; memIdleTimer = null; }, 15000);
+  memIdleTimer.unref?.();
+}
+function flushMemory() {
+  if (memIdleTimer) { clearTimeout(memIdleTimer); memIdleTimer = null; }
+  freeMem.length = 0;
+}
 // hands: workers that wait to be a program's threads (thread.js), which take() gives one of
 function toolOn(fs, name, { create, module, hands }, stopped = () => false) {
   // What the flow's scripts ask of the system, by name
@@ -44,12 +73,23 @@ function toolOn(fs, name, { create, module, hands }, stopped = () => false) {
     };
     const at = args.indexOf('-threads') + 1, many = hands && args.some((a) => a.endsWith('/detail_route.tcl')) ? hands.size() + 1 : 1, real = globalThis.Worker;
     if (at) args = args.with(at, String(many));
-    if (hands?.take) globalThis.Worker = function () { return hands.take(); };
-    create(m);
-    // (Yosys keeps a /tmp of its own: ABC inside it sends its output to a file there by dup2, which a mounted folder does not do)
-    for (const d of fs.readdir('/')) if (!['.', '..', 'dev', 'proc', 'home', 'share', name === 'yosys' && 'tmp'].includes(d) && fs.isDir(fs.stat(`/${d}`).mode)) { m.FS.mkdirTree(`/${d}`); m.FS.mount(m.PROXYFS, { root: `/${d}`, fs }, `/${d}`); }
-    m.FS.chdir(dir || '/tmp');
-    try { return { code: m.callMain(args) ?? 0, said: text() }; } catch (e) { return { code: 134, said: `${text()}${name}: ${stopped() ? 'stopped' : e?.stack ?? e}\n` }; } finally { if (hands?.take) { globalThis.Worker = real; hands.done(); } }
+    let mem = null, ok = false;
+    try {
+      m.wasmMemory = mem = acquireMemory();
+      if (hands?.take) globalThis.Worker = function () { return hands.take(); };
+      create(m);
+      // (Yosys keeps a /tmp of its own: ABC inside it sends its output to a file there by dup2, which a mounted folder does not do)
+      for (const d of fs.readdir('/')) if (!['.', '..', 'dev', 'proc', 'home', 'share', name === 'yosys' && 'tmp'].includes(d) && fs.isDir(fs.stat(`/${d}`).mode)) { m.FS.mkdirTree(`/${d}`); m.FS.mount(m.PROXYFS, { root: `/${d}`, fs }, `/${d}`); }
+      m.FS.chdir(dir || '/tmp');
+      const code = m.callMain(args) ?? 0;
+      ok = true;
+      return { code, said: text() };
+    } catch (e) {
+      return { code: 134, said: `${text()}${name}: ${stopped() ? 'stopped' : e?.stack ?? e}\n` };
+    } finally {
+      if (hands?.take) { globalThis.Worker = real; hands.done(); }
+      releaseMemory(mem, !stopped() && (ok || many <= 1));
+    }
   };
 }
 
@@ -149,6 +189,7 @@ function makeOn(fs, tools, tell = () => {}) {
         said += `${env.SCRIPTS_DIR}/flow.sh ${step} ${script}\n`; tell(step);
         let what = `${env.SCRIPTS_DIR}/${script}.tcl`;
         if (script === 'macro_place') { what = `${env.OBJECTS_DIR}/macro_place.tcl`; fs.writeFile(what, `source /tools/macros.tcl\nsource ${env.SCRIPTS_DIR}/macro_place.tcl\n`); }  // (macros.tcl: in the place of a macro placer)
+        if (tool === 'klayout') flushMemory();
         const r = tool === 'klayout' ? merge(fs, tools, env, flow)
           : tool === 'yosys' ? tools.yosys([...env.YOSYS_FLAGS.split(/\s+/), '-c', script ? `${env.SCRIPTS_DIR}/${script}.tcl` : env.SYNTH_SCRIPT], flow, env)
             : tools.openroad(['-exit', ...env.OPENROAD_ARGS.split(/\s+/), '-no_splash', what, '-metrics', `${logs}/${step}.json`], flow, env);

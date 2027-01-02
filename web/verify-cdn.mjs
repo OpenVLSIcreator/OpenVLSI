@@ -13,7 +13,8 @@ if (!cdn || cdn === '/') {
   process.exit(1);
 }
 
-const entries = Object.entries(manifest.files);
+// Scripts (.js) are always loaded same-origin from /e/ (engine.js at()), never from jsDelivr.
+const entries = Object.entries(manifest.files).filter(([key]) => !key.endsWith('.js'));
 let ok = 0;
 let fail = 0;
 let totalBytes = 0;

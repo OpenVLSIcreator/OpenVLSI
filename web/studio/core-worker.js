@@ -161,6 +161,7 @@ function fetchIcarus() {
     const programs = Object.fromEntries((await modsPromise).map(([n, module]) => [n, { create: self[`create_${n}`], module }]));
     const includes = Object.fromEntries(await incPromise);
     const stop = m.ccall('ov_stop', 'number'), run = icarusOn(m.FS, programs, includes, () => Atomics.load(new Uint8Array(m.HEAPF32.buffer), stop) === 1);
+    m.FS.mkdirTree('/tools');
     for (const n of ['iverilog', 'vvp']) { (m.tools ??= {})[n] = (args, dir) => run(n, args, dir); m.FS.writeFile(`/tools/${n}`, 'in the page\n'); m.FS.chmod(`/tools/${n}`, 0o755); }
     postMessage({ event: 'fetched', what: 'Icarus Verilog' });
   })().catch((e) => { icarus = null; throw new Error(`Icarus Verilog did not load: ${e.message ?? e}`); });
@@ -210,7 +211,7 @@ const readyHands = async (builds = 1) => {
     w.onmessage = () => { hands.free.push(w); yes(); }; w.onerror = yes;
   })));
 };
-const given = (name) => { m.FS.writeFile(`/tools/${name}`, 'in the page\n'); m.FS.chmod(`/tools/${name}`, 0o755); };
+const given = (name) => { m.FS.mkdirTree('/tools'); m.FS.writeFile(`/tools/${name}`, 'in the page\n'); m.FS.chmod(`/tools/${name}`, 0o755); };
 const stopper = () => { const stop = m.ccall('ov_stop', 'number'); return () => Atomics.load(new Uint8Array(m.HEAPF32.buffer), stop) === 1; };
 let yosys = null;  // by itself it makes gates of a design, to count or to run
 function fetchYosys() {
