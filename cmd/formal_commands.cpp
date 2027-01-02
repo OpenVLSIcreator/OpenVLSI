@@ -81,12 +81,13 @@ struct Provers {
 Provers provers(RunRecord& job, int seconds) {
     const std::string yosys = RtlFlowTools::detect().yosys;
     if (yosys.empty()) throw std::runtime_error("Yosys is needed (flow_tools says where it is looked for)");
-    const fs::path abc = fs::path(yosys).parent_path() / "yosys-abc";
+    const fs::path abc = fs::path(yosys).parent_path() / ("yosys-abc" + fs::path(yosys).extension().string());
     if (!fs::exists(abc)) throw std::runtime_error("yosys-abc is needed beside " + yosys);
     return {yosys, abc.string(), job, std::chrono::seconds(seconds)};
 }
 
-std::string quoted(const std::string& file) {
+std::string quoted(const std::string& given) {
+    const std::string file = fs::path(given).generic_string();  // (a backslash is Windows' slash, and Yosys's escape)
     if (file.find_first_of("\"\n\\") != std::string::npos) throw std::invalid_argument("a file's name has a character Yosys would read: " + file);
     return "\"" + file + "\"";
 }

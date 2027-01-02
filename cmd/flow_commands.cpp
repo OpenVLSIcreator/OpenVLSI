@@ -68,9 +68,12 @@ bool writeRecord(const fs::path& dir, const QJsonObject& rec) {
         f << QJsonDocument(rec).toJson().toStdString();
         if (!f.flush()) return false;
     }
-    std::error_code ec;
-    fs::rename(tmp, dir / "run.json", ec);  // readers in any process see the old record or the new one
-    return !ec;
+    try {
+        host::replaceFile(tmp, dir / "run.json");  // readers in any process see the old record or the new one
+    } catch (const fs::filesystem_error&) {
+        return false;
+    }
+    return true;
 }
 
 // A run's record. One still "running" whose process is gone was interrupted: its tools may have died with it or not.
@@ -487,7 +490,7 @@ std::string sourcesError(const RtlFlowConfig& cfg, const RtlFlowTools& tools) {
         std::ifstream in(v);
         const QString text = q(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
         for (auto it = module.globalMatch(text); it.hasNext();) modules << it.next().captured(1);
-        read += " \"" + v + "\"";
+        read += " \"" + fs::path(v).generic_string() + "\"";
     }
     if (!modules.isEmpty() && !modules.contains(q(cfg.top))) return "the sources have no module " + cfg.top + " (they have " + modules.join(", ").toStdString() + ")";
     acutesim::orchestration::Subprocess p(tools.yosys, {"-Q", "-T", "-p", "read_verilog -sv -defer" + read + "; hierarchy -top " + cfg.top + "; proc; select -list " + cfg.top + "/x:*"});

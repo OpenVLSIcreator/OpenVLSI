@@ -1,6 +1,7 @@
 // Tempus's and Voltus's roles over an implementation run: static timing through OpenSTA, IR drop and electromigration through OpenROAD's PSM,
 // with the routed design's own parasitics. Results land in the run's directory (signoff/), so they survive the app.
 #include "cmd/registry.h"
+#include "flow/host.h"
 #include "cmd/run_record.h"
 #include "flow/crosstalk.h"
 #include "flow/dynamic.h"
@@ -57,7 +58,7 @@ QJsonObject readJson(const fs::path& file) {
 void writeJson(const fs::path& file, const QJsonObject& o) {
     const fs::path tmp = file.string() + ".tmp";
     std::ofstream(tmp) << QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString();
-    fs::rename(tmp, file);
+    host::replaceFile(tmp, file);
 }
 
 struct Run {

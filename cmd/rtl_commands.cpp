@@ -1,5 +1,6 @@
 // The RTL stage: a digital design's sources, read and written, and checked. A design is a record beside the workspace (rtl/<name>.json): its Verilog, its top, its testbenches.
 #include "cmd/board.h"
+#include "flow/host.h"
 #include "sim/gates.h"
 #include "cmd/registry.h"
 #include "flow/memory.h"
@@ -143,9 +144,9 @@ QJsonObject gatesOf(const std::vector<std::string>& verilog, const std::string& 
         if (f.find('"') != std::string::npos) throw std::invalid_argument("a file's name has a quotation mark in it: " + f);
         std::ifstream in(f);
         memories |= std::string((std::istreambuf_iterator<char>(in)), {}).find("RM_IHPSG13_") != std::string::npos;
-        read += " \"" + f + "\"";
+        read += " \"" + fs::path(f).generic_string() + "\"";  // (Yosys takes a backslash, Windows' slash, for an escape)
     }
-    const std::string out = (fs::path(dir.path().toStdString()) / "gates.json").string();
+    const std::string out = (fs::path(dir.path().toStdString()) / "gates.json").generic_string();
     acutesim::orchestration::Subprocess p(tools.yosys, {"-Q", "-T", "-p", "read_verilog -sv" + read + "; hierarchy " + (memories ? "" : "-check ") + "-top " + top + "; flatten; proc; opt; fsm; opt; memory; opt; techmap; opt; " +
                                                                               sim::kGatesFinish + "; stat; write_json \"" + out + "\""});
     p.setTimeout(std::chrono::seconds(300));
@@ -485,7 +486,7 @@ endmodule
                    std::ofstream out(tmp);
                    if (!(out << text) || !out.flush()) throw std::runtime_error("cannot write " + f.string());
                }
-               fs::rename(tmp, f);  // a crash leaves the old file or the new one
+               host::replaceFile(tmp, f);  // a crash leaves the old file or the new one
                return QJsonValue((double)text.size());
            },
            true});

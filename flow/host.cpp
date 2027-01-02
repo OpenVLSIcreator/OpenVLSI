@@ -6,8 +6,10 @@
 #include <QDir>
 #include <QStandardPaths>
 
+#include <chrono>
 #include <cstdlib>
 #include <stdexcept>
+#include <thread>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -66,6 +68,18 @@ void linkDirectory(const std::filesystem::path& target, const std::filesystem::p
 #else
     std::filesystem::create_directory_symlink(target.filename(), link);
 #endif
+}
+
+void replaceFile(const std::filesystem::path& made, const std::filesystem::path& file) {
+#ifdef _WIN32
+    std::error_code ec;
+    for (int k = 0; k < 100; ++k) {
+        std::filesystem::rename(made, file, ec);
+        if (!ec) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+#endif
+    std::filesystem::rename(made, file);
 }
 
 QString python() {

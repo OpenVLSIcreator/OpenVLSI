@@ -1,6 +1,7 @@
 // The Verify stage: Pegasus's role. DRC and LVS of a layout view through its process's own KLayout decks, and what they found, in
 // a form the layout viewer can walk. Runs are directories (verification/<library>_<cell>/<kind>.N: run.json, deck.log, reports).
 #include "cmd/devices.h"
+#include "flow/host.h"
 #include "cmd/registry.h"
 #include "flow/rtl_flow.h"
 #include "flow/subprocess.h"
@@ -70,7 +71,7 @@ QJsonObject readJson(const fs::path& file) {
 void writeRecord(const fs::path& dir, const QJsonObject& rec) {
     const fs::path tmp = dir / "run.json.tmp";
     std::ofstream(tmp) << QJsonDocument(rec).toJson().toStdString();
-    fs::rename(tmp, dir / "run.json");
+    host::replaceFile(tmp, dir / "run.json");
 }
 
 fs::path runPath(Context& c, const QJsonObject& a) {
@@ -490,7 +491,7 @@ QJsonObject klayoutJson(const char* text, const fs::path& script, const fs::path
     p.setTimeout(std::chrono::hours(1));
     const auto r = p.run();
     if (r.exit_code != 0 || !fs::exists(tmp)) throw std::runtime_error("KLayout could not read the netlists: " + r.stdout_output + r.stderr_output);
-    fs::rename(tmp, out);
+    host::replaceFile(tmp, out);
     return readJson(out);
 }
 

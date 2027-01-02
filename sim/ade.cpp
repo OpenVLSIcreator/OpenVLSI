@@ -1,3 +1,4 @@
+#include "flow/host.h"
 #include "sim/ade.h"
 #include "sim/analyses.h"
 #include "sim/high_sigma.h"
@@ -110,7 +111,7 @@ void write(const std::string& dir, const QJsonObject& history) {  // whole or no
         const QByteArray b = QJsonDocument(history).toJson();
         if (!f.write(b.constData(), b.size()) || !f.flush()) throw std::runtime_error("cannot write " + tmp.string());
     }
-    fs::rename(tmp, fs::path(dir) / "history.json");
+    host::replaceFile(tmp, fs::path(dir) / "history.json");
 }
 
 QJsonObject outputs(const QJsonObject& setup, const QString& test, const std::vector<Plot>& plots) {

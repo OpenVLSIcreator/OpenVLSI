@@ -70,7 +70,7 @@ QJsonObject readJson(const fs::path& file) {
 void writeRecord(const fs::path& dir, const QJsonObject& rec) {
     const fs::path tmp = dir / "run.json.tmp";
     std::ofstream(tmp) << QJsonDocument(rec).toJson().toStdString();
-    fs::rename(tmp, dir / "run.json");
+    host::replaceFile(tmp, dir / "run.json");
 }
 
 double now() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }

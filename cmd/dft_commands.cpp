@@ -49,17 +49,17 @@ QJsonObject patterns(const QJsonObject& a, RunRecord& job) {
     std::string script, models, boxes;
     std::vector<std::string> liberty;
     for (const auto& f : a["liberty"].toArray()) {
-        liberty.push_back(f.toString().toStdString());
+        liberty.push_back(fs::path(f.toString().toStdString()).generic_string());
         script += "read_liberty -lib \"" + liberty.back() + "\"\n";
         models += "read_liberty -ignore_miss_func \"" + liberty.back() + "\"\n";
     }
     for (const auto& f : a["macros"].toArray()) {  // memories: boxes whose outputs no pattern relies on
-        liberty.push_back(f.toString().toStdString());
+        liberty.push_back(fs::path(f.toString().toStdString()).generic_string());
         script += "read_liberty -lib \"" + liberty.back() + "\"\n";
         boxes += "read_liberty -lib \"" + liberty.back() + "\"\n";
     }
     job.stage("reading the netlist");
-    std::ofstream(job.dir / "read.ys") << script << "read_verilog -sv \"" << s(a, "netlist") << "\"\nhierarchy -check -top " << top << "\nwrite_json netlist.json\ndesign -reset\n" << models << "write_verilog -noattr cells.v\ndesign -reset\n" << boxes << (boxes.empty() ? "" : "write_verilog -noattr -blackboxes boxes.v\n");
+    std::ofstream(job.dir / "read.ys") << script << "read_verilog -sv \"" << fs::path(s(a, "netlist")).generic_string() << "\"\nhierarchy -check -top " << top << "\nwrite_json netlist.json\ndesign -reset\n" << models << "write_verilog -noattr cells.v\ndesign -reset\n" << boxes << (boxes.empty() ? "" : "write_verilog -noattr -blackboxes boxes.v\n");
     std::ofstream(job.dir / "boxes.v") << "\n";  // none, unless Yosys writes them
     tool(tools.yosys, {"-q", "-l", "read.log", "read.ys"}, job, job.dir);
     std::vector<std::string> extraClocks;

@@ -1,5 +1,7 @@
 #pragma once
 // A background run's record and log, as jobs_list and job_log read them: run.json says its state and stage, the log what it did
+#include "flow/host.h"
+
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -29,7 +31,7 @@ struct RunRecord {
     bool stopped() const { return cancel && *cancel; }
     void write() const {
         std::ofstream(dir / "run.json.tmp") << QJsonDocument(rec).toJson().toStdString();
-        std::filesystem::rename(dir / "run.json.tmp", dir / "run.json");
+        host::replaceFile(dir / "run.json.tmp", dir / "run.json");
     }
     void say(const std::string& line) const {
         std::ofstream(dir / logName, std::ios::app) << QDateTime::currentDateTime().toString("HH:mm:ss").toStdString() << "  " << line << "\n";

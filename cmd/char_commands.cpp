@@ -29,6 +29,7 @@
 // ponytail: gates, flip-flops, latches and clock gates that rest low; no flip-flop with an enable (next_state naming its state), no clear-to-preset
 // limits; NLDM only (no CCS, no LVF); a function written as a sum of minterms (correct, not minimal).
 #include "cmd/registry.h"
+#include "flow/host.h"
 #include "cmd/run_record.h"
 #include "flow/liberty.h"
 #include "flow/rtl_flow.h"
@@ -1885,7 +1886,7 @@ QJsonObject varyLibrary(Context& c, const QJsonObject& a, RunRecord& job) {
         }
         simulations += found["simulations"].toInt();
         std::ofstream(kept / (cell + ".json.tmp")) << QJsonDocument(found).toJson(QJsonDocument::Compact).toStdString();
-        fs::rename(kept / (cell + ".json.tmp"), kept / (cell + ".json"));
+        host::replaceFile(kept / (cell + ".json.tmp"), kept / (cell + ".json"));
         std::error_code ec;
         fs::remove_all(one.dir, ec);
         made.append(q(cell));

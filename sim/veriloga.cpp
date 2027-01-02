@@ -120,7 +120,7 @@ std::string compiled(const std::string& source, const std::string& dir, const st
             for (size_t at; (at = said.find(was)) != std::string::npos;) said.replace(at, was.size(), now);
         throw std::runtime_error(said.empty() ? "OpenVAF stopped with exit " + std::to_string(r.exit_code) : said.substr(0, 4000));
     }
-    fs::rename(mine + ".osdi", osdi);
+    host::replaceFile(mine + ".osdi", osdi);
     return osdi.string();
 }
 std::string slurp(const fs::path& file) {

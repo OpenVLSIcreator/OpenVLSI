@@ -1,6 +1,7 @@
 // Looking into a run: its cells, nets and pins (flow_inspect), its modules, heat maps, slacks and clock trees. An OpenROAD script writes a stage's facts once
 // (flow/run_facts.h) into <run>/facts/<stage>, with OpenSTA's paths and power beside them; they are made again when the stage's database is newer.
 #include "cmd/registry.h"
+#include "flow/host.h"
 #include "cmd/run_record.h"
 #include "flow/crosstalk.h"
 #include "flow/rtl_flow.h"
@@ -105,7 +106,7 @@ Looked look(Context& c, const QJsonObject& a) {
             throw std::runtime_error("OpenROAD does not read the " + l.stage.toStdString() + " stage: " + (at == std::string::npos ? said.substr(said.size() > 300 ? said.size() - 300 : 0) : said.substr(at, said.find('\n', at) - at)));
         }
         fs::remove_all(l.facts);
-        fs::rename(tmp, l.facts);
+        host::replaceFile(tmp, l.facts);
         l.made = true;
     }
     l.f = flow::readFacts((l.facts / "facts.tsv").string(), l.pdk->nsPerTimeUnit);
