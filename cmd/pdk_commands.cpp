@@ -972,7 +972,7 @@ void addPdkCommands(Registry& r) {
                call("view_create", with({{"view", "schematic"}, {"type", "schematic"}}));
                call("instance_add", with({{"view", "schematic"}, {"master_library", library}, {"master_cell", design}, {"name", "U1"}, {"x", 0}, {"y", 0}}));
                for (const auto& p : c.workspace.library(library.toStdString()).pins(design.toStdString(), "symbol")) {
-                   const QJsonObject at = with({{"view", "schematic"}, {"x", p.at.x}, {"y", p.at.y}});
+                   const QJsonObject at = with({{"view", "schematic"}, {"x", qint64(p.at.x)}, {"y", qint64(p.at.y)}});
                    const QString name = q(p.name);
                    QJsonObject args = at;
                    const bool supply = p.direction == "inputOutput" && (name.compare("VDD", Qt::CaseInsensitive) == 0 || name.compare("VSS", Qt::CaseInsensitive) == 0);
