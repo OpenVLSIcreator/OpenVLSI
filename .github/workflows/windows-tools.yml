@@ -18,7 +18,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  magic:  # which Tiny Tapeout's own check runs (packaging/windows/magic)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Line endings as they are in the repository
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git make m4 python
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-tcl mingw-w64-ucrt-x86_64-zlib
+      - name: Build
+        run: sh packaging/windows/magic/build.sh
+      - name: It draws, checks, writes, reads and extracts
+        run: |
+          mkdir -p check && build-magic-windows/magic/bin/magic.exe -noconsole -dnull "$(cygpath -w packaging/windows/magic/check.tcl)" "$(cygpath -w "$PWD/check")" < /dev/null | tee check/said
+          [ "$(grep -c ^PASS check/said)" = 5 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magic-windows-x86_64
+          path: build-magic-windows/magic
+
   openroad:
+    needs: magic
     runs-on: windows-2022
     timeout-minutes: 350
     defaults:
@@ -59,6 +88,10 @@ jobs:
         run: |
           build-openroad-windows/openroad/src/openroad.exe -version
           printf 'puts "tcl [info patchlevel]"\n' > hello.tcl && build-openroad-windows/openroad/src/openroad.exe -exit hello.tcl
+      - uses: actions/download-artifact@v4
+        with:
+          name: magic-windows-x86_64
+          path: build-magic-windows/magic
       - name: The tools, as one folder
         run: sh packaging/windows/tools.sh build-openroad-windows/openroad/src/openroad.exe eda
       - name: The flow's driver

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The chip tools that go with OpenVLSI on Windows, as one folder (the installer's eda): OpenROAD (openroad/build.sh), Yosys and Icarus Verilog of MSYS2, KLayout without
+# The chip tools that go with OpenVLSI on Windows, as one folder (the installer's eda): OpenROAD (openroad/build.sh), Magic (magic/build.sh), Yosys and Icarus Verilog of MSYS2, KLayout without
 # what only its window needs, and OpenROAD-flow-scripts with two open processes, SkyWater 130 and IHP SG13G2.   sh packaging/windows/tools.sh <openroad.exe> <folder>
 set -eu
 cd "$(dirname "$0")/../.."
@@ -11,6 +11,7 @@ for f in yosys-abc.exe yosys-smtbmc yosys-smtbmc.exe; do [ ! -f $u/bin/$f ] || c
 cp -r $u/lib/ivl "$to/lib/"; cp -r $u/share/yosys "$to/share/"
 cp -r "$(dirname "$(find $u/lib -name init.tcl | head -1)")" "$to/lib/"
 strip "$to/bin/openroad.exe"
+cp build-magic-windows/magic/bin/magic.exe "$to/bin/"; cp -r build-magic-windows/magic/lib/magic "$to/lib/"; cp build-magic-windows/magic/LICENSE.txt "$to/licenses/Magic.txt"  # (magic/build.sh)
 sh packaging/windows/libraries.sh "$to/bin"
 find "$to/lib/ivl" -name '*.exe' -o -name '*.dll' -o -name '*.vpi' -o -name '*.tgt' | xargs ldd 2>/dev/null | awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u | while read -r f; do [ -f "$to/bin/$(basename "$f")" ] || cp "$f" "$to/bin/"; done
 # KLayout, as its project builds it
@@ -39,6 +40,7 @@ cp build-openroad-windows/OpenROAD/LICENSE "$to/licenses/OpenROAD.txt"; cp build
 cat > "$to/SOURCES.txt" <<END
 The chip tools that go with OpenVLSI are programs of their own, each under its own license, and OpenVLSI starts them. Their sources:
 OpenROAD with OpenSTA (BSD 3-Clause; GNU GPL 3): github.com/The-OpenROAD-Project/OpenROAD at bfac0546a502f30db57e92d801f1eecea86e38ab, built by packaging/windows/openroad in OpenVLSI's source
+Magic (its own license, in licenses): github.com/RTimothyEdwards/magic at c0c9c8f4e1b47137ecb867df328c3bf1b181902c, built by packaging/windows/magic in OpenVLSI's source
 Yosys (ISC), Icarus Verilog (GNU GPL 2 or later), Tcl and the libraries beside them: as MSYS2 packages them, packages.msys2.org, whose recipes name each source
 KLayout $v (GNU GPL 3): github.com/KLayout/klayout/tree/v$v, as its project builds it, www.klayout.org
 OpenROAD-flow-scripts with SkyWater 130 and IHP SG13G2 (BSD 3-Clause; Apache 2.0): github.com/The-OpenROAD-Project/OpenROAD-flow-scripts at $orfs; github.com/IHP-GmbH/IHP-Open-PDK
