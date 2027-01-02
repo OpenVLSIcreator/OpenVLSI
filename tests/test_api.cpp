@@ -116,10 +116,12 @@ int main(int argc, char** argv) {
             };
             const QJsonObject lacks = session.call("ship_view_check", with({{"project_dir", q(dir / "nowhere")}, {"tt_tools_dir", q(dir / "nowhere")}})).value.toObject();
             check(!lacks["running"].toBool() && lacks["verdict"].toString().startsWith("It cannot run yet"), "Tiny Tapeout's check says what is missing: " + lacks["verdict"].toString().toStdString());
+#ifndef _WIN32  // (the stand-ins for its programs are shell scripts, and Magic, which it runs, is not Windows')
             const QJsonObject good = run("pass"), bad = run("fail"), cut = run("long");
             check(good["verdict"] == "All 1 checks passed" && good["note"].toString().contains("not of the chip above") && bad["verdict"] == "1 of 1 checks failed" &&
                       bad["steps"].toArray()[2].toObject()["items"].toArray()[0].toObject()["detail"] == "off by one" && cut["verdict"] == "Stopped",
                   "and runs as steps: " + (good["verdict"].toString() + "; " + bad["verdict"].toString() + "; " + cut["verdict"].toString()).toStdString());
+#endif
         }
         must("ui_library_manager", {});
 

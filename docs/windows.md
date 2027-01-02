@@ -11,7 +11,7 @@ p=mingw-w64-ucrt-x86_64
 pacman -S --needed git $p-{gcc,cmake,ninja,qt6-base,qt6-svg,qt6-shadertools,sqlite3,tcl,zlib,python}
 git clone --recurse-submodules https://github.com/OpenVLSIcreator/OpenVLSI && cd OpenVLSI
 cmake -S . -B build -G Ninja && cmake --build build
-ctest --test-dir build
+PYTHONUTF8=1 ctest --test-dir build
 ```
 
 ## The chip tools

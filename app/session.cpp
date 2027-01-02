@@ -1,5 +1,7 @@
 #include "app/session.h"
 
+#include "flow/host.h"
+
 #include <QCoreApplication>
 
 namespace app {
@@ -29,7 +31,7 @@ Session::Session(const QString& workspaceFile, QObject* parent)
     cmd::addWorkflowCommands(registry_);
     cmd::addOnboardingCommands(registry_);
     // the bundle's own treespice, beside the app's executable
-    ctx_ = std::make_unique<cmd::Context>(cmd::Context{*workspace_, (QCoreApplication::applicationDirPath() + "/treespice").toStdString()});
+    ctx_ = std::make_unique<cmd::Context>(cmd::Context{*workspace_, host::beside("treespice")});
 }
 
 QString Session::workspaceFile() const { return QString::fromStdString(workspace_->file()); }

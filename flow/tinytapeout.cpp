@@ -373,7 +373,8 @@ TtPrecheck planTtPrecheck(const QString& projectDir, const QString& pdk, const T
     QString python = given.python;
     if (python.isEmpty() && !tools.isEmpty())
         for (const QString& at : {tools + "/venv", tools + "/.venv", tools + "/../venv", tools + "/../../venv"})
-            if (python.isEmpty() && QFileInfo(at + "/bin/python3").isExecutable()) python = QDir::cleanPath(at + "/bin/python3");
+            for (const char* there : {"/bin/python3", "/Scripts/python.exe"})  // (the second is Windows')
+                if (python.isEmpty() && QFileInfo(at + there).isExecutable()) python = QDir::cleanPath(at + there);
     if (python.isEmpty()) python = findExe("python3");
     out.found.python = python;
     bool has = false;

@@ -109,6 +109,10 @@ project:
     check(dry.ok && dry.dryRun && dry.mode == "dry_run" && dry.commands.size() >= 2,
           "runTtPipeline dry-run validates info.yaml and builds execution plan");
 
+#ifdef _WIN32  // (Magic, which it runs, is not Windows', and the stand-ins for the programs here are shell scripts)
+    std::printf("  SKIP: Tiny Tapeout's own check\n");
+    if (false)
+#endif
     // 6b. The real check: what it needs, and its verdicts from the file it writes
     {
         const QString t = tmp.filePath("tt"), top = "tt_um_openvlsi_mac_dsp";

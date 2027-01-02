@@ -1,6 +1,7 @@
 // openvlsi-mcp --workspace <file> [--headless]: the command registry as an MCP server on stdin/stdout (diagnostics on stderr). When
 // the app has that workspace open it attaches to the app's API, so the window follows and its own commands are there too; else, or
 // with --headless, it works on the database itself and simulates with the treespice beside it.
+#include "flow/host.h"
 #include "mcp/endpoint.h"
 #include "mcp/server.h"
 #include "oadb/oadb.h"
@@ -68,7 +69,7 @@ int main(int argc, char** argv) {
         cmd::addRtlCommands(registry);
         cmd::addWorkflowCommands(registry);
         cmd::addOnboardingCommands(registry);
-        cmd::Context ctx{ws, (QCoreApplication::applicationDirPath() + "/treespice").toStdString()};
+        cmd::Context ctx{ws, host::beside("treespice")};
         mcp::Server server(registry, ctx);
         for (std::string in; std::getline(std::cin, in);) {
             if (in.empty()) continue;

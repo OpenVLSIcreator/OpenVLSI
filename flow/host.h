@@ -14,6 +14,9 @@ bool processAlive(std::int64_t pid);
 // The user's own folder, or empty
 std::string home();
 
+// A program that came with this one, beside it
+std::string beside(const std::string& name);
+
 // A file of the chip tools' folder: in ~/eda when it has it, else in what came with the app (eda beside its bin: packaging/windows/tools.sh), else where it would be in ~/eda
 std::string eda(const std::string& file);
 

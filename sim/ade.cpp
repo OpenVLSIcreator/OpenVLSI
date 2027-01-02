@@ -728,7 +728,7 @@ Jobs::~Jobs() {
 
 void Jobs::start(const std::string& id, std::function<void(const std::atomic<bool>&)> work) {
     std::lock_guard<std::mutex> lock(m_);
-    auto& r = runs_[id];
+    auto& r = runs_[fs::path(id).lexically_normal().string()];  // (Windows writes one path with either slash)
     if (r && r->thread.joinable()) r->thread.join();  // a finished run of the same id (never a live one: ids are new)
     r = std::make_unique<Run>();
     r->thread = std::thread([run = r.get(), work = std::move(work)] { work(run->cancel); });
@@ -736,7 +736,7 @@ void Jobs::start(const std::string& id, std::function<void(const std::atomic<boo
 
 bool Jobs::cancel(const std::string& id) {
     std::lock_guard<std::mutex> lock(m_);
-    const auto it = runs_.find(id);
+    const auto it = runs_.find(fs::path(id).lexically_normal().string());
     if (it == runs_.end()) return false;
     it->second->cancel = true;
     return true;

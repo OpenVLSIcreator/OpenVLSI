@@ -110,7 +110,7 @@ static bool runTclParseCheck(const std::vector<std::pair<std::string, QString>>&
         if (details) *details = "tclsh timed out";
         return false;
     }
-    const QString out = QString::fromUtf8(proc.readAllStandardOutput());
+    const QString out = QString::fromUtf8(proc.readAllStandardOutput()).remove('\r');
     const QString err = QString::fromUtf8(proc.readAllStandardError());
     if (details) *details = out + err;
     return proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;

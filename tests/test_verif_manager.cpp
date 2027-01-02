@@ -1,5 +1,6 @@
 #include "app/verif_manager.h"
 
+#include <QStandardPaths>
 #include <QApplication>
 #include <QTemporaryDir>
 #include <cmath>
@@ -19,7 +20,7 @@ int main(int argc, char** argv) {
     app::VerifManagerWidget w2;
     check(w2.loadPlanJson(plan) && std::abs(w2.overallPassPct() - 95.0) < 1e-6, "loadPlanJson round-trips");
     check(!w2.loadPlanJson(dir.filePath("missing.json")), "loadPlanJson fails closed");
-    check(w2.runSession("echo_smoke", "/bin/sh", {"-c", "echo '3 tests passed'"}), "runSession executes live process");
+    check(w2.runSession("echo_smoke", QStandardPaths::findExecutable("sh"), {"-c", "echo '3 tests passed'"}), "runSession executes live process");
     check(w2.stateJson().value("sessions").toInt() == 3, "runSession appended session");
     check(!w2.runSession("bad", "/no/such/program_xyz", {}), "runSession fails closed on missing executable");
 

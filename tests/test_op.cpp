@@ -186,6 +186,7 @@ int main() {
         std::ostringstream deck;
         for (std::string line; std::getline(in, line);)
             if (line.find("savedevices") == std::string::npos) deck << line << "\n";
+        check(!deck.str().empty(), "the deck of " + topRun.toStdString() + " to run again");
         sim::simulate(OPENVLSI_TREESPICE, noSave.string(), deck.str(), std::chrono::seconds(60));
         QJsonObject req = top;
         req["run"] = QString::fromStdString(noSave.string());

@@ -38,6 +38,14 @@ std::string home() {
     return "";
 }
 
+std::string beside(const std::string& name) {
+#ifdef _WIN32
+    return (QCoreApplication::applicationDirPath() + "/" + QString::fromStdString(name) + ".exe").toStdString();
+#else
+    return (QCoreApplication::applicationDirPath() + "/" + QString::fromStdString(name)).toStdString();
+#endif
+}
+
 std::string eda(const std::string& file) {
     const std::string own = home() + "/eda/" + file;
     std::error_code ec;
@@ -63,6 +71,7 @@ void linkDirectory(const std::filesystem::path& target, const std::filesystem::p
 QString python() {
     if (const QString own = qEnvironmentVariable("OPENVLSI_PYTHON"); !own.isEmpty()) return own;
 #ifdef _WIN32
+    qputenv("PYTHONUTF8", "1");  // what it reads and prints is UTF-8, as elsewhere
     for (const char* name : {"python3", "python", "py"})
         if (const QString exe = program(name); !exe.isEmpty() && !exe.contains("WindowsApps", Qt::CaseInsensitive)) return exe;  // (that one is not Python: it opens the Store)
     return {};
