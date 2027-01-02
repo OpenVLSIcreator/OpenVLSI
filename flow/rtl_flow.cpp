@@ -1,17 +1,17 @@
 #include <functional>
 #include <cstdint>
+#include "flow/host.h"
 #include "memory.h"
 #include "rtl_flow.h"
 #include "subprocess.h"
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <mutex>
 #include <memory>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -222,7 +222,7 @@ std::string platformDir(const Platform& p, const std::string& flowDir) {
 }
 
 std::string platformFile(const Platform& p, const std::string& flowDir, const std::string& file) {
-    if (file.rfind("~/", 0) == 0) return std::string(std::getenv("HOME") ? std::getenv("HOME") : "") + file.substr(1);
+    if (file.rfind("~/", 0) == 0) return host::home() + file.substr(1);
     if (file.rfind('/', 0) == 0) return file;
     for (const auto& folder : p.kitFolders)  // the kit's own; one built in names ORFS's
         if (const fs::path own = fs::path(folder) / file; folder.rfind(':', 0) != 0 && fs::exists(own)) return own.string();
@@ -516,7 +516,7 @@ std::string sdfForIcarus(const std::string& sdf) {
 
 RtlFlowTools RtlFlowTools::detect() {
     RtlFlowTools t;
-    const std::string eda = std::string(std::getenv("HOME") ? std::getenv("HOME") : "") + "/eda";
+    const std::string eda = host::home() + "/eda";
     auto pick = [](const char* env, const std::string& built, const char* name) -> std::string {
         if (const char* e = std::getenv(env)) return executable(e) ? e : "";  // never another tool than the one asked for
         if (executable(built)) return built;
@@ -1654,9 +1654,13 @@ TestbenchResult runTestbench(const TestbenchConfig& cfg, const RtlFlowTools& too
     fs::path built;  // tens of megabytes for one run; make cannot work under a path with a space, which a workspace may have
     struct Remove { fs::path& dir; ~Remove() { std::error_code ignored; if (!dir.empty()) fs::remove_all(dir, ignored); } } removeBuilt{built};
     if (verilator) {
-        std::string made = (fs::temp_directory_path() / "openvlsi-verilator-XXXXXX").string();
-        if (!mkdtemp(made.data())) return finish("testbench: cannot make a directory in " + fs::temp_directory_path().string());
-        built = made;
+        static std::atomic<int> count{0};
+        built = fs::temp_directory_path() / ("openvlsi-verilator-" + std::to_string(::getpid()) + "-" + std::to_string(++count));
+        std::error_code made;
+        if (!fs::create_directory(built, made)) {
+            built.clear();  // not this run's to remove
+            return finish("testbench: cannot make a directory in " + fs::temp_directory_path().string());
+        }
         args = {"--binary", "--timing", "--trace-vcd", "--timescale", "1ns/1ps", "-Wno-fatal", "-Wno-lint", "-Wno-style", "-Wno-BADVLTPRAGMA", "-j", "0", "--top-module", cfg.top, "--Mdir", built.string(), "-o", "sim"};
     }
     if (cfg.coverage) args.insert(args.begin(), "--coverage");

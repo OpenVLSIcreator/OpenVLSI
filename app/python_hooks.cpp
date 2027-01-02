@@ -1,5 +1,7 @@
 #include "app/python_hooks.h"
 
+#include "flow/host.h"
+
 #include <QFile>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -43,7 +45,7 @@ bool PythonHooksPanel::loadHooksJson(const QString& path) {
 QJsonObject PythonHooksPanel::executeHook(const QString& name, const QJsonObject& contextJson, int timeoutMs) const {
     const QString snippet = snippetFor(name);
     if (snippet.isEmpty()) return QJsonObject{{"ok", false}, {"error", "Hook not found: " + name}};
-    const QString py = QStandardPaths::findExecutable(QStringLiteral("python3"));
+    const QString py = host::python();
     if (py.isEmpty()) return QJsonObject{{"ok", false}, {"error", "python3 not found on PATH"}};
     QProcess p;
     p.start(py, {QStringLiteral("-c"), snippet});

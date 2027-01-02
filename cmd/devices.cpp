@@ -1,5 +1,6 @@
 #include "cmd/devices.h"
 
+#include "flow/host.h"
 #include "flow/subprocess.h"
 #include "kit/kit.h"
 #include "sim/calc.h"
@@ -45,10 +46,7 @@ std::string shortName(const layout::Tech& t, const layout::DeviceSpec& d) {
 }
 
 std::string python() {
-    const QString own = qEnvironmentVariable("OPENVLSI_PYTHON");
-    if (!own.isEmpty()) return own.toStdString();
-    QString exe = QStandardPaths::findExecutable("python3");
-    if (exe.isEmpty()) exe = QStandardPaths::findExecutable("python3", {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"});
+    const QString exe = host::python();
     if (exe.isEmpty()) throw std::runtime_error("no python3 found (set OPENVLSI_PYTHON): a kit's own generators are Python");
     return exe.toStdString();
 }

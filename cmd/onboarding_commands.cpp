@@ -2,6 +2,7 @@
 #include "layout/tech.h"
 #include "cmd/onboarding_commands.h"
 
+#include "flow/subprocess.h"
 #include "kit/kit.h"
 #include "oadb/oadb.h"
 
@@ -322,8 +323,7 @@ QJsonObject buildAnalogPexCrossprobe(Registry& r, Context& c, bool runSim) {
                     ts << pr.value.toString() << ".ac dec 40 100 1g\n.end\n";
                 }
             }
-            const int rc = std::system(("\"" + c.simulator + "\" -b --cpu \"" + cir.string() + "\" -r \"" + raw.string() + "\" >/dev/null 2>&1").c_str());
-            if (rc == 0 && fs::exists(raw)) {
+            if (acutesim::orchestration::Subprocess(c.simulator, {"-b", "--cpu", cir.string(), "-r", raw.string()}).run().exit_code == 0 && fs::exists(raw)) {
                 postSim = QJsonObject{{"run", QString::fromStdString(pexDir.string())}};
             }
         }

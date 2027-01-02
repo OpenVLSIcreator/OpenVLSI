@@ -11,6 +11,7 @@ window's own commands (ui_*, *_view_*) then need the app. ov.commands() lists wh
 A command that refuses raises OpenVlsiError with its reason. Client(endpoint=...) talks to a running app's socket directly
 (the app's Python console does).
 """
+import io
 import json
 import os
 import shutil
@@ -25,7 +26,10 @@ class OpenVlsiError(RuntimeError):
 class Client:
     def __init__(self, workspace=None, mcp=None, endpoint=None):
         self._process = None
-        if endpoint:
+        if endpoint and endpoint.startswith("\\\\"):  # Windows: a named pipe, which opens as a file
+            pipe = open(endpoint, "r+b", buffering=0)
+            self._in, self._out = io.TextIOWrapper(io.BufferedWriter(pipe), encoding="utf-8"), io.TextIOWrapper(io.BufferedReader(pipe), encoding="utf-8")
+        elif endpoint:
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             sock.connect(endpoint)
             self._in, self._out = sock.makefile("w", encoding="utf-8"), sock.makefile("r", encoding="utf-8")

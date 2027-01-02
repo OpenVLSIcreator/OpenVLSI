@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 project(OpenVLSI VERSION 2.0 LANGUAGES CXX)
+if(WIN32)
+    enable_language(RC)
+endif()
 
 # OpenVLSI: a macOS-first design suite (docs/rebuild.md). TreeSPICE (acutesim_engine/) is the simulator; the flow
 # tools (Yosys, OpenROAD, KLayout, ...) are backends run as they are.
@@ -10,8 +13,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 if(WIN32)  # as the engine's CMakeLists: windows.h's min/max macros; M_PI needs _USE_MATH_DEFINES
-    add_compile_definitions(NOMINMAX _USE_MATH_DEFINES)
-    include_directories(${CMAKE_CURRENT_SOURCE_DIR}/compat/win32)
+    add_compile_definitions(NOMINMAX _USE_MATH_DEFINES WIN32_LEAN_AND_MEAN)
+    if(MINGW)  # the build for Windows is MSYS2's GCC (docs/windows.md): the sources' unistd.h is there
+        add_compile_options(-Wa,-mbig-obj)
+    endif()
 endif()
 if(MSVC)
     add_compile_options(/fp:strict /utf-8 /bigobj)
@@ -50,10 +55,14 @@ if(EMSCRIPTEN)
     add_library(SQLite::SQLite3 INTERFACE IMPORTED)
     target_compile_options(SQLite::SQLite3 INTERFACE -sUSE_SQLITE3)  # emscripten's port of it
     target_link_options(SQLite::SQLite3 INTERFACE -sUSE_SQLITE3)
+    add_library(ZLIB::ZLIB INTERFACE IMPORTED)
+    target_compile_options(ZLIB::ZLIB INTERFACE -sUSE_ZLIB)
+    target_link_options(ZLIB::ZLIB INTERFACE -sUSE_ZLIB)
 else()
     # Homebrew's full qt first: a machine with both qt and a newer qtbase otherwise mixes the two's plugins
     find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network ShaderTools Svg HINTS /opt/homebrew/opt/qt /usr/local/opt/qt)
     find_package(SQLite3 REQUIRED)
+    find_package(ZLIB REQUIRED)
 endif()
 # ponytail: Qt 6.9.0's FindWrapOpenGL links AGL, which the macOS 26 SDK no longer has; drop it (delete this once Homebrew's
 # Qt no longer links it)
@@ -88,11 +97,12 @@ target_link_libraries(openvlsi_sch PUBLIC oadb)
 
 # ── Worker processes (a process group with a watchdog), and simulation: netlister, TreeSPICE runs, raw files ─────
 if(EMSCRIPTEN)
-    add_library(openvlsi_proc STATIC flow/subprocess_web.cpp)
+    add_library(openvlsi_proc STATIC flow/subprocess_web.cpp flow/host.cpp)
 else()
-    add_library(openvlsi_proc STATIC flow/subprocess.cpp)
+    add_library(openvlsi_proc STATIC flow/subprocess.cpp flow/host.cpp)
 endif()
 target_include_directories(openvlsi_proc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(openvlsi_proc PUBLIC Qt6::Core)
 add_library(openvlsi_sim STATIC sim/netlist.cpp sim/run.cpp sim/calc.cpp sim/meas_engine.cpp sim/osdi_manager.cpp sim/impedance_match.cpp sim/profiler.cpp flow/fst_ghw_meta.cpp sim/behind.cpp sim/ade.cpp sim/analyses.cpp sim/parts.cpp sim/device_physics.cpp sim/channel_eye.cpp sim/gates.cpp sim/op.cpp sim/hints.cpp sim/verifier.cpp sim/chip_deck.cpp sim/high_sigma.cpp sim/veriloga.cpp flow/vcd.cpp)
 target_link_libraries(openvlsi_sim PUBLIC openvlsi_sch openvlsi_proc Qt6::Core)
 # only the engine's header of source waveforms (sim/parts.cpp draws them by the simulator's own formula)
@@ -102,7 +112,7 @@ add_library(openvlsi_cmd STATIC cmd/registry.cpp cmd/core_commands.cpp cmd/schem
             cmd/ade_commands.cpp cmd/pdk_commands.cpp cmd/kit_commands.cpp cmd/devices.cpp cmd/device_form.cpp cmd/chip_commands.cpp cmd/layout_commands.cpp cmd/layout_edit_commands.cpp cmd/verifier_commands.cpp cmd/flow_commands.cpp cmd/test_commands.cpp cmd/verify_commands.cpp cmd/signoff_commands.cpp cmd/rtl_commands.cpp cmd/workflow_commands.cpp cmd/onboarding_commands.cpp cmd/char_commands.cpp cmd/job_commands.cpp cmd/ship_commands.cpp cmd/formal_commands.cpp cmd/dft_commands.cpp dft/atpg.cpp dft/compress_bist.cpp cmd/inspect_commands.cpp)
 target_include_directories(openvlsi_cmd PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(openvlsi_layout PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(openvlsi_layout PUBLIC oadb openvlsi_kit openvlsi_sch Qt6::Core)
+target_link_libraries(openvlsi_layout PUBLIC oadb openvlsi_kit openvlsi_sch openvlsi_proc Qt6::Core)
 target_link_libraries(openvlsi_cmd PUBLIC oadb openvlsi_sch openvlsi_sim openvlsi_layout openvlsi_flow Qt6::Core)
 
 # ── MCP server: the command registry over stdio JSON-RPC ─────────────────────────────────────────────────────────
@@ -112,7 +122,7 @@ target_link_libraries(openvlsi_mcp PUBLIC openvlsi_cmd)
 add_library(openvlsi_flow STATIC flow/yosys_log_parser.cpp flow/openroad_report_parser.cpp
             flow/klayout_report_parser.cpp flow/def_parser.cpp flow/rtl_flow.cpp flow/memory.cpp flow/crosstalk.cpp flow/dynamic.cpp flow/coverage.cpp flow/run_facts.cpp flow/rudy.cpp flow/mpw_precheck.cpp flow/tinytapeout.cpp flow/cdc_checker.cpp flow/liberty_export.cpp flow/formal_unbounded.cpp flow/uvm_runner.cpp flow/sta_pba.cpp)
 target_include_directories(openvlsi_flow PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(openvlsi_flow PUBLIC openvlsi_proc openvlsi_kit)  # the tools run as processes: nothing of the engine
+target_link_libraries(openvlsi_flow PUBLIC openvlsi_proc openvlsi_kit ZLIB::ZLIB)  # the tools run as processes: nothing of the engine
 add_library(openvlsi_soc STATIC soc/rv32i.cpp soc/soc.cpp)
 target_include_directories(openvlsi_soc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(openvlsi_soc PUBLIC acutesim_engine)
@@ -366,3 +376,18 @@ add_test(NAME ship COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/ship_test.p
 set_tests_properties(ship PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME engine_isolation COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_engine_isolation.py
          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
+# Every program for Windows: the icon, UTF-8 as its code page (paths with any letters in them), and files as they are written
+if(WIN32)
+    set_target_properties(OpenVLSI PROPERTIES WIN32_EXECUTABLE ON)
+    get_property(programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(t ${programs} treespice)
+        get_target_property(kind ${t} TYPE)
+        if(kind STREQUAL "EXECUTABLE")
+            target_sources(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/openvlsi.rc ${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/start.cpp)
+            if(t MATCHES "^test_")
+                target_compile_options(${t} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/tests/windows.h>")
+            endif()
+        endif()
+    endforeach()
+endif()

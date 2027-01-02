@@ -1,5 +1,8 @@
 #include "layout/rule_compiler.h"
 
+#include "flow/host.h"
+#include "flow/subprocess.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -8,7 +11,6 @@
 #include <regex>
 #include <set>
 #include <sstream>
-#include <sys/wait.h>
 
 namespace layout {
 namespace {
@@ -122,33 +124,6 @@ bool evalCond(const std::string& cond, const std::map<std::string, double>& vars
     if (op == ">=") return a >= b;
     if (op == "<") return a < b;
     return a > b;
-}
-
-std::string findKLayout() {
-    if (const char* pathEnv = std::getenv("PATH")) {
-        std::istringstream ss(pathEnv);
-        std::string dir;
-        while (std::getline(ss, dir, ':')) {
-            if (dir.empty()) continue;
-            fs::path cand = fs::path(dir) / "klayout";
-            if (fs::exists(cand)) return cand.string();
-        }
-    }
-    if (const char* home = std::getenv("HOME")) {
-        fs::path cand = fs::path(home) / "eda" / "bin" / "klayout";
-        if (fs::exists(cand)) return cand.string();
-    }
-    return {};
-}
-
-std::string shellQuote(const std::string& s) {
-    std::string out = "'";
-    for (char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out.push_back(c);
-    }
-    out.push_back('\'');
-    return out;
 }
 
 }  // namespace
@@ -426,7 +401,7 @@ CompiledDrcResult runCompiledRuleDeck(const CompiledDeck& deck,
         res.error = "missing GDS file: " + gdsPath;
         return res;
     }
-    const std::string kl = findKLayout();
+    const std::string kl = host::program("klayout").toStdString();
     if (kl.empty()) {
         res.error = "klayout executable not found";
         return res;
@@ -441,18 +416,10 @@ CompiledDrcResult runCompiledRuleDeck(const CompiledDeck& deck,
         std::ofstream out(drcScript);
         out << deck.klayoutRuby;
     }
-    const std::string cmd = shellQuote(kl) + " -b -r " + shellQuote(drcScript.string()) +
-                            " -rd in_gds=" + shellQuote(gdsPath) +
-                            " -rd report_file=" + shellQuote(rdbPath.string()) + " 2>&1";
-    FILE* pipe = popen(cmd.c_str(), "r");
-    if (!pipe) {
-        res.error = "failed to launch klayout";
-        return res;
-    }
-    char buf[512];
-    while (std::fgets(buf, sizeof(buf), pipe)) res.log += buf;
-    const int status = pclose(pipe);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || !fs::exists(rdbPath)) {
+    acutesim::orchestration::Subprocess run(kl, {"-b", "-r", drcScript.string(), "-rd", "in_gds=" + gdsPath, "-rd", "report_file=" + rdbPath.string()});
+    const auto done = run.run();
+    res.log = done.stdout_output + done.stderr_output;
+    if (done.exit_code != 0 || !fs::exists(rdbPath)) {
         res.error = "klayout execution failed";
         return res;
     }

@@ -1,2 +1,2 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Sources end their lines the same way everywhere: a checkout on Windows that changed them would change what is built in
+* text=auto eol=lf

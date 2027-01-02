@@ -2,6 +2,7 @@
 // firmware on the routed core. Each run is a directory (testing/<name>/run.N: run.json, sim.log, dump.vcd), so it survives the app.
 #include "cmd/devices.h"
 #include "cmd/registry.h"
+#include "flow/host.h"
 #include "flow/rtl_flow.h"
 #include "flow/coverage.h"
 #include "flow/vcd.h"
@@ -18,9 +19,6 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 
-#ifndef _WIN32
-#include <csignal>
-#endif
 
 #include <algorithm>
 #include <chrono>
@@ -754,9 +752,7 @@ void addTestCommands(Registry& r) {
            [](Context& c, const QJsonObject& a) {
                const fs::path dir = runPath(c, a);
                QJsonObject rec = readJson(dir / "run.json");
-#ifndef _WIN32
-               if (rec["state"] == "running" && kill((pid_t)rec["pid"].toInteger(), 0) != 0) rec["state"] = "interrupted";  // its process is gone
-#endif
+               if (rec["state"] == "running" && !host::processAlive(rec["pid"].toInteger())) rec["state"] = "interrupted";  // its process is gone
                rec.remove("pid");
                rec["log_tail"] = q(tailOf(dir / "sim.log"));
                return QJsonValue(rec);

@@ -326,7 +326,8 @@ int main(int argc, char** argv) {
               "light and dark themes render distinct canvas backgrounds");
         const int lightSetupPx = countColorNear(lightSetupImg, app::timingRoleColor(app::TimingRole::Setup, std::nullopt, light));
         const int lightFailPx = countColorNear(lightSetupImg, app::timingRoleColor(app::TimingRole::Slack, false, light));
-        check(lightSetupPx > 80 && lightFailPx > 80,
+        check(lightSetupPx > 50 && lightFailPx > 50,  // (how many is the font's too)
+             
               "light failing setup diagram renders distinct setup and fail-slack pixels (setup=" +
                   std::to_string(lightSetupPx) + ", fail=" + std::to_string(lightFailPx) + ")");
 

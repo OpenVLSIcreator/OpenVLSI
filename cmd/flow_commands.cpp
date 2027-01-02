@@ -5,6 +5,7 @@
 // decks' reports; what is not there is an error in that stage's entry.
 #include "cmd/registry.h"
 #include "cmd/run_record.h"
+#include "flow/host.h"
 #include "flow/liberty.h"
 #include "flow/rtl_flow.h"
 #include "flow/search.h"
@@ -30,11 +31,6 @@
 #include <stdexcept>
 #include <thread>
 #include <tuple>
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <signal.h>
-#endif
 
 namespace cmd {
 
@@ -65,18 +61,6 @@ sim::Jobs& jobs(Context& c) {
     return *c.jobs;
 }
 
-bool processAlive(qint64 pid) {
-#ifdef _WIN32
-    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
-    if (!h) return false;
-    const bool alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
-    CloseHandle(h);
-    return alive;
-#else
-    return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
-#endif
-}
-
 bool writeRecord(const fs::path& dir, const QJsonObject& rec) {
     const fs::path tmp = dir / "run.json.tmp";
     {
@@ -100,7 +84,7 @@ QJsonObject readRecord(const fs::path& dir) {
     if (pe.error != QJsonParseError::NoError || !doc.isObject() || !doc.object()["state"].isString() || !doc.object()["stages"].isArray())
         throw std::runtime_error("malformed record in " + dir.string());
     QJsonObject rec = doc.object();
-    if (rec["state"] == "running" && !processAlive(rec["pid"].toInteger())) {
+    if (rec["state"] == "running" && !host::processAlive(rec["pid"].toInteger())) {
         rec["state"] = "interrupted";
         rec["error"] = "the process running it (" + QString::number(rec["pid"].toInteger()) + ") is gone";
         QJsonArray stages = rec["stages"].toArray();
@@ -807,7 +791,7 @@ QJsonObject comparison(const fs::path& root, const QJsonObject& rec) {
     }
     QJsonObject out = rec;
     out.remove("pid");
-    if (out["state"] == "running" && !processAlive(rec["pid"].toInteger())) out["state"] = "interrupted";
+    if (out["state"] == "running" && !host::processAlive(rec["pid"].toInteger())) out["state"] = "interrupted";
     out["points"] = points;
     out["best"] = best;
     return out;
@@ -1136,7 +1120,7 @@ puts "cells\t$cells"
                QJsonArray out;
                for (const auto& [design, n] : found) {
                    const QJsonObject rec = readJson(root(c) / design / ("explore." + std::to_string(n)) / "run.json");
-                   const bool gone = rec["state"] == "running" && !processAlive(rec["pid"].toInteger());
+                   const bool gone = rec["state"] == "running" && !host::processAlive(rec["pid"].toInteger());
                    out.append(QJsonObject{{"explore", q(design + "/explore." + std::to_string(n))}, {"platform", rec["platform"]}, {"sweep", rec["sweep"]}, {"state", gone ? QJsonValue("interrupted") : rec["state"]},
                                           {"points", rec["points"].toArray().size()}});
                }

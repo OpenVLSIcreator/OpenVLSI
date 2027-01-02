@@ -338,6 +338,8 @@ void TtCheck::stop() {
     stopping_ = true;
 #ifdef Q_OS_UNIX
     if (const auto pid = process_->processId(); pid > 0) ::kill(-pid_t(pid), SIGTERM);
+#elif defined(Q_OS_WIN)
+    QProcess::execute("taskkill", {"/T", "/F", "/PID", QString::number(process_->processId())});  // (a program without a window does not hear terminate)
 #endif
     process_->terminate();
 }

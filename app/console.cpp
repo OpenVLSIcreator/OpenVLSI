@@ -1,5 +1,6 @@
 #include "app/console.h"
 
+#include "flow/host.h"
 #include "mcp/endpoint.h"
 
 #include <QDir>
@@ -289,9 +290,7 @@ Console::Console(Session& session, const QString& language, QWidget* parent) : Q
         return;
     }
     if (language != "python") throw std::runtime_error("no console for '" + language.toStdString() + "' (tcl or python)");
-    QString exe = qEnvironmentVariable("OPENVLSI_PYTHON");
-    if (exe.isEmpty()) exe = QStandardPaths::findExecutable("python3", {"/opt/homebrew/bin", "/usr/local/bin"});
-    if (exe.isEmpty()) exe = QStandardPaths::findExecutable("python3");
+    const QString exe = host::python();
     if (exe.isEmpty()) throw std::runtime_error("no python3 found (set OPENVLSI_PYTHON)");
     // the client (tools/openvlsi.py, a resource of the app) where python finds it
     const QString dir = QDir::tempPath() + "/openvlsi-client";
@@ -324,7 +323,7 @@ Console::Console(Session& session, const QString& language, QWidget* parent) : Q
     python_ = new QProcess(this);
     python_->setProcessChannelMode(QProcess::MergedChannels);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert("PYTHONPATH", dir + (env.contains("PYTHONPATH") ? ":" + env.value("PYTHONPATH") : ""));
+    env.insert("PYTHONPATH", dir + (env.contains("PYTHONPATH") ? QDir::listSeparator() + env.value("PYTHONPATH") : ""));
     env.insert("PYTHONIOENCODING", "utf-8");
     python_->setProcessEnvironment(env);
     connect(python_, &QProcess::readyRead, this, [this] {

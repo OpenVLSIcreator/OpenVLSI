@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include <zlib.h>
+
 namespace flow {
 
 // ── A Liberty file, read as nested groups: enough to find a cell's pins and timing tables ───────────────────────────────
@@ -115,19 +117,14 @@ inline std::vector<double> numbers(const std::string& text) {
     return out;
 }
 
-// A Liberty file's text, gzipped (.gz) or not
+// A Liberty file's text, gzipped (.gz) or not: gzread gives a plain file as it is
 inline std::string libertyText(const std::string& file) {
-    if (file.size() < 3 || file.compare(file.size() - 3, 3, ".gz") != 0) {
-        std::ifstream in(file);
-        if (!in) throw std::invalid_argument("cannot read Liberty " + file);
-        return {(std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()};
-    }
-    std::string quoted = "'", out;
-    for (const char ch : file) quoted += ch == '\'' ? std::string("'\\''") : std::string(1, ch);
-    std::unique_ptr<FILE, int (*)(FILE*)> pipe(popen(("gzip -dc " + quoted + "' 2>/dev/null").c_str(), "r"), pclose);
+    std::unique_ptr<gzFile_s, int (*)(gzFile)> in(gzopen(file.c_str(), "rb"), gzclose);
+    std::string out;
     std::vector<char> buffer(1 << 16);
-    for (size_t n; pipe && (n = std::fread(buffer.data(), 1, buffer.size(), pipe.get())) > 0;) out.append(buffer.data(), n);
-    if (out.empty()) throw std::invalid_argument("cannot read Liberty " + file);
+    int n = -1;
+    while (in && (n = gzread(in.get(), buffer.data(), unsigned(buffer.size()))) > 0) out.append(buffer.data(), size_t(n));
+    if (n < 0) throw std::invalid_argument("cannot read Liberty " + file);
     return out;
 }
 

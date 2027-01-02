@@ -3,6 +3,8 @@
 #include <cerrno>
 #ifdef _WIN32
 #include <windows.h>
+#include <algorithm>
+#include <fstream>
 #include <thread>
 #else
 #include <unistd.h>
@@ -64,6 +66,30 @@ std::string quoteArg(const std::string& a) {
     q.append(2 * slashes, '\\');
     return q + "\"";
 }
+
+// A name on PATH, or as it is
+std::string found(const std::string& name) {
+    char at[MAX_PATH];
+    const DWORD n = SearchPathA(nullptr, name.c_str(), ".exe", MAX_PATH, at, nullptr);
+    return n && n < MAX_PATH ? std::string(at, n) : name;
+}
+
+// Windows starts programs, not scripts: for one, what its first line names (#!/bin/sh, #!/usr/bin/env python3), from PATH
+std::string interpreterOf(const std::string& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    if (!in || !std::getline(in, line) || line.rfind("#!", 0) != 0) return "";
+    std::istringstream words(line.substr(2));
+    std::string word;
+    words >> word;
+    if (word.size() > 4 && word.compare(word.size() - 4, 4, "/env") == 0) words >> word;
+    return found(word.substr(word.find_last_of('/') + 1));
+}
+
+// Names of the environment are the same in any case there: PATH is Path's
+struct AnyCase {
+    bool operator()(const std::string& a, const std::string& b) const { return _stricmp(a.c_str(), b.c_str()) < 0; }
+};
 }  // namespace
 
 SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCallback stderrCb) {
@@ -79,7 +105,7 @@ SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCal
 
     // The inherited environment with env_ on top, as a sorted NUL-separated block. The CRT's narrow _environ:
     // GetEnvironmentStringsA exists only without UNICODE (a Qt build defines it)
-    std::map<std::string, std::string> env;
+    std::map<std::string, std::string, AnyCase> env;
     for (char** e = _environ; e && *e; ++e) {
         const std::string kv(*e);
         const size_t eq = kv.find('=', 1);  // "=C:=C:\..." entries start with '='
@@ -91,6 +117,7 @@ SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCal
     envBlock.push_back('\0');
 
     std::string cmdline = quoteArg(command_);
+    if (const std::string by = interpreterOf(command_); !by.empty()) cmdline = quoteArg(by) + " " + cmdline;
     for (const auto& a : args_) cmdline += " " + quoteArg(a);
     STARTUPINFOA si{};
     si.cb = sizeof(si);
@@ -130,6 +157,8 @@ SubprocessResult Subprocess::runWithStreaming(OutputCallback stdoutCb, OutputCal
         char buffer[4096];
         DWORD n = 0;
         if (!ReadFile(h, buffer, sizeof(buffer), &n, nullptr) || n == 0) return -1;
+        n = DWORD(std::remove(buffer, buffer + n, '\r') - buffer);  // a tool's line ends with \r\n there, and is read as one that ends with \n
+        if (n == 0) return 1;
         all.append(buffer, n);
         if (cb) cb(std::string(buffer, n));
         return 1;

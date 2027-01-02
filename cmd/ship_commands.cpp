@@ -2,6 +2,7 @@
 // file (shuttles/*.json, docs/shuttles.md), found as process kits are; a project's own facts are kept beside the workspace. Nothing is sent anywhere.
 #include "cmd/registry.h"
 #include "cmd/run_record.h"
+#include "flow/host.h"
 #include "flow/rtl_flow.h"
 #include "layout/flatten.h"
 #include "layout/gds.h"
@@ -22,9 +23,7 @@
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
 
-#include <cerrno>
 #include <cmath>
-#include <csignal>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -433,7 +432,6 @@ const QString kMet = "met", kNotMet = "not met", kNotChecked = "not checked", kN
 struct Found { QString state, found; QJsonObject fix; };
 QJsonObject fix(const QString& title, const QString& command, const QJsonObject& args, bool form = false) { return {{"title", title}, {"command", command}, {"args", args}, {"form", form}}; }
 
-bool alive(qint64 pid) { return pid > 0 && (::kill(pid_t(pid), 0) == 0 || errno == EPERM); }
 bool older(const fs::path& report, const fs::path& of) { return fs::last_write_time(report) < fs::last_write_time(of); }
 
 // The rules a KLayout report was made with, broken or not
@@ -587,7 +585,7 @@ private:
         try {
             for (const QJsonObject& rec : all) {
                 const QString run = rec["run"].toString().section('/', 1);
-                if (rec["state"] == "running" && alive(rec["pid"].toInteger())) return void((out.running = true, out.why = run + " is running now"));
+                if (rec["state"] == "running" && host::processAlive(rec["pid"].toInteger())) return void((out.running = true, out.why = run + " is running now"));
                 if (!rec.contains("layout_sha256")) say(run + " does not say which drawing it is of: it was made by an earlier OpenVLSI");
                 else if (rec["kit"] != q(sub_.pdk->name)) say(run + " was made with the kit " + rec["kit"].toString());
                 else if (const QString why = wrong(rec); !why.isEmpty()) say(run + " " + why);

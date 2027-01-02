@@ -1,6 +1,7 @@
 // The workspace's jobs in one list, whoever started them (this app, a script, an agent): every kind of run keeps a directory with a record
 // and what its tools printed, so this reads those and needs no register of its own.
 #include "cmd/registry.h"
+#include "flow/host.h"
 #include "oadb/oadb.h"
 #include "sim/ade.h"
 
@@ -13,12 +14,6 @@
 #include <filesystem>
 #include <fstream>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <cerrno>
-#include <csignal>
-#endif
 
 namespace cmd {
 
@@ -32,18 +27,6 @@ struct Found {
 };
 
 fs::path base(Context& c) { return fs::absolute(fs::path(c.workspace.file()).parent_path()); }
-
-bool alive(qint64 pid) {
-#ifdef _WIN32
-    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
-    if (!h) return false;
-    const bool yes = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
-    CloseHandle(h);
-    return yes;
-#else
-    return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
-#endif
-}
 
 // Every run directory: <root>/<name>/<run>, and an ADE history's <root>/<library>/<cell>/<view>/<history>
 std::vector<Found> runs(const fs::path& ws) {
@@ -88,7 +71,7 @@ QJsonObject job(const fs::path& ws, const Found& f) {
         out["kind"] = QString::fromStdString(root);
         return out;
     }
-    if (state == "running" && rec.contains("pid") && !alive(rec["pid"].toInteger())) state = "interrupted";
+    if (state == "running" && rec.contains("pid") && !host::processAlive(rec["pid"].toInteger())) state = "interrupted";
     const QString kind = rec["kind"].toString();
     out["state"] = state;
     if (root == "implementation" && kind == "explore") {

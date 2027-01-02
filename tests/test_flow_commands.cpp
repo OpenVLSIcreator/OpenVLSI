@@ -4,6 +4,7 @@
 // record whose process is gone; LVS and DRC reports read back. With the real tools (RtlFlowTools::detect(); skipped
 // without them): gcd on asap7 from flow_run to flow_report, its LVS plainly unavailable, and a real run stopped.
 #include "cmd/registry.h"
+#include "flow/host.h"
 #include "flow/rtl_flow.h"
 #include "flow/search.h"
 #include "oadb/oadb.h"
@@ -20,9 +21,7 @@
 #include <functional>
 #include <random>
 #include <regex>
-#include <signal.h>
 #include <string>
-#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 
@@ -103,7 +102,7 @@ int main() {
     const fs::path pidFile = dir / "child.pid", fake = bin / "make";
     // Sleeps in a child, as make waits on a tool: only killing the group ends both. SLEEP absent: exits 0 with no reports.
     writeExecutable(fake, "#!/bin/sh\necho 'flow.sh 1_2_yosys'\necho 'flow.sh 3_3_place_gp'\n"
-                          "if [ -e \"" + (dir / "sleep").string() + "\" ]; then sleep 300 & echo $! > \"" + pidFile.string() + "\"; wait; fi\nexit 0\n");
+                          "if [ -e \"" + (dir / "sleep").string() + "\" ]; then sleep 300 & (cat /proc/$!/winpid 2>/dev/null || echo $!) > \"" + pidFile.string() + "\"; wait; fi\nexit 0\n");
     writeExecutable(bin / "tool", "#!/bin/sh\necho fake 1.0\n");
     setenv("ORFS_FLOW_HOME", orfs.c_str(), 1);
     setenv("MAKE_EXE", fake.c_str(), 1);
@@ -231,16 +230,16 @@ int main() {
         const QJsonObject partial = call("flow_report", runArg).value.toObject();
         check(!partial["clean"].toBool() && reportStage(partial, "synth")["error"].toString().contains("no report"), "flow_report on a running run: errors, not clean");
 
-        pid_t child = 0;
+        long long child = 0;
         std::ifstream(pidFile) >> child;
-        check(child > 0 && ::kill(child, 0) == 0, "the tool's child runs");
+        check(child > 0 && host::processAlive(child), "the tool's child runs");
         const cmd::Result stop = call("flow_stop", runArg);
         check(stop.ok && stop.value.toObject()["state"] == "stopping", "flow_stop accepts it");
         check(waitFor([&] { return call("flow_status", runArg).value.toObject()["state"] == "stopped"; }, 10), "the run ends as stopped");
         const QJsonObject after = call("flow_status", runArg).value.toObject();
         check(stageOf(after, "place")["state"] == "stopped" && stageOf(after, "route")["state"] == "pending" && after["error"].toString().contains("cancelled"),
               "its stage says stopped, later ones never ran");
-        check(waitFor([&] { return ::kill(child, 0) != 0; }, 5), "the whole process group is gone, the tool's child too");
+        check(waitFor([&] { return !host::processAlive(child); }, 5), "the whole process group is gone, the tool's child too");
         const cmd::Result again = call("flow_stop", runArg);
         check(!again.ok && again.error.contains("not running"), "stopping a stopped run is an error");
         fs::remove(dir / "sleep");
@@ -315,9 +314,7 @@ int main() {
 
     // ── list; a record whose process is gone; a record that cannot be read ──
     {
-        const pid_t gone = fork();
-        if (gone == 0) _exit(0);
-        waitpid(gone, nullptr, 0);
+        constexpr int gone = 99999999;  // above any system's ids
         const fs::path dead = dir / "implementation/d/run.3", bad = dir / "implementation/d/run.4";
         fs::create_directories(dead);
         fs::create_directories(bad);

@@ -1,0 +1,53 @@
+#include "flow/host.h"
+
+#include <QDir>
+#include <QStandardPaths>
+
+#include <cstdlib>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <cerrno>
+#include <csignal>
+#include <sys/types.h>
+#endif
+
+namespace host {
+
+bool processAlive(std::int64_t pid) {
+    if (pid <= 0) return false;
+#ifdef _WIN32
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+    if (!h) return GetLastError() == ERROR_ACCESS_DENIED;
+    const bool alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    CloseHandle(h);
+    return alive;
+#else
+    return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
+}
+
+std::string home() {
+    for (const char* name : {"HOME", "USERPROFILE"})
+        if (const char* at = std::getenv(name); at && *at) return at;
+    return "";
+}
+
+QString program(const QString& name) {
+    const QString exe = QStandardPaths::findExecutable(name);
+    return exe.isEmpty() ? QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", QString::fromStdString(home()) + "/eda/bin"}) : exe;
+}
+
+QString python() {
+    if (const QString own = qEnvironmentVariable("OPENVLSI_PYTHON"); !own.isEmpty()) return own;
+#ifdef _WIN32
+    for (const char* name : {"python3", "python", "py"})
+        if (const QString exe = program(name); !exe.isEmpty() && !exe.contains("WindowsApps", Qt::CaseInsensitive)) return exe;  // (that one is not Python: it opens the Store)
+    return {};
+#else
+    return program("python3");
+#endif
+}
+
+}  // namespace host
