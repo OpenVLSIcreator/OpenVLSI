@@ -14,6 +14,7 @@ const externals = [
   './core.js',
   './engine.js',
   './kits.js',
+  './analysis.js',
   './device.js',
   './eye.js',
   './field.js',

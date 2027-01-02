@@ -410,8 +410,32 @@ void hydratePanel(FlylinesPanel* w, Session& session, const Shell& shell) {
 }
 
 void hydratePanel(ChannelCongestionWidget* w, Session& session, const Shell& shell) {
-    (void)session, (void)shell;
-    nothingYet(w, "Nothing to show yet: where the wires between the blocks of a floorplan are crowded.");
+    (void)shell;
+    const QString run = builtRun(session);
+    if (!run.isEmpty()) {
+        const cmd::Result r = session.call("flow_channel_congestion", {{"run", run}});
+        if (r.ok) {
+            const QJsonObject o = r.value.toObject();
+            QList<FloorplanBlock> blocks;
+            for (const auto& bv : o["blocks"].toArray()) {
+                const QJsonObject b = bv.toObject();
+                blocks.append({b["name"].toString(), QRectF(b["x"].toDouble(), b["y"].toDouble(), b["w"].toDouble(), b["h"].toDouble())});
+            }
+            QList<BlockNet> nets;
+            for (const auto& nv : o["nets"].toArray()) {
+                const QJsonObject n = nv.toObject();
+                QStringList bl;
+                for (const auto& x : n["blocks"].toArray()) bl.append(x.toString());
+                nets.append({n["name"].toString(), bl});
+            }
+            if (!blocks.isEmpty()) {
+                w->setWindowTitle("Channel Congestion: " + run);
+                w->setScene(blocks, nets, o["capacity"].toDouble(2.0));
+                return;
+            }
+        }
+    }
+    nothingYet(w, "Nothing to show yet: where the wires between the blocks of a floorplan are crowded. Build a chip in Implement, or load a scene JSON.");
 }
 
 void hydratePanel(LocalDrcPanel* w, Session& session, const Shell& shell) {
@@ -473,8 +497,24 @@ void hydratePanel(PowerIntegrityPanel* w, Session& session, const Shell& shell) 
 }
 
 void hydratePanel(TimingBudgetWidget* w, Session& session, const Shell& shell) {
-    (void)session, (void)shell;
-    nothingYet(w, "No budgets yet: how much of a clock period each block may use, and uses. They come from you, or from a timing model of each block.");
+    (void)shell;
+    const QString run = builtRun(session);
+    if (!run.isEmpty()) {
+        const cmd::Result r = session.call("flow_timing_budget", {{"run", run}});
+        if (r.ok) {
+            QList<BlockTimingBudget> budgets;
+            for (const auto& bv : r.value.toObject()["blocks"].toArray()) {
+                const QJsonObject b = bv.toObject();
+                budgets.append({b["block"].toString(), b["budget_ns"].toDouble(), b["actual_ns"].toDouble(), b["model"].toString()});
+            }
+            if (!budgets.isEmpty()) {
+                w->setWindowTitle("Hierarchical Timing Budgets: " + run);
+                w->setBudgets(budgets);
+                return;
+            }
+        }
+    }
+    nothingYet(w, "No budgets yet: how much of a clock period each block may use, and uses. Build a chip in Implement, or load an OpenSTA timing report.");
 }
 
 void hydratePanel(SiDelayPanel* w, Session& session, const Shell& shell) {
@@ -599,7 +639,25 @@ void hydratePanel(EcoWorkbenchWidget* w, Session& session, const Shell& shell) {
 }
 
 void hydratePanel(ScanDftViewWidget* w, Session& session, const Shell& shell) {
-    (void)session, (void)shell;
+    (void)shell;
+    const QString run = builtRun(session);
+    if (!run.isEmpty()) {
+        const cmd::Result r = session.call("flow_scan_chains", {{"run", run}});
+        if (r.ok) {
+            QList<ScanChainSpec> chains;
+            for (const auto& cv : r.value.toObject()["chains"].toArray()) {
+                const QJsonObject c = cv.toObject();
+                QStringList flops;
+                for (const auto& fv : c["flops"].toArray()) flops.append(fv.toString());
+                chains.append({c["name"].toString(), c["scan_in"].toString(), c["scan_out"].toString(), flops, c["external_channels"].toInt(1)});
+            }
+            if (!chains.isEmpty()) {
+                w->setWindowTitle("Scan / DFT Chains: " + run);
+                w->setChains(chains);
+                return;
+            }
+        }
+    }
     nothingYet(w, "No scan chains yet. A chip gets them when it is built with scan_chains above 0; Test Patterns… in its Implement window then makes its manufacturing test.");
 }
 
@@ -662,7 +720,29 @@ void hydratePanel(LowPowerCellsWidget* w, Session& session, const Shell& shell) 
     w->setCells(cells);
 }
 void hydratePanel(PgPatternDiagramWidget* w, Session& session, const Shell& shell) {
-    (void)session, (void)shell;
+    (void)shell;
+    const QString run = builtRun(session);
+    if (!run.isEmpty()) {
+        const cmd::Result r = session.call("flow_power_grid", {{"run", run}});
+        if (r.ok) {
+            const QJsonObject o = r.value.toObject();
+            QList<PgStripeSpec> stripes;
+            for (const auto& sv : o["stripes"].toArray()) {
+                const QJsonObject s = sv.toObject();
+                stripes.append({s["net"].toString(), s["layer"].toString(), s["width_um"].toDouble(), s["pitch_um"].toDouble(), s["is_power"].toBool(true)});
+            }
+            PowerIntentModel intent;
+            for (const auto& dv : o["domains"].toArray()) {
+                const QJsonObject d = dv.toObject();
+                intent.domains.append({d["name"].toString(), d["supply_net"].toString(), d["ground_net"].toString(), {}, false, QStringLiteral("0"), false});
+            }
+            if (!stripes.isEmpty() || !intent.domains.isEmpty()) {
+                w->setWindowTitle("PG Pattern & Domains: " + run);
+                w->setData(stripes, intent);
+                return;
+            }
+        }
+    }
     nothingYet(w, "No power grid pattern yet. A chip gets its grid as it is built; its Implement window shows it drawn, and Power what it loses.");
 }
 
@@ -756,8 +836,27 @@ void hydratePanel(TraceInfoWidget* w, Session& session, const Shell& shell) {
 }
 
 void hydratePanel(PathCompareWidget* w, Session& session, const Shell& shell) {
-    (void)session, (void)shell;
-    nothingYet(w, "Nothing to compare yet: one path as two analyses see it.");
+    (void)shell;
+    const QString run = builtRun(session);
+    if (!run.isEmpty()) {
+        const cmd::Result r = session.call("flow_path_compare", {{"run", run}});
+        if (r.ok) {
+            const QJsonObject o = r.value.toObject();
+            QList<CompareStage> stages;
+            for (const auto& sv : o["stages"].toArray()) {
+                const QJsonObject s = sv.toObject();
+                stages.append({s["pin"].toString(), s["normal_delay_ns"].toDouble(), s["recalc_delay_ns"].toDouble()});
+            }
+            if (!stages.isEmpty()) {
+                const QString title = QStringLiteral("%1 (%2 vs %3)")
+                                          .arg(o["path"].toString(), o["label_a"].toString(), o["label_b"].toString());
+                w->setWindowTitle("Path Comparison: " + run);
+                w->setComparison(title, o["normal_slack_ns"].toDouble(), o["recalc_slack_ns"].toDouble(), stages);
+                return;
+            }
+        }
+    }
+    nothingYet(w, "Nothing to compare yet: one path as two stages, two runs, or two timing corners see it. Build a chip in Implement, or load a comparison file.");
 }
 
 void hydratePanel(PathDelayProfileWidget* w, Session& session, const Shell& shell) {

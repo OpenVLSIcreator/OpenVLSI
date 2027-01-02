@@ -238,6 +238,37 @@ try {
     check(gotKlayout && gotIcarus && gotYosys && gotOpenroad && gotPacks && bigOriginAfter.length === 0,
       `all tools from CDN (klayout=${gotKlayout}, icarus=${gotIcarus}, yosys=${gotYosys}, openroad=${gotOpenroad}, packs=${gotPacks}, bigFromOrigin=${bigOriginAfter.length})`);
 
+    // Exercise the 5 Row-1 Studio analysis views against the real built chip eng_chk/run.1
+    const anRes = await js(`(async () => {
+      const mod = await import('/studio/analysis.js');
+      const vCong = await studio.shell.analysis('congestion', 'eng_chk/run.1');
+      await vCong.ready;
+      const beforeHpwl = vCong.summary?.hpwl_um ?? -1;
+      const blockCount = vCong.blocks?.length ?? 0;
+      if (blockCount > 0) vCong.move(vCong.blocks[0].name, 20, 0);
+      const afterHpwl = vCong.summary?.hpwl_um ?? -1;
+
+      const vBudget = await studio.shell.analysis('budget', 'eng_chk/run.1');
+      await vBudget.ready;
+      const budgetBlocks = vBudget.data?.blocks?.length ?? 0;
+
+      const vCompare = await studio.shell.analysis('compare', 'eng_chk/run.1');
+      await vCompare.ready;
+      const compareStages = vCompare.data?.stages?.length ?? 0;
+
+      const vPg = await studio.shell.analysis('pg', 'eng_chk/run.1');
+      await vPg.ready;
+      const parsedStripes = mod.parsePdnTcl('add_pdn_stripe -layer {TopMetal1} -width {2.2} -pitch {40.0}').length;
+
+      const vScan = await studio.shell.analysis('scan', 'eng_chk/run.1');
+      await vScan.ready;
+      const parsedChains = mod.parseScanDef('SCANCHAINS 1 ; - c0 + START PIN si0 + FLOATING ff0 ff1 + STOP PIN so0 ; END SCANCHAINS').length;
+
+      return { blockCount, beforeHpwl, afterHpwl, budgetBlocks, compareStages, parsedStripes, parsedChains };
+    })()`);
+    check(anRes.blockCount >= 2 && anRes.budgetBlocks >= 1 && anRes.compareStages >= 1 && anRes.parsedStripes === 2 && anRes.parsedChains === 1,
+      `5 Row-1 Studio analysis views work on real chip eng_chk/run.1 (blocks=${anRes.blockCount}, hpwl=${anRes.beforeHpwl.toFixed(1)}->${anRes.afterHpwl.toFixed(1)}, budget=${anRes.budgetBlocks}, compareStages=${anRes.compareStages})`);
+
     // Front page TreeSPICE + phone 375x812 viewport fit
     await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
     await send('Page.navigate', { url: homeUrl });

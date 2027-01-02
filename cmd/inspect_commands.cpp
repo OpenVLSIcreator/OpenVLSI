@@ -16,6 +16,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <regex>
 #include <set>
 
 namespace cmd {
@@ -447,6 +448,625 @@ QJsonObject clocks(Context& c, const QJsonObject& a) {
     return o;
 }
 
+fs::path runDirOf(Context& c, const QString& runName) {
+    static const QRegularExpression nameRe("^[A-Za-z0-9_]+/run\\.[0-9]+$");
+    if (!nameRe.match(runName).hasMatch()) throw std::invalid_argument("an implementation run is named <design>/run.N");
+    const fs::path dir = fs::absolute(fs::path(c.workspace.file()).parent_path()) / "implementation" / runName.toStdString();
+    if (!fs::is_directory(dir)) throw std::invalid_argument("no implementation run " + runName.toStdString());
+    return dir;
+}
+
+QJsonObject scanChains(Context& c, const QJsonObject& a) {
+    const QString runName = a["run"].toString();
+    const fs::path dir = runDirOf(c, runName);
+    const QJsonObject rec = json(slurp(dir / "run.json"), dir / "run.json").object();
+    const int requested = rec["scan_chains"].toInt();
+    const fs::path results = dir / "results" / s(rec, "platform") / s(rec, "design") / "base";
+    QJsonArray chains;
+    int totalFlops = 0;
+    QString stageUsed;
+    QString source = "facts";
+
+    // 1. Check DEF files for an explicit SCANCHAINS section first.
+    for (const char* defFile : {"6_final.def", "5_route.def", "4_cts.def", "3_place.def", "2_floorplan.def"}) {
+        const fs::path p = results / defFile;
+        if (!fs::exists(p)) continue;
+        const QString text = QString::fromUtf8(slurp(p));
+        const int secStart = text.indexOf(QStringLiteral("SCANCHAINS"));
+        if (secStart < 0) continue;
+        const int secEnd = text.indexOf(QStringLiteral("END SCANCHAINS"), secStart);
+        const QString body = (secEnd > secStart) ? text.mid(secStart, secEnd - secStart) : text.mid(secStart);
+        static const QRegularExpression chainRe(QStringLiteral("-\\s+(\\S+)([^;]+);"));
+        static const QRegularExpression startRe(QStringLiteral("\\+\\s*START\\s+PIN\\s+(\\S+)"));
+        static const QRegularExpression stopRe(QStringLiteral("\\+\\s*STOP\\s+PIN\\s+(\\S+)"));
+        static const QRegularExpression flopRe(QStringLiteral("(?:FLOATING|ORDERED)\\s+([A-Za-z0-9_\\[\\]\\\\/$.]+)"));
+        auto it = chainRe.globalMatch(body);
+        while (it.hasNext()) {
+            const auto m = it.next();
+            const QString spec = m.captured(2);
+            QJsonArray flops;
+            auto fi = flopRe.globalMatch(spec);
+            while (fi.hasNext()) flops.append(fi.next().captured(1));
+            totalFlops += flops.size();
+            chains.append(QJsonObject{
+                {"name", m.captured(1)},
+                {"scan_in", startRe.match(spec).captured(1)},
+                {"scan_out", stopRe.match(spec).captured(1)},
+                {"flops", flops},
+                {"length", flops.size()},
+                {"external_channels", 1},
+            });
+        }
+        if (!chains.isEmpty()) {
+            stageUsed = QString::fromLatin1(defFile);
+            source = "def";
+            break;
+        }
+    }
+
+    // 2. Otherwise trace scan_in_* ports directly through flow::Facts connectivity.
+    if (chains.isEmpty()) {
+        const Looked l = look(c, a);
+        stageUsed = l.stage;
+        std::vector<std::pair<int, int>> starts;  // (chain index, pin id)
+        static const std::regex scanInRe("^scan_in_([0-9]+)$");
+        for (int pk = 0; pk < (int)l.f.pins.size(); ++pk) {
+            const flow::FactPin& p = l.f.pins[(size_t)pk];
+            std::smatch m;
+            if (p.inst < 0 && std::regex_match(p.name, m, scanInRe))
+                starts.push_back({std::stoi(m[1]), pk});
+        }
+        std::sort(starts.begin(), starts.end());
+        for (const auto& [idx, startPin] : starts) {
+            const std::string scanIn = l.f.pins[(size_t)startPin].name;
+            std::string scanOut = "scan_out_" + std::to_string(idx);
+            int curNet = l.f.pins[(size_t)startPin].net;
+            std::set<int> seenInst, seenNet;
+            QJsonArray flops;
+            for (int guard = 0; curNet >= 0 && guard < 100000; ++guard) {
+                if (!seenNet.insert(curNet).second) break;
+                int nextInst = -1;
+                int combInst = -1;
+                bool hitOutPort = false;
+                for (int pk : l.f.nets[(size_t)curNet].pins) {
+                    const flow::FactPin& p = l.f.pins[(size_t)pk];
+                    if (p.inst < 0) {
+                        if (p.direction == "OUTPUT" && p.name.rfind("scan_out", 0) == 0) {
+                            scanOut = p.name;
+                            hitOutPort = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (p.direction != "INPUT" || seenInst.count(p.inst)) continue;
+                    const flow::FactInst& inst = l.f.instances[(size_t)p.inst];
+                    if (inst.is("sequential")) { nextInst = p.inst; break; }
+                    if ((inst.is("buffer") || inst.is("inverter")) && combInst < 0) combInst = p.inst;
+                }
+                if (hitOutPort) break;
+                const int chosen = nextInst >= 0 ? nextInst : combInst;
+                if (chosen < 0) break;
+                seenInst.insert(chosen);
+                const flow::FactInst& inst = l.f.instances[(size_t)chosen];
+                if (nextInst >= 0) flops.append(q(inst.name));
+                int outNet = -1;
+                for (int pk : inst.pins) {
+                    const flow::FactPin& p = l.f.pins[(size_t)pk];
+                    if (p.direction != "OUTPUT" || p.net < 0) continue;
+                    if (outNet < 0 || p.name == "Q" || p.name == "q") outNet = p.net;
+                }
+                curNet = outNet;
+            }
+            totalFlops += flops.size();
+            chains.append(QJsonObject{
+                {"name", QString("chain_%1").arg(idx)},
+                {"scan_in", q(scanIn)},
+                {"scan_out", q(scanOut)},
+                {"flops", flops},
+                {"length", flops.size()},
+                {"external_channels", 1},
+            });
+        }
+    }
+
+    const double avgDepth = chains.isEmpty() ? 0.0 : double(totalFlops) / double(chains.size());
+    return QJsonObject{
+        {"run", runName},
+        {"stage", stageUsed},
+        {"source", source},
+        {"scan_chains_requested", requested},
+        {"chains", chains},
+        {"total_flops", totalFlops},
+        {"avg_depth", avgDepth},
+    };
+}
+
+QJsonObject powerGrid(Context& c, const QJsonObject& a) {
+    const QString runName = a["run"].toString();
+    const fs::path dir = runDirOf(c, runName);
+    const QJsonObject rec = json(slurp(dir / "run.json"), dir / "run.json").object();
+    const std::string platName = s(rec, "platform");
+    const flow::Platform* pdk = flow::findPlatform(platName);
+    const QJsonObject customGrid = rec["power_grid"].toObject();
+
+    // Locate PDN Tcl: run-specific straps/grid first, then platform pdn.tcl if available.
+    std::string pdnText;
+    QString source;
+    const auto readIf = [&](const fs::path& p, const char* tag) {
+        if (!pdnText.empty() || !fs::exists(p)) return;
+        pdnText = slurp(p).toStdString();
+        source = tag;
+    };
+    readIf(dir / "src" / "straps.tcl", "run_straps");
+    readIf(dir / "src" / "grid.tcl", "run_grid");
+    if (pdk && (pdnText.empty() || pdnText.find("add_pdn_stripe") == std::string::npos)) {
+        const RtlFlowTools tools = RtlFlowTools::detect();
+        if (!tools.flowDir.empty()) {
+            const fs::path cfgPath = flow::platformFile(*pdk, tools.flowDir, "config.mk");
+            std::string rel = "pdn.tcl";
+            if (fs::exists(cfgPath)) {
+                static const std::regex own("PDN_TCL\\s*\\?=\\s*\\$\\(PLATFORM_DIR\\)/(\\S+)");
+                std::smatch m;
+                const std::string cfgTxt = slurp(cfgPath).toStdString();
+                if (std::regex_search(cfgTxt, m, own)) rel = m[1];
+            }
+            const fs::path platPdn = flow::platformFile(*pdk, tools.flowDir, rel);
+            if (fs::exists(platPdn)) {
+                pdnText += "\n" + slurp(platPdn).toStdString();
+                if (source.isEmpty()) source = "platform_pdn";
+            }
+        }
+    }
+
+    // Determine primary power/ground net names from power/report.json or PDN global connections.
+    QString pwrNet = (platName.find("sky130") != std::string::npos) ? "VPWR" : "VDD";
+    QString gndNet = (platName.find("sky130") != std::string::npos) ? "VGND" : "VSS";
+    double supplyV = std::numeric_limits<double>::quiet_NaN();
+    if (const fs::path pr = dir / "power" / "report.json"; fs::exists(pr)) {
+        const QJsonObject rep = json(slurp(pr), pr).object();
+        if (rep["supply_v"].isDouble()) supplyV = rep["supply_v"].toDouble();
+        for (const auto& nv : rep["nets"].toArray()) {
+            const QString n = nv.toObject()["net"].toString();
+            if (n.contains("SS", Qt::CaseInsensitive) || n.contains("GND", Qt::CaseInsensitive)) gndNet = n;
+            else if (!n.isEmpty()) pwrNet = n;
+        }
+    }
+    if (!pdnText.empty()) {
+        static const std::regex gcPwr("add_global_connection\\b[^\\n]*-net\\s+\\{?([A-Za-z0-9_]+)\\}?[^\\n]*-power");
+        static const std::regex gcGnd("add_global_connection\\b[^\\n]*-net\\s+\\{?([A-Za-z0-9_]+)\\}?[^\\n]*-ground");
+        std::smatch m;
+        if (std::regex_search(pdnText, m, gcPwr)) pwrNet = q(m[1]);
+        if (std::regex_search(pdnText, m, gcGnd)) gndNet = q(m[1]);
+    }
+
+    QJsonArray stripes;
+    std::set<std::string> seenLayers;
+    if (!pdnText.empty()) {
+        static const std::regex stripeRe("add_pdn_stripe\\b(?:[^\\n\\\\]|\\\\\\n|\\\\.)*");
+        static const std::regex layerRe("-layer\\s+\\{?\\s*([A-Za-z0-9_]+)");
+        static const std::regex widthRe("-width\\s+\\{?\\s*([0-9.eE+-]+)");
+        static const std::regex pitchRe("-pitch\\s+\\{?\\s*([0-9.eE+-]+)");
+        static const std::regex offsetRe("-offset\\s+\\{?\\s*([0-9.eE+-]+)");
+        static const std::regex netsRe("-nets\\s+\\{([^}]+)\\}");
+        for (auto it = std::sregex_iterator(pdnText.begin(), pdnText.end(), stripeRe); it != std::sregex_iterator(); ++it) {
+            const std::string line = (*it)[0];
+            std::smatch ml, mw, mp, mo, mn;
+            if (!std::regex_search(line, ml, layerRe)) continue;
+            const std::string layer = ml[1];
+            const bool followpins = line.find("-followpins") != std::string::npos;
+            double width = std::regex_search(line, mw, widthRe) ? std::stod(mw[1]) : 0.0;
+            double pitch = std::regex_search(line, mp, pitchRe) ? std::stod(mp[1]) : 0.0;
+            double offset = std::regex_search(line, mo, offsetRe) ? std::stod(mo[1]) : 0.0;
+            if (!followpins && customGrid.contains(q(layer))) {
+                const QJsonObject ov = customGrid[q(layer)].toObject();
+                if (ov["width_um"].toDouble() > 0) width = ov["width_um"].toDouble();
+                if (ov["pitch_um"].toDouble() > 0) pitch = ov["pitch_um"].toDouble();
+                if (ov["offset_um"].toDouble() > 0) offset = ov["offset_um"].toDouble();
+            }
+            seenLayers.insert(layer);
+            QStringList netNames;
+            if (std::regex_search(line, mn, netsRe)) {
+                for (const QString& tok : q(mn[1]).split(QRegularExpression("\\s+"), Qt::SkipEmptyParts)) netNames << tok;
+            } else {
+                netNames << pwrNet << gndNet;
+            }
+            for (const QString& nn : netNames) {
+                const bool isPwr = !(nn.contains("SS", Qt::CaseInsensitive) || nn.contains("GND", Qt::CaseInsensitive));
+                stripes.append(QJsonObject{
+                    {"net", nn}, {"layer", q(layer)}, {"width_um", width}, {"pitch_um", pitch},
+                    {"offset_um", offset}, {"followpins", followpins}, {"is_power", isPwr},
+                });
+            }
+        }
+    }
+    // Include any custom power_grid layers from run.json not already parsed from Tcl.
+    for (auto it = customGrid.begin(); it != customGrid.end(); ++it) {
+        if (seenLayers.count(it.key().toStdString())) continue;
+        const QJsonObject ov = it.value().toObject();
+        if (source.isEmpty()) source = "run_config";
+        for (const auto& [nn, isPwr] : {std::pair{pwrNet, true}, std::pair{gndNet, false}}) {
+            stripes.append(QJsonObject{
+                {"net", nn}, {"layer", it.key()}, {"width_um", ov["width_um"].toDouble()},
+                {"pitch_um", ov["pitch_um"].toDouble()}, {"offset_um", ov["offset_um"].toDouble()},
+                {"followpins", false}, {"is_power", isPwr},
+            });
+        }
+    }
+
+    QJsonArray domains;
+    if (!stripes.isEmpty() || std::isfinite(supplyV)) {
+        QJsonObject dom{{"name", "CORE"}, {"supply_net", pwrNet}, {"ground_net", gndNet}};
+        if (std::isfinite(supplyV)) dom["supply_v"] = supplyV;
+        domains.append(dom);
+    }
+    return QJsonObject{
+        {"run", runName},
+        {"platform", q(platName)},
+        {"source", source},
+        {"stripes", stripes},
+        {"domains", domains},
+    };
+}
+
+QJsonObject channelCongestion(Context& c, const QJsonObject& a) {
+    const Looked l = look(c, a);
+    struct Acc {
+        double x0 = std::numeric_limits<double>::infinity(), y0 = std::numeric_limits<double>::infinity();
+        double x1 = -std::numeric_limits<double>::infinity(), y1 = -std::numeric_limits<double>::infinity();
+        int cells = 0;
+        bool macro = false;
+    };
+    std::map<std::string, Acc> acc;
+    std::vector<std::string> instBlock(l.f.instances.size());
+
+    // First group by macros + depth-1 hierarchy modules.
+    for (size_t k = 0; k < l.f.instances.size(); ++k) {
+        const auto& i = l.f.instances[k];
+        if (i.signalPins == 0) continue;
+        std::string b;
+        if (i.is("macro")) b = i.name;
+        else {
+            const std::string m = flow::moduleOf(i.name);
+            b = m.empty() ? std::string("top") : m.substr(0, m.find('/'));
+        }
+        instBlock[k] = b;
+        Acc& u = acc[b];
+        u.x0 = std::min(u.x0, i.box.x0), u.y0 = std::min(u.y0, i.box.y0);
+        u.x1 = std::max(u.x1, i.box.x1), u.y1 = std::max(u.y1, i.box.y1);
+        ++u.cells;
+        u.macro = u.macro || i.is("macro");
+    }
+
+    // Flat design (< 2 blocks): partition active core into a spatial grid of real regions.
+    if (acc.size() < 2) {
+        acc.clear();
+        const flow::Box area = (l.f.core.x1 > l.f.core.x0 && l.f.core.y1 > l.f.core.y0) ? l.f.core : l.f.die;
+        const double aw = std::max(1e-3, area.x1 - area.x0), ah = std::max(1e-3, area.y1 - area.y0);
+        int sigCount = 0;
+        for (const auto& i : l.f.instances) if (i.signalPins > 0) ++sigCount;
+        const int g = sigCount > 400 ? 3 : 2;
+        for (size_t k = 0; k < l.f.instances.size(); ++k) {
+            const auto& i = l.f.instances[k];
+            if (i.signalPins == 0) continue;
+            const double cx = 0.5 * (i.box.x0 + i.box.x1), cy = 0.5 * (i.box.y0 + i.box.y1);
+            const int gx = std::clamp(int((cx - area.x0) / aw * g), 0, g - 1);
+            const int gy = std::clamp(int((cy - area.y0) / ah * g), 0, g - 1);
+            const std::string b = "R" + std::to_string(gy) + "_" + std::to_string(gx);
+            instBlock[k] = b;
+            Acc& u = acc[b];
+            u.x0 = std::min(u.x0, i.box.x0), u.y0 = std::min(u.y0, i.box.y0);
+            u.x1 = std::max(u.x1, i.box.x1), u.y1 = std::max(u.y1, i.box.y1);
+            ++u.cells;
+        }
+    }
+
+    QJsonArray blocks;
+    std::map<std::string, std::pair<double, double>> centers;
+    double minCx = 1e30, maxCx = -1e30, minCy = 1e30, maxCy = -1e30;
+    for (const auto& [name, u] : acc) {
+        if (!std::isfinite(u.x0)) continue;
+        const double w = std::max(0.1, u.x1 - u.x0), h = std::max(0.1, u.y1 - u.y0);
+        const double cx = u.x0 + 0.5 * w, cy = u.y0 + 0.5 * h;
+        centers[name] = {cx, cy};
+        minCx = std::min(minCx, cx), maxCx = std::max(maxCx, cx);
+        minCy = std::min(minCy, cy), maxCy = std::max(maxCy, cy);
+        blocks.append(QJsonObject{{"name", q(name)}, {"x", u.x0}, {"y", u.y0}, {"w", w}, {"h", h}, {"cells", u.cells}, {"macro", u.macro}});
+    }
+
+    const double midX = centers.empty() ? 0.0 : 0.5 * (minCx + maxCx);
+    const double midY = centers.empty() ? 0.0 : 0.5 * (minCy + maxCy);
+    QJsonArray nets;
+    double hpwlUm = 0.0, vCross = 0.0, hCross = 0.0;
+    for (const auto& n : l.f.nets) {
+        if (n.type == "POWER" || n.type == "GROUND") continue;
+        std::set<std::string> touched;
+        for (int pk : n.pins) {
+            const int inst = l.f.pins[(size_t)pk].inst;
+            if (inst >= 0 && !instBlock[(size_t)inst].empty()) touched.insert(instBlock[(size_t)inst]);
+        }
+        if (touched.size() < 2) continue;
+        double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+        QJsonArray bl;
+        for (const auto& bn : touched) {
+            bl.append(q(bn));
+            const auto [cx, cy] = centers[bn];
+            x0 = std::min(x0, cx), x1 = std::max(x1, cx);
+            y0 = std::min(y0, cy), y1 = std::max(y1, cy);
+        }
+        hpwlUm += (x1 - x0) + (y1 - y0);
+        if (x0 <= midX && x1 >= midX) vCross += 1.0;
+        if (y0 <= midY && y1 >= midY) hCross += 1.0;
+        nets.append(QJsonObject{{"name", q(n.name)}, {"blocks", bl}});
+    }
+
+    // Channel track capacity from actual routing layer pitches across the active core span.
+    const flow::Box area = (l.f.core.x1 > l.f.core.x0 && l.f.core.y1 > l.f.core.y0) ? l.f.core : l.f.die;
+    const double span = std::max(1.0, std::min(area.x1 - area.x0, area.y1 - area.y0));
+    double tracksH = 0.0, tracksV = 0.0;
+    for (const auto& ly : l.f.layers) {
+        if (!(ly.pitch > 0.0)) continue;
+        if (ly.direction == "HORIZONTAL") tracksH += span / ly.pitch;
+        else if (ly.direction == "VERTICAL") tracksV += span / ly.pitch;
+        else { tracksH += 0.5 * span / ly.pitch; tracksV += 0.5 * span / ly.pitch; }
+    }
+    const double capacity = std::max(2.0, std::min(tracksH > 0 ? tracksH : tracksV, tracksV > 0 ? tracksV : tracksH));
+    const double uV = vCross / capacity, uH = hCross / capacity;
+    const double maxUtil = std::max(uV, uH);
+    const int congested = (uV > 1.0 ? 1 : 0) + (uH > 1.0 ? 1 : 0);
+
+    QJsonObject o = head(l);
+    o["die_um"] = boxed(l.f.die);
+    o["core_um"] = boxed(l.f.core);
+    o["capacity"] = capacity;
+    o["hpwl_um"] = hpwlUm;
+    o["max_channel_util"] = maxUtil;
+    o["congested_channels"] = congested;
+    o["blocks"] = blocks;
+    o["nets"] = nets;
+    return o;
+}
+
+QJsonObject timingBudget(Context& c, const QJsonObject& a) {
+    const std::string check = a.contains("check") ? s(a, "check") : "setup";
+    if (check != "setup" && check != "hold") throw std::invalid_argument("check is setup or hold");
+    const Looked l = look(c, a);
+    const QJsonObject rec = json(slurp(l.dir / "run.json"), l.dir / "run.json").object();
+    const double period = rec["clock_period_ns"].toDouble();
+    const fs::path file = l.facts / (check + ".json");
+    const QJsonArray checks = json(slurp(file), file).object()["checks"].toArray();
+
+    std::map<std::string, bool> isMacro;
+    for (const auto& i : l.f.instances) if (i.is("macro")) isMacro[i.name] = true;
+
+    struct Bucket {
+        double budgetNs = 0.0;
+        double actualNs = 0.0;
+        double worstSlack = std::numeric_limits<double>::infinity();
+        int paths = 0;
+        QString worstEp;
+        QString model;
+    };
+    const auto collect = [&](bool byEndpoint) {
+        std::map<std::string, Bucket> by;
+        for (const auto& v : checks) {
+            const QJsonObject p = shownPath(v.toObject());
+            const QString ep = p["endpoint"].toString();
+            const std::string epStr = ep.toStdString();
+            std::string key;
+            if (byEndpoint) key = epStr;
+            else {
+                const std::string inst = epStr.substr(0, epStr.rfind('/'));
+                const std::string m = flow::moduleOf(inst);
+                key = m.empty() ? std::string("top") : m.substr(0, m.find('/'));
+            }
+            const double slack = p["slack_ns"].toDouble();
+            const double req = p["required_ns"].toDouble();
+            const double budget = std::isfinite(req) && req > 0.0 ? req : (period > 0.0 ? period : std::max(0.0, p["arrival_ns"].toDouble() + slack));
+            Bucket& b = by[key];
+            ++b.paths;
+            if (slack < b.worstSlack) {
+                b.worstSlack = slack;
+                b.budgetNs = budget;
+                b.actualNs = budget - slack;
+                b.worstEp = ep;
+                const std::string inst = epStr.substr(0, epStr.rfind('/'));
+                b.model = isMacro.count(inst) ? QStringLiteral("macro") : l.stage;
+            }
+        }
+        return by;
+    };
+
+    auto by = collect(false);
+    if (by.size() < 2) by = collect(true);  // flat design: show individual endpoint budgets
+
+    std::vector<std::pair<std::string, Bucket>> sorted(by.begin(), by.end());
+    std::sort(sorted.begin(), sorted.end(), [](const auto& x, const auto& y) { return x.second.worstSlack < y.second.worstSlack; });
+    if (sorted.size() > 64) sorted.resize(64);
+
+    QJsonArray blocks;
+    int overBudget = 0;
+    for (const auto& [name, b] : sorted) {
+        const double margin = b.budgetNs - b.actualNs;
+        if (margin < 0.0) ++overBudget;
+        blocks.append(QJsonObject{
+            {"block", q(name)},
+            {"budget_ns", b.budgetNs},
+            {"actual_ns", b.actualNs},
+            {"margin_ns", margin},
+            {"paths", b.paths},
+            {"worst_endpoint", b.worstEp},
+            {"model", b.model},
+        });
+    }
+    QJsonObject o = head(l);
+    o["check"] = q(check);
+    o["clock_period_ns"] = period;
+    o["over_budget"] = overBudget;
+    o["blocks"] = blocks;
+    return o;
+}
+
+QJsonObject pathCompare(Context& c, const QJsonObject& a) {
+    const std::string check = a.contains("check") ? s(a, "check") : "setup";
+    if (check != "setup" && check != "hold") throw std::invalid_argument("check is setup or hold");
+    const QString runA = a["run"].toString();
+    const fs::path dirA = runDirOf(c, runA);
+    const QJsonObject recA = json(slurp(dirA / "run.json"), dirA / "run.json").object();
+    const fs::path resA = dirA / "results" / s(recA, "platform") / s(recA, "design") / "base";
+
+    QString runB = a["run_b"].toString();
+    QString stageA = a["stage_a"].toString();
+    QString stageB = a["stage_b"].toString();
+
+    if (runB.isEmpty()) {
+        std::vector<QString> avail;
+        for (const auto& st : kStages)
+            if (std::string(st.name) != "synth" && fs::exists(resA / (std::string(st.file) + ".odb"))) avail.push_back(st.name);
+        if (stageA.isEmpty() && stageB.isEmpty()) {
+            if (avail.size() >= 2) {
+                stageB = avail.back();
+                // Prefer pre-route ("place" or "cts") vs final ("finish" or "route")
+                stageA = avail.front();
+                for (const char* pref : {"place", "cts", "route"})
+                    if (std::find(avail.begin(), avail.end(), QString::fromLatin1(pref)) != avail.end() && QString::fromLatin1(pref) != stageB) {
+                        stageA = pref;
+                        break;
+                    }
+                runB = runA;
+            } else {
+                // Fall back to comparing against the previous completed run of the same design.
+                const fs::path designDir = dirA.parent_path();
+                const int curNum = std::atoi(runA.section('.', -1).toUtf8().constData());
+                int prevNum = -1;
+                for (const auto& e : fs::directory_iterator(designDir)) {
+                    const std::string fn = e.path().filename().string();
+                    if (fn.rfind("run.", 0) != 0) continue;
+                    const int n = std::atoi(fn.c_str() + 4);
+                    if (n < curNum && n > prevNum && fs::exists(e.path() / "run.json")) prevNum = n;
+                }
+                if (prevNum >= 0) {
+                    runB = runA;
+                    const QString prevRun = runA.section('/', 0, 0) + "/run." + QString::number(prevNum);
+                    // Compare prevRun (normal) -> runA (recalc)
+                    QJsonObject callA = a, callB = a;
+                    callA["run"] = prevRun; callA.remove("stage");
+                    callB["run"] = runA; callB.remove("stage");
+                    const Looked lA = look(c, callA), lB = look(c, callB);
+                    const QJsonArray cA = json(slurp(lA.facts / (check + ".json")), lA.facts / (check + ".json")).object()["checks"].toArray();
+                    const QJsonArray cB = json(slurp(lB.facts / (check + ".json")), lB.facts / (check + ".json")).object()["checks"].toArray();
+                    if (cA.isEmpty() || cB.isEmpty()) throw std::runtime_error("no timed paths to compare");
+                    QJsonObject pB = shownPath(cB[0].toObject());
+                    for (const auto& v : cB) { const QJsonObject p = shownPath(v.toObject()); if (p["slack_ns"].toDouble() < pB["slack_ns"].toDouble()) pB = p; }
+                    QJsonObject pA = shownPath(cA[0].toObject());
+                    for (const auto& v : cA) { const QJsonObject p = shownPath(v.toObject()); if (p["endpoint"] == pB["endpoint"]) { pA = p; break; } }
+                    std::map<QString, double> dA;
+                    const QJsonArray sA = pA["steps"].toArray(), sB = pB["steps"].toArray();
+                    for (qsizetype k = 0; k < sA.size(); ++k) {
+                        const double inc = k == 0 ? sA[k].toObject()["arrival_ns"].toDouble() : sA[k].toObject()["arrival_ns"].toDouble() - sA[k - 1].toObject()["arrival_ns"].toDouble();
+                        const QJsonObject st = sA[k].toObject();
+                        const QString pin = st["instance"].toString().isEmpty() ? st["pin"].toString() : st["instance"].toString() + "/" + st["pin"].toString();
+                        dA[pin] = inc;
+                    }
+                    QJsonArray stages;
+                    int worstRow = -1; double maxAbs = -1.0;
+                    for (qsizetype k = 0; k < sB.size(); ++k) {
+                        const double incB = k == 0 ? sB[k].toObject()["arrival_ns"].toDouble() : sB[k].toObject()["arrival_ns"].toDouble() - sB[k - 1].toObject()["arrival_ns"].toDouble();
+                        const QJsonObject st = sB[k].toObject();
+                        const QString pin = st["instance"].toString().isEmpty() ? st["pin"].toString() : st["instance"].toString() + "/" + st["pin"].toString();
+                        const double incA = dA.count(pin) ? dA[pin] : incB;
+                        const double delta = incB - incA;
+                        if (std::fabs(delta) > maxAbs) { maxAbs = std::fabs(delta); worstRow = (int)k; }
+                        stages.append(QJsonObject{{"pin", pin}, {"normal_delay_ns", incA}, {"recalc_delay_ns", incB}, {"delta_ns", delta}});
+                    }
+                    const double nSlack = pA["slack_ns"].toDouble(), rSlack = pB["slack_ns"].toDouble();
+                    return QJsonObject{{"run", runB}, {"path", pB["startpoint"].toString() + " -> " + pB["endpoint"].toString()},
+                                       {"label_a", prevRun + " (" + lA.stage + ")"}, {"label_b", runB + " (" + lB.stage + ")"},
+                                       {"normal_slack_ns", nSlack}, {"recalc_slack_ns", rSlack}, {"slack_delta_ns", rSlack - nSlack},
+                                       {"worst_delta_row", worstRow}, {"stages", stages}};
+                }
+                // Fall back to multi-corner timing report comparison if available.
+                if (const fs::path tr = dirA / "timing" / "report.json"; fs::exists(tr)) {
+                    const QJsonArray corners = json(slurp(tr), tr).object()["corners"].toArray();
+                    if (corners.size() >= 2) {
+                        QJsonObject best = corners[0].toObject(), worst = corners[0].toObject();
+                        const char* sk = check == "hold" ? "hold_slack_ns" : "setup_slack_ns";
+                        for (const auto& v : corners) {
+                            const QJsonObject co = v.toObject();
+                            if (co[sk].toDouble() > best[sk].toDouble()) best = co;
+                            if (co[sk].toDouble() < worst[sk].toDouble()) worst = co;
+                        }
+                        QJsonArray stages;
+                        const double sBest = best[sk].toDouble(), sWorst = worst[sk].toDouble();
+                        stages.append(QJsonObject{{"pin", "corner slack (" + best["corner"].toString() + " vs " + worst["corner"].toString() + ")"},
+                                                  {"normal_delay_ns", sBest}, {"recalc_delay_ns", sWorst}, {"delta_ns", sWorst - sBest}});
+                        return QJsonObject{{"run", runA}, {"path", runA + " corner comparison"},
+                                           {"label_a", best["corner"].toString()}, {"label_b", worst["corner"].toString()},
+                                           {"normal_slack_ns", sBest}, {"recalc_slack_ns", sWorst}, {"slack_delta_ns", sWorst - sBest},
+                                           {"worst_delta_row", 0}, {"stages", stages}};
+                    }
+                }
+                throw std::runtime_error("need at least two stages (e.g. place and finish), two runs, or two timing corners to compare");
+            }
+        } else {
+            runB = runA;
+        }
+    }
+
+    QJsonObject reqA{{"run", runA}}, reqB{{"run", runB}};
+    if (!stageA.isEmpty()) reqA["stage"] = stageA;
+    if (!stageB.isEmpty()) reqB["stage"] = stageB;
+    const Looked lA = look(c, reqA), lB = look(c, reqB);
+    const QJsonArray cA = json(slurp(lA.facts / (check + ".json")), lA.facts / (check + ".json")).object()["checks"].toArray();
+    const QJsonArray cB = json(slurp(lB.facts / (check + ".json")), lB.facts / (check + ".json")).object()["checks"].toArray();
+    if (cA.isEmpty() || cB.isEmpty()) throw std::runtime_error("no timed paths to compare");
+
+    QJsonObject pB = shownPath(cB[0].toObject());
+    for (const auto& v : cB) { const QJsonObject p = shownPath(v.toObject()); if (p["slack_ns"].toDouble() < pB["slack_ns"].toDouble()) pB = p; }
+    QJsonObject pA = shownPath(cA[0].toObject());
+    bool matchedEp = false;
+    for (const auto& v : cA) {
+        const QJsonObject p = shownPath(v.toObject());
+        if (p["endpoint"] == pB["endpoint"]) { pA = p; matchedEp = true; break; }
+    }
+    if (!matchedEp)
+        for (const auto& v : cA) { const QJsonObject p = shownPath(v.toObject()); if (p["slack_ns"].toDouble() < pA["slack_ns"].toDouble()) pA = p; }
+
+    std::map<QString, double> dA;
+    const QJsonArray sA = pA["steps"].toArray(), sB = pB["steps"].toArray();
+    for (qsizetype k = 0; k < sA.size(); ++k) {
+        const QJsonObject st = sA[k].toObject();
+        const double inc = k == 0 ? st["arrival_ns"].toDouble() : st["arrival_ns"].toDouble() - sA[k - 1].toObject()["arrival_ns"].toDouble();
+        const QString pin = st["instance"].toString().isEmpty() ? st["pin"].toString() : st["instance"].toString() + "/" + st["pin"].toString();
+        dA[pin] = inc;
+    }
+
+    QJsonArray stages;
+    int worstRow = -1;
+    double maxAbs = -1.0;
+    for (qsizetype k = 0; k < sB.size(); ++k) {
+        const QJsonObject st = sB[k].toObject();
+        const double incB = k == 0 ? st["arrival_ns"].toDouble() : st["arrival_ns"].toDouble() - sB[k - 1].toObject()["arrival_ns"].toDouble();
+        const QString pin = st["instance"].toString().isEmpty() ? st["pin"].toString() : st["instance"].toString() + "/" + st["pin"].toString();
+        const double incA = dA.count(pin) ? dA[pin] : (k < sA.size() ? (k == 0 ? sA[k].toObject()["arrival_ns"].toDouble() : sA[k].toObject()["arrival_ns"].toDouble() - sA[k - 1].toObject()["arrival_ns"].toDouble()) : 0.0);
+        const double delta = incB - incA;
+        if (std::fabs(delta) > maxAbs) { maxAbs = std::fabs(delta); worstRow = (int)k; }
+        stages.append(QJsonObject{{"pin", pin}, {"normal_delay_ns", incA}, {"recalc_delay_ns", incB}, {"delta_ns", delta}});
+    }
+
+    const double nSlack = pA["slack_ns"].toDouble(), rSlack = pB["slack_ns"].toDouble();
+    return QJsonObject{
+        {"run", runB},
+        {"path", pB["startpoint"].toString() + " -> " + pB["endpoint"].toString()},
+        {"label_a", (runA == runB ? lA.stage : runA + " (" + lA.stage + ")")},
+        {"label_b", (runA == runB ? lB.stage : runB + " (" + lB.stage + ")")},
+        {"normal_slack_ns", nSlack},
+        {"recalc_slack_ns", rSlack},
+        {"slack_delta_ns", rSlack - nSlack},
+        {"worst_delta_row", worstRow},
+        {"stages", stages},
+    };
+}
+
 }  // namespace
 
 void addInspectCommands(Registry& r) {
@@ -479,6 +1099,21 @@ void addInspectCommands(Registry& r) {
     r.add({"flow_clock_tree", "A run's clock trees from their roots through buffers and gates to the leaves: each node's arrival, depth and place; each tree's latency and skew.",
            object({{"run", run}}, {{"clock", param("string", "one clock")}, {"stage", stage}}),
            [](Context& c, const QJsonObject& a) { return QJsonValue(clocks(c, a)); }, true});
+    r.add({"flow_scan_chains", "A run's scan chains traced from its DEF SCANCHAINS or netlist connectivity (scan_in_k -> flops -> scan_out_k), with total flops and average chain depth.",
+           object({{"run", run}}, {{"stage", stage}}),
+           [](Context& c, const QJsonObject& a) { return QJsonValue(scanChains(c, a)); }, true});
+    r.add({"flow_power_grid", "A run's power grid stripes and power domains parsed from its PDN script, custom power_grid settings, and power analysis.",
+           object({{"run", run}}),
+           [](Context& c, const QJsonObject& a) { return QJsonValue(powerGrid(c, a)); }, true});
+    r.add({"flow_channel_congestion", "A run's block-level (or spatial-region) floorplan blocks, cross-block nets, HPWL, and channel congestion utilization.",
+           object({{"run", run}}, {{"stage", stage}}),
+           [](Context& c, const QJsonObject& a) { return QJsonValue(channelCongestion(c, a)); }, true});
+    r.add({"flow_timing_budget", "A run's hierarchical block (or endpoint) timing budgets, actual arrivals, and slack margins from OpenSTA.",
+           object({{"run", run}}, {{"check", param("string", "setup (default) or hold")}, {"stage", stage}}),
+           [](Context& c, const QJsonObject& a) { return QJsonValue(timingBudget(c, a)); }, true});
+    r.add({"flow_path_compare", "Stage-by-stage timing comparison of a critical path across two stages (e.g. place vs finish), two runs, or two timing corners.",
+           object({{"run", run}}, {{"run_b", param("string", "optional second run to compare against")}, {"stage_a", stage}, {"stage_b", stage}, {"check", param("string", "setup (default) or hold")}}),
+           [](Context& c, const QJsonObject& a) { return QJsonValue(pathCompare(c, a)); }, true});
 }
 
 }  // namespace cmd

@@ -4279,6 +4279,15 @@ The library cells a cell of a run could be swapped for (flow_eco): the same pins
 | `cell` | string | yes | a cell of its library, as sg13g2_nand2_1 |
 | `run` | string | yes | an implementation run: <design>/run.N |
 
+### `flow_channel_congestion`
+
+A run's block-level (or spatial-region) floorplan blocks, cross-block nets, HPWL, and channel congestion utilization.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `run` | string | yes | an implementation run: <design>/run.N |
+| `stage` | string |  | synth, floorplan, place, cts, route or finish (default: the last the run has) |
+
 ### `flow_clock_tree`
 
 A run's clock trees from their roots through buffers and gates to the leaves: each node's arrival, depth and place; each tree's latency and skew.
@@ -4433,9 +4442,29 @@ A run's tree of modules with the logic cells, area and power of each (fill, deca
 | `run` | string | yes | an implementation run: <design>/run.N |
 | `stage` | string |  | synth, floorplan, place, cts, route or finish (default: the last the run has) |
 
+### `flow_path_compare`
+
+Stage-by-stage timing comparison of a critical path across two stages (e.g. place vs finish), two runs, or two timing corners.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `check` | string |  | setup (default) or hold |
+| `run` | string | yes | an implementation run: <design>/run.N |
+| `run_b` | string |  | optional second run to compare against |
+| `stage_a` | string |  | synth, floorplan, place, cts, route or finish (default: the last the run has) |
+| `stage_b` | string |  | synth, floorplan, place, cts, route or finish (default: the last the run has) |
+
 ### `flow_platforms`
 
 Returns the known flow platforms: for each whether it can run here, what is missing, its decks, time unit and timing corners.
+
+### `flow_power_grid`
+
+A run's power grid stripes and power domains parsed from its PDN script, custom power_grid settings, and power analysis.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `run` | string | yes | an implementation run: <design>/run.N |
 
 ### `flow_report`
 
@@ -4470,6 +4499,15 @@ Runs Verilog to GDS on a platform (ORFS, then its DRC and LVS decks) as a new ru
 | `top` | string | yes | the top module |
 | `verilog` | array | yes | the Verilog sources: absolute paths |
 | `wait` | boolean |  | wait for the run (default true) |
+
+### `flow_scan_chains`
+
+A run's scan chains traced from its DEF SCANCHAINS or netlist connectivity (scan_in_k -> flops -> scan_out_k), with total flops and average chain depth.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `run` | string | yes | an implementation run: <design>/run.N |
+| `stage` | string |  | synth, floorplan, place, cts, route or finish (default: the last the run has) |
 
 ### `flow_slacks`
 
@@ -4540,6 +4578,16 @@ Runs a design's own testbench on the chip flow_make_chip made of it, from outsid
 | `library` | string |  | the chip's library (default: the design's name) |
 | `run` | string | yes | the implementation run the chip was made of: <design>/run.N |
 | `time_limit_ns` | number |  | simulated time before it counts as hung (default 1e6) |
+
+### `flow_timing_budget`
+
+A run's hierarchical block (or endpoint) timing budgets, actual arrivals, and slack margins from OpenSTA.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `check` | string |  | setup (default) or hold |
+| `run` | string | yes | an implementation run: <design>/run.N |
+| `stage` | string |  | synth, floorplan, place, cts, route or finish (default: the last the run has) |
 
 ### `flow_tools`
 

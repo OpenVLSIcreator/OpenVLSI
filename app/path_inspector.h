@@ -11,6 +11,7 @@
 #include <QList>
 #include <QPointF>
 #include <QRectF>
+#include <QRegularExpression>
 #include <QString>
 #include <QWidget>
 

@@ -5,7 +5,7 @@ import { InsideView } from './inside.js';
 import { ShipView } from './ship.js';
 import { TimingView } from './timing.js';
 import { TestView, benchOf, test } from './test.js';
-import { dialog, el, si } from './ui.js';
+import { dialog, el, menu, si } from './ui.js';
 import { WaveView } from './waves.js';
 
 const TITLES = { synth: 'Synthesis', floorplan: 'Floorplan', place: 'Placement', cts: 'Clock tree', route: 'Routing', finish: 'Finishing', drc: 'Design rules', lvs: 'Layout and schematic' };
@@ -48,8 +48,18 @@ export class ChipView {
     this.on = el('button', { class: 'primary', hidden: true, onclick: () => this.goOn() }, 'Go on');
     this.inside = el('button', { class: 'plain', onclick: () => this.shell.show(new InsideView(this.run, this.shell), 'layout', `${this.run.split('/')[0]} inside`) }, 'Look inside');
     this.timing = el('button', { class: 'plain', title: 'At every corner of the process, path by path', onclick: () => this.shell.show(new TimingView(this.run, this.shell), 'wave', `${this.run.split('/')[0]} timing`) }, 'Timing and power');
+    this.more = el('button', { class: 'plain', title: 'Scan chains, power grid pattern, channel congestion, timing budget, path compare', onclick: (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      menu(r.left, r.bottom + 4, [
+        { text: 'Scan chains…', run: () => this.shell.analysis('scan', this.run) },
+        { text: 'Power grid pattern…', run: () => this.shell.analysis('pg', this.run) },
+        { text: 'Channel congestion…', run: () => this.shell.analysis('congestion', this.run) },
+        { text: 'Timing budget…', run: () => this.shell.analysis('budget', this.run) },
+        { text: 'Path compare…', run: () => this.shell.analysis('compare', this.run) },
+      ]);
+    } }, 'Analysis…');
     this.ship = el('button', { class: 'plain', title: 'What a shuttle run, such as Tiny Tapeout, still asks of it, and the folder to hand in', onclick: () => this.shell.show(new ShipView({ run: this.run }, this.shell), 'files', `Ship ${this.run.split('/')[0]}`) }, 'Ship it');
-    this.element = el('div', { class: 'editor' }, el('div', { class: 'toolbar' }, this.verdict, this.on, this.open, this.inside, this.timing, this.ship, this.said), this.body);
+    this.element = el('div', { class: 'editor' }, el('div', { class: 'toolbar' }, this.verdict, this.on, this.open, this.inside, this.timing, this.more, this.ship, this.said), this.body);
     this.ready = this.load();
   }
   close() {}
@@ -59,7 +69,7 @@ export class ChipView {
     this.verdict.textContent = r.state !== 'done' ? 'Did not finish' : r.clean ? 'Clean: it meets its clock and the checks' : `Not clean: ${r.not_clean.join(', ')}`;
     this.on.hidden = r.state === 'done';
     this.verdict.className = r.clean ? 'pass' : 'fail';
-    this.open.hidden = this.inside.hidden = this.timing.hidden = this.ship.hidden = !r.stages.some((s) => s.stage === 'finish' && s.state === 'done');
+    this.open.hidden = this.inside.hidden = this.timing.hidden = this.more.hidden = this.ship.hidden = !r.stages.some((s) => s.stage === 'finish' && s.state === 'done');
     const rows = r.stages.map((s) => {
       const m = s.metrics ?? {}, figures = FIGURES.filter(([k]) => m[k] !== undefined).map(([k, name, as]) => `${name} ${as(m[k])}`);
       if (m.matched !== undefined) figures.push(m.matched ? `matched: ${m.devices_layout} devices, ${m.nets_layout} nets` : `${m.mismatches} differences`);

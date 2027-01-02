@@ -132,6 +132,13 @@ class Shell {
     const { KitView } = await import('./kits.js');
     return this.show(new KitView(this, kitName), 'design', 'Process kits', { kits: true });
   }
+  async analysis(kind = 'congestion', run = '') {
+    const { ANALYSIS_VIEWS } = await import('./analysis.js');
+    const spec = ANALYSIS_VIEWS[kind];
+    if (!spec) throw new Error(`Unknown analysis view: ${kind}`);
+    const view = new spec.Ctor(this, run);
+    return this.show(view, spec.stage, run ? `${run.split('/')[0]} ${spec.title.toLowerCase()}` : spec.title, { analysis: kind, run });
+  }
   async bench(what = 'device', design = null) {
     const loaders = {
       device: () => import('./device.js'),
@@ -270,7 +277,7 @@ async function notices() {
   ]);
   dialog({ title: 'What OpenVLSI Studio is made of', wide: true, body: el('pre', { class: 'notices', tabindex: '0' }, `${own}\n${models}`) });
 }
-$('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, { text: 'Process kits…', run: () => shell.kits() }, { text: 'Standard cells of a process…', run: () => shell.standardCells() }, { text: 'A transistor to try…', run: () => shell.bench() }, { text: 'A fast link to try…', run: () => shell.bench('eye') }, { text: 'Wires and their field…', run: () => shell.bench('field') }, { text: 'A board to try…', run: () => shell.bench('board') }, { text: 'A chip by hand…', run: () => shell.bench('soc') }, { text: 'Jobs…', run: jobs }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'What it is made of', run: notices }, '-', { text: 'Keyboard shortcuts', run: keys }]); });
+$('project').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [{ text: 'New library…', run: () => shell.newLibrary() }, { text: 'New digital design…', run: () => shell.newRtl() }, { text: 'Process kits…', run: () => shell.kits() }, { text: 'Standard cells of a process…', run: () => shell.standardCells() }, '-', { text: 'Scan chains…', run: () => shell.analysis('scan') }, { text: 'Power grid pattern…', run: () => shell.analysis('pg') }, { text: 'Channel congestion…', run: () => shell.analysis('congestion') }, { text: 'Timing budget…', run: () => shell.analysis('budget') }, { text: 'Path compare…', run: () => shell.analysis('compare') }, '-', { text: 'A transistor to try…', run: () => shell.bench() }, { text: 'A fast link to try…', run: () => shell.bench('eye') }, { text: 'Wires and their field…', run: () => shell.bench('field') }, { text: 'A board to try…', run: () => shell.bench('board') }, { text: 'A chip by hand…', run: () => shell.bench('soc') }, { text: 'Jobs…', run: jobs }, '-', { text: 'Export the project (.zip)', run: () => shell.exportProject() }, { text: 'Open a project file…', run: () => shell.importProject() }, '-', { text: 'What it is made of', run: notices }, '-', { text: 'Keyboard shortcuts', run: keys }]); });
 // A key pressed while nothing has the focus is for the drawing in front: its shortcuts work without a click in it first
 addEventListener('keydown', (e) => {
   const c = shell.active?.surface?.canvas;
@@ -324,6 +331,7 @@ try {
   if (lesson || view) history.replaceState(null, '', location.pathname);
   if (lesson && (await shell.lessons.list()).some((l) => l.lesson === lesson)) shell.lessons.start(lesson);
   else if (view === 'kits') shell.kits();
+  else if (['scan', 'pg', 'congestion', 'budget', 'compare'].includes(view)) shell.analysis(view);
   else if (['device', 'eye', 'field', 'board', 'soc'].includes(view)) shell.bench(view);
   else shell.lessons.resume();
   shell.say({ kept: cellsKnown.length ? 'Your project, as you left it' : '', 'other-tab': 'Open in another tab too: what you do here is not kept', none: 'This browser keeps no files here (a private window?): export the project to keep it' }[storage]);

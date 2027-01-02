@@ -4,6 +4,7 @@
 // Registry::call, which validates the parameters (fail closed: an unknown key, a wrong type, a missing required one
 // is an error), turns any exception into an error result, and logs every call so a session can be replayed.
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>

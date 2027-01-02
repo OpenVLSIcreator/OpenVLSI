@@ -1,7 +1,10 @@
+#include "app/channel_congestion.h"
 #include "app/eco_buffer.h"
 #include "app/flylines_panel.h"
 #include "app/hierarchy_browser.h"
 #include "app/lint_cockpit.h"
+#include "app/path_compare.h"
+#include "app/pg_pattern_view.h"
 #include "app/phys_verify_wb.h"
 #include "app/power_integrity_panel.h"
 #include "app/rule_deck_panel.h"
@@ -23,6 +26,7 @@
 #include "layout/tech.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QFile>
 #include <QLabel>
 #include <QJsonArray>
@@ -30,6 +34,8 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 static int g_fail = 0;
 static void check(bool ok, const char* what) {
@@ -171,6 +177,74 @@ int main(int argc, char** argv) {
         app::ScriptSearchWidget ss;
         app::hydratePanel(&ss, session, shell);
         check(ss.stateJson().value("totalCommands").toInt() > 100, "ScriptSearchWidget hydrated with full command registry");
+
+        // 5 Row-1 desktop windows hydrated from a real chip run (facts + PDN + scan chains + 2 stages)
+        namespace fs = std::filesystem;
+        const fs::path runDir = fs::path(tmp.path().toStdString()) / "implementation" / "demo" / "run.1";
+        const fs::path resDir = runDir / "results" / "ihp-sg13g2" / "demo" / "base";
+        const fs::path fPlace = runDir / "facts" / "v1-place";
+        const fs::path fFin = runDir / "facts" / "v1-finish";
+        fs::create_directories(runDir / "src");
+        fs::create_directories(resDir);
+        fs::create_directories(fPlace);
+        fs::create_directories(fFin);
+        std::ofstream(runDir / "run.json") << R"({"run":"demo/run.1","design":"demo","platform":"ihp-sg13g2","state":"done","stages":[],"clean":true,"clock_period_ns":10.0,"scan_chains":1,"power_grid":{"TopMetal1":{"width_um":2.2,"pitch_um":40.0,"offset_um":5.0}}})";
+        std::ofstream(runDir / "src" / "straps.tcl") << "add_global_connection -net {VDD} -pin_pattern {^VDD$} -power\nadd_global_connection -net {VSS} -pin_pattern {^VSS$} -ground\nadd_pdn_stripe -grid stdcell_grid -layer {Metal1} -width {0.44} -pitch {3.78} -followpins\nadd_pdn_stripe -grid stdcell_grid -layer {TopMetal1} -width {2.2} -pitch {40.0} -offset {5.0}\n";
+        std::ofstream(resDir / "3_place.odb") << "stub";
+        std::ofstream(resDir / "6_final.odb") << "stub";
+        const char* factsBody =
+            "D\t0\t0\t100\t100\n"
+            "C\t10\t10\t90\t90\n"
+            "L\tMetal2\tHORIZONTAL\t0.42\n"
+            "L\tMetal3\tVERTICAL\t0.42\n"
+            "N\tscan_in_0\tSIGNAL\n"
+            "N\tn_q0\tSIGNAL\n"
+            "N\tscan_out_0\tSIGNAL\n"
+            "I\talu/ff0\tsg13g2_sdfrbpq_1\tR0\t15\t15\t25\t25\tsequential\t4\n"
+            "I\tmem/ff1\tsg13g2_sdfrbpq_1\tR0\t65\t65\t75\t75\tsequential\t4\n"
+            "T\tscan_in_0\t0\tINPUT\t0\t20\n"
+            "P\t0\tSCD\t0\tINPUT\t16\t20\n"
+            "P\t0\tQ\t1\tOUTPUT\t24\t20\n"
+            "P\t1\tSCD\t1\tINPUT\t66\t70\n"
+            "P\t1\tQ\t2\tOUTPUT\t74\t70\n"
+            "T\tscan_out_0\t2\tOUTPUT\t100\t70\n"
+            "END\n";
+        const char* setupPlace = R"({"checks":[{"startpoint":"alu/ff0/Q","endpoint":"mem/ff1/D","path_group":"clk","target_clock":"clk","slack":7.5e-9,"data_arrival_time":2.5e-9,"required_time":10.0e-9,"source_path":[{"instance":"alu/ff0","cell":"sg13g2_sdfrbpq_1","pin":"Q","net":"n_q0","x":24e-6,"y":20e-6,"arrival":0.4e-9,"slew":0.05e-9},{"instance":"mem/ff1","cell":"sg13g2_sdfrbpq_1","pin":"D","net":"n_q0","x":66e-6,"y":70e-6,"arrival":2.5e-9,"slew":0.08e-9}]},{"startpoint":"mem/ff1/Q","endpoint":"alu/ff0/D","path_group":"clk","target_clock":"clk","slack":8.2e-9,"data_arrival_time":1.8e-9,"required_time":10.0e-9,"source_path":[{"instance":"mem/ff1","cell":"sg13g2_sdfrbpq_1","pin":"Q","net":"scan_out_0","x":74e-6,"y":70e-6,"arrival":0.3e-9,"slew":0.05e-9},{"instance":"alu/ff0","cell":"sg13g2_sdfrbpq_1","pin":"D","net":"scan_out_0","x":16e-6,"y":20e-6,"arrival":1.8e-9,"slew":0.07e-9}]}]})";
+        const char* setupFin = R"({"checks":[{"startpoint":"alu/ff0/Q","endpoint":"mem/ff1/D","path_group":"clk","target_clock":"clk","slack":7.0e-9,"data_arrival_time":3.0e-9,"required_time":10.0e-9,"source_path":[{"instance":"alu/ff0","cell":"sg13g2_sdfrbpq_1","pin":"Q","net":"n_q0","x":24e-6,"y":20e-6,"arrival":0.45e-9,"slew":0.05e-9},{"instance":"mem/ff1","cell":"sg13g2_sdfrbpq_1","pin":"D","net":"n_q0","x":66e-6,"y":70e-6,"arrival":3.0e-9,"slew":0.09e-9}]},{"startpoint":"mem/ff1/Q","endpoint":"alu/ff0/D","path_group":"clk","target_clock":"clk","slack":8.0e-9,"data_arrival_time":2.0e-9,"required_time":10.0e-9,"source_path":[{"instance":"mem/ff1","cell":"sg13g2_sdfrbpq_1","pin":"Q","net":"scan_out_0","x":74e-6,"y":70e-6,"arrival":0.35e-9,"slew":0.05e-9},{"instance":"alu/ff0","cell":"sg13g2_sdfrbpq_1","pin":"D","net":"scan_out_0","x":16e-6,"y":20e-6,"arrival":2.0e-9,"slew":0.07e-9}]}]})";
+        for (const auto& fd : {fPlace, fFin}) {
+            std::ofstream(fd / "facts.tsv") << factsBody;
+            std::ofstream(fd / "power.json") << "[]";
+            std::ofstream(fd / "hold.json") << R"({"checks":[]})";
+            // Ensure facts.tsv timestamp is strictly newer than stub .odb so look() reads cached facts without launching OpenROAD
+            fs::last_write_time(fd / "facts.tsv", fs::file_time_type::clock::now() + std::chrono::seconds(10));
+        }
+        std::ofstream(fPlace / "setup.json") << setupPlace;
+        std::ofstream(fFin / "setup.json") << setupFin;
+
+        app::ScanDftViewWidget scanW;
+        app::hydratePanel(&scanW, session, shell);
+        check(scanW.stateJson().value("chains").toInt() == 1 && scanW.totalFlops() == 2, "ScanDftViewWidget hydrated real scan chain from run facts");
+        check(!scanW.findChild<QLabel*>("nothingYet"), "ScanDftViewWidget has no nothingYet banner when hydrated");
+
+        app::PgPatternDiagramWidget pgW;
+        app::hydratePanel(&pgW, session, shell);
+        check(pgW.stateJson().value("stripes").toArray().size() >= 4, "PgPatternDiagramWidget hydrated real PDN stripes from run");
+        check(!pgW.findChild<QLabel*>("nothingYet"), "PgPatternDiagramWidget has no nothingYet banner when hydrated");
+
+        app::ChannelCongestionWidget ccW;
+        app::hydratePanel(&ccW, session, shell);
+        check(ccW.stateJson().value("blocks").toArray().size() == 2 && ccW.summary().hpwlUm > 50.0, "ChannelCongestionWidget hydrated real module blocks and HPWL");
+        check(!ccW.findChild<QLabel*>("nothingYet"), "ChannelCongestionWidget has no nothingYet banner when hydrated");
+
+        app::TimingBudgetWidget tbW;
+        app::hydratePanel(&tbW, session, shell);
+        check(tbW.stateJson().value("blocks").toInt() == 2 && tbW.overBudgetCount() == 0, "TimingBudgetWidget hydrated real module timing budgets");
+        check(!tbW.findChild<QLabel*>("nothingYet"), "TimingBudgetWidget has no nothingYet banner when hydrated");
+
+        app::PathCompareWidget pcW;
+        app::hydratePanel(&pcW, session, shell);
+        check(pcW.stateJson().value("stages").toInt() == 2 && std::abs(pcW.slackDeltaNs() - (-0.5)) < 1e-6, "PathCompareWidget hydrated real place vs finish path delta (-0.5 ns)");
+        check(!pcW.findChild<QLabel*>("nothingYet"), "PathCompareWidget has no nothingYet banner when hydrated");
     }
 
     std::printf("%s (%d failure%s)\n", g_fail ? "FAILED" : "OK", g_fail, g_fail == 1 ? "" : "s");
