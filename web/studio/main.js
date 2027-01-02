@@ -133,7 +133,15 @@ class Shell {
     return this.show(new KitView(this, kitName), 'design', 'Process kits', { kits: true });
   }
   async bench(what = 'device', design = null) {
-    const of = { device: ['DeviceView', 'A transistor'], eye: ['EyeView', 'A fast link'], field: ['FieldView', 'Wires and their field'], board: ['BoardView', design ? `${design.design} on a board` : 'A board'], soc: ['SocView', 'A chip by hand'] }[what], v = new (await import(`./${what}.js`))[of[0]](this, this.active, design);
+    const loaders = {
+      device: () => import('./device.js'),
+      eye: () => import('./eye.js'),
+      field: () => import('./field.js'),
+      board: () => import('./board.js'),
+      soc: () => import('./soc.js'),
+    };
+    const of = { device: ['DeviceView', 'A transistor'], eye: ['EyeView', 'A fast link'], field: ['FieldView', 'Wires and their field'], board: ['BoardView', design ? `${design.design} on a board` : 'A board'], soc: ['SocView', 'A chip by hand'] }[what];
+    const v = new (await loaders[what]())[of[0]](this, this.active, design);
     this.show(v, 'wave', of[1]); return v;
   }
   standardCells() {

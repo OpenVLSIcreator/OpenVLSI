@@ -22,15 +22,18 @@ const externals = [
   '/studio/*',
 ];
 
+const tmpfile = `${outfile}.tmp`;
 execFileSync('npx', [
   '--yes', 'esbuild', entry,
   '--bundle',
   '--format=esm',
   '--target=es2022',
   '--minify',
+  '--keep-names',
   ...externals.map((e) => `--external:${e}`),
-  `--outfile=${outfile}`,
+  `--outfile=${tmpfile}`,
 ], { stdio: 'inherit' });
+fs.renameSync(tmpfile, outfile);
 
 const kb = (fs.statSync(outfile).size / 1024).toFixed(1);
 console.log(`Bundled Studio UI -> web/studio/app.bundle.js (${kb} KB)`);

@@ -187,7 +187,10 @@ Facts readFacts(const std::string& file, double ns) {
             if (v < -1 || v >= (int)size) throw std::runtime_error(file + " names what it has not listed: " + line);
             return v;
         };
-        if (k == "D" || k == "C") need(5), (k == "D" ? f.die : f.core) = {at(1), at(2), at(3), at(4)};
+        if (k == "D" || k == "C") {
+            need(5);
+            (k == "D" ? f.die : f.core) = Box{at(1), at(2), at(3), at(4)};
+        }
         else if (k == "L") need(4), f.layers.push_back({w[1], w[2], at(3)});
         else if (k == "GX" || k == "GY") for (size_t i = 1; i < w.size(); ++i) (k == "GX" ? f.gridX : f.gridY).push_back(at(i));
         else if (k == "U") need(6), f.usage.push_back({(int)at(1), (int)at(2), (int)at(3), at(4), at(5)});

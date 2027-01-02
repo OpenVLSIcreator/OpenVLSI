@@ -1,5 +1,6 @@
 // node web/serve.mjs [port]: this folder as Vercel serves it (vercel.json's headers, addresses without .html), for work and tests.
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createReadStream, readdirSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
@@ -37,9 +38,34 @@ function manifestMatchesLocal() {
   }
 }
 
+// Auto-rebuild web/studio/app.bundle.js when any Studio source file is newer than the bundle,
+// so local edits are always live in dev and test runs without a manual rebuild step.
+const studioDir = path.join(root, 'studio');
+const bundlePath = path.join(studioDir, 'app.bundle.js');
+function ensureFreshBundle() {
+  if (process.env.NO_AUTO_BUNDLE === '1') return;
+  const bstat = statSync(bundlePath, { throwIfNoEntry: false });
+  const btime = bstat?.isFile() ? bstat.mtimeMs : 0;
+  let stale = !btime;
+  if (!stale) {
+    for (const name of readdirSync(studioDir)) {
+      if (!name.endsWith('.js') || name === 'app.bundle.js') continue;
+      const st = statSync(path.join(studioDir, name), { throwIfNoEntry: false });
+      if (st?.isFile() && st.mtimeMs > btime) { stale = true; break; }
+    }
+  }
+  if (!stale) return;
+  try {
+    execFileSync(process.execPath, [path.join(root, 'bundle-studio.mjs')], { stdio: 'pipe' });
+  } catch (err) {
+    console.warn('serve.mjs: failed to auto-rebuild app.bundle.js:', err.message);
+  }
+}
+
 let warnedStale = false;
 http.createServer((q, r) => {
   const at = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+  if (at === '/studio/app.bundle.js') ensureFreshBundle();
   if (at === '/studio/engine.json' && !manifestMatchesLocal()) {
     if (!warnedStale) {
       warnedStale = true;
