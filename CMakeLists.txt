@@ -61,6 +61,7 @@ if(EMSCRIPTEN)
 else()
     # Homebrew's full qt first: a machine with both qt and a newer qtbase otherwise mixes the two's plugins
     find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network ShaderTools Svg HINTS /opt/homebrew/opt/qt /usr/local/opt/qt)
+    find_package(Qt6 QUIET OPTIONAL_COMPONENTS GuiPrivate)  # from 6.10 on QRhi's headers are a package of their own
     find_package(SQLite3 REQUIRED)
     find_package(ZLIB REQUIRED)
 endif()

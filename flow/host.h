@@ -3,6 +3,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 
 namespace host {
@@ -15,6 +16,9 @@ std::string home();
 
 // A program by name: on PATH, then where Homebrew, Linux and ~/eda/bin keep them. Empty when there is none
 QString program(const QString& name);
+
+// `link`, a second name of the folder `target` beside it
+void linkDirectory(const std::filesystem::path& target, const std::filesystem::path& link);
 
 // Python 3: OPENVLSI_PYTHON, or as program(). Empty when there is none
 QString python();

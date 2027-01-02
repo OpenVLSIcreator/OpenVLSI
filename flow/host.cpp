@@ -1,9 +1,12 @@
 #include "flow/host.h"
 
+#include "flow/subprocess.h"
+
 #include <QDir>
 #include <QStandardPaths>
 
 #include <cstdlib>
+#include <stdexcept>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -37,6 +40,15 @@ std::string home() {
 QString program(const QString& name) {
     const QString exe = QStandardPaths::findExecutable(name);
     return exe.isEmpty() ? QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", QString::fromStdString(home()) + "/eda/bin"}) : exe;
+}
+
+void linkDirectory(const std::filesystem::path& target, const std::filesystem::path& link) {
+#ifdef _WIN32  // a symbolic link asks for an administrator there, a junction does not
+    const auto made = acutesim::orchestration::Subprocess("cmd.exe", {"/c", "mklink", "/J", link.string(), target.string()}).run();
+    if (made.exit_code != 0) throw std::runtime_error("cannot link " + link.string() + " to " + target.string() + ": " + made.stderr_output);
+#else
+    std::filesystem::create_directory_symlink(target.filename(), link);
+#endif
 }
 
 QString python() {

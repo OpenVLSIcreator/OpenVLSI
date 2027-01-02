@@ -981,7 +981,7 @@ RtlFlowResult runRtlToGds(const RtlFlowConfig& cfg, const RtlFlowTools& tools, F
         for (const char* part : {"logs", "objects", "reports", "results"}) {
             const fs::path at = work / part;
             fs::create_directories(at / platform);
-            if (!fs::exists(at / cfg.platform)) fs::create_directory_symlink(platform, at / cfg.platform);
+            if (!fs::exists(at / cfg.platform)) host::linkDirectory(at / platform, at / cfg.platform);
         }
     std::ostringstream mkFile;
     mkFile << "export DESIGN_NICKNAME = " << cfg.design << "\nexport DESIGN_NAME = " << cfg.top

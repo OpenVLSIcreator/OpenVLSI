@@ -11,6 +11,7 @@
 #include "sim/ade.h"
 #include "sim/run.h"
 
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1107,7 +1108,7 @@ void addSignoffCommands(Registry& r) {
                k.setWorkingDirectory(dir.string());
                if (!tools.binDir.empty()) {
                    const char* path = std::getenv("PATH");
-                   k.setEnvironment({{"PATH", tools.binDir + ":" + (path ? path : "")}});
+                   k.setEnvironment({{"PATH", tools.binDir + QDir::listSeparator().toLatin1() + (path ? path : "")}});
                }
                const auto res = k.run();
                std::ofstream(dir / "stream.log") << res.stdout_output << res.stderr_output;

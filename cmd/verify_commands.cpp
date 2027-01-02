@@ -15,6 +15,7 @@
 #include "sim/netlist.h"
 #include "sim/parts.h"
 
+#include <QDir>
 #include <QFile>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -100,7 +101,7 @@ bool runDeck(const RtlFlowTools& tools, const fs::path& dir, const std::vector<s
     p.setTimeout(std::chrono::hours(4));  // a whole chip's deck takes ten minutes and more; a person stops it sooner
     if (!tools.binDir.empty()) {
         const char* path = std::getenv("PATH");
-        p.setEnvironment({{"PATH", tools.binDir + ":" + (path ? path : "")}});
+        p.setEnvironment({{"PATH", tools.binDir + QDir::listSeparator().toLatin1() + (path ? path : "")}});
     }
     if (cancel) p.setCancelFlag(cancel);
     std::ofstream log(dir / "deck.log");

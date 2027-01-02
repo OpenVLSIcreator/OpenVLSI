@@ -80,7 +80,7 @@ QJsonObject patterns(const QJsonObject& a, RunRecord& job) {
     dft::Options o;
     o.randomBlocks = a["random_blocks"].toInt(32);
     o.backtracks = a["backtracks"].toInt(200);
-    const fs::path abc = fs::path(tools.yosys).parent_path() / "yosys-abc";
+    const fs::path abc = fs::path(tools.yosys).parent_path() / ("yosys-abc" + fs::path(tools.yosys).extension().string());
     if (!fs::exists(abc)) throw std::runtime_error("yosys-abc is needed beside " + tools.yosys);
     fs::create_directories(job.dir / "solve");
     o.solve = [&](const std::vector<std::string>& problems) {
